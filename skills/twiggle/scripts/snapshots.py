@@ -37,26 +37,20 @@ def copy_modules(source, destination):
     if source.is_symlink() or not source.is_dir():
         raise Refused("expected a real node_modules directory")
 
-    def validate(directory, entries):
-        for name in entries:
-            entry = Path(directory) / name
-            if entry.is_symlink():
-                link = Path(os.readlink(entry))
-                # Only permit leading ".." components that stay inside this tree.
-                # A path out and back via the old slot name would not relocate.
-                parents = link.parts.count("..")
-                if (link.is_absolute() or parents > len(entry.parent.relative_to(source).parts)
-                        or ".." in link.parts[parents:]):
-                    raise Refused("dependency link leaves node_modules")
-                try:
-                    target = entry.resolve(strict=True)
-                except (OSError, RuntimeError) as error:
-                    raise Refused("broken dependency link") from error
-                if not target.is_relative_to(source):
-                    raise Refused("dependency link leaves node_modules")
-            elif not entry.is_dir() and not entry.is_file():
-                raise Refused("unsupported special file in node_modules")
-        return ()
+    def link_file(entry, dest):
+        raw = os.readlink(entry)
+        link = Path(raw)
+        parents = link.parts.count("..")
+        if (link.is_absolute() or parents > len(entry.parent.relative_to(source).parts)
+                or ".." in link.parts[parents:]):
+            raise Refused("dependency link leaves node_modules")
+        try:
+            target = entry.resolve(strict=True)
+        except (OSError, RuntimeError) as error:
+            raise Refused("broken dependency link") from error
+        if not target.is_relative_to(source):
+            raise Refused("dependency link leaves node_modules")
+        os.symlink(raw, dest)
 
     def copy(source_file, destination_file):
         try:
@@ -68,7 +62,23 @@ def copy_modules(source, destination):
             shutil.copy2(source_file, destination_file)
             stats["copied"] += 1
 
-    shutil.copytree(source, destination, symlinks=True, ignore=validate, copy_function=copy)
+    def walk(src, dst):
+        os.mkdir(dst)
+        # DirEntry can classify regular files without three extra stat calls per file.
+        with os.scandir(src) as entries:
+            for entry in entries:
+                dest = os.path.join(dst, entry.name)
+                if entry.is_symlink():
+                    link_file(Path(entry.path), dest)
+                elif entry.is_dir(follow_symlinks=False):
+                    walk(entry.path, dest)
+                elif entry.is_file(follow_symlinks=False):
+                    copy(entry.path, dest)
+                else:
+                    raise Refused("unsupported special file in node_modules")
+        shutil.copystat(src, dst)
+
+    walk(source, destination)
     return stats
 
 
@@ -98,16 +108,21 @@ def materialize(home, workspace, key, install):
     snapshot = home / "npm-snapshot"
     modules = workspace / "node_modules"
     with (home / "npm-snapshot.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_SH)
-        if not matches(snapshot, key):
-            # Another process may have published while we waited for the writer lock.
+        while True:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            if os.path.lexists(modules):
+                raise Refused("node_modules already exists; inspect it before using run --prepare")
+            if matches(snapshot, key):
+                break
             fcntl.flock(lock, fcntl.LOCK_UN)
             fcntl.flock(lock, fcntl.LOCK_EX)
-        if os.path.lexists(modules):
-            raise Refused("node_modules already exists; inspect it before using run --prepare")
-        if not matches(snapshot, key):
-            install()
-            return publish(snapshot, modules, key)
+            if not matches(snapshot, key):
+                if os.path.lexists(modules):
+                    raise Refused("node_modules appeared while waiting for setup")
+                install()
+                return publish(snapshot, modules, key)
+            # A peer published while we waited. Rejoin the readers before copying.
+            fcntl.flock(lock, fcntl.LOCK_UN)
         with tempfile.TemporaryDirectory(dir=workspace.parent, prefix=".restore-") as temp:
             staged = Path(temp) / "node_modules"
             stats = copy_modules(snapshot / "node_modules", staged)

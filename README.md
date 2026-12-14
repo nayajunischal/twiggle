@@ -68,7 +68,7 @@ unused, empty managed checkout, use `gc --remove SLOT_ID` from outside it. Remov
 checks Git state, ownership, ignored files and open files (`lsof`). It never forces
 removal, deletes a branch or stops a process. Keep warm slots for reuse.
 
-### Share an npm install across active tasks (Phase 2 preview)
+### Share an npm install across active tasks
 
 If two tasks need the same dependencies at once, each can run this **instead of**
 `run --prepare ... npm ci` in its own managed slot:
@@ -100,8 +100,70 @@ and settings, and `NODE_ENV`. Only the most recent snapshot is kept under
 one install; warm restores can run in parallel. Ordinary `acquire` and `inspect`
 don't run npm or create snapshots.
 
+### Reducing elapsed time
+
+For repeated tasks, return **clean** worktrees with `release` and leave the
+pool in place. Using an existing directory is faster than restoring thousands
+of files, even on a copy-on-write filesystem. Run `deps` only for tasks that
+need packages. Use `--cold` for source-only edits.
+
+If a burst of tasks will use the same commit and a large npm install, the first
+task can populate the snapshot ahead of time. After it releases, later tasks
+can reuse its directory or restore the snapshot. This moves cold setup off
+the critical path; it still costs an install. For a one-off task with a small
+cached dependency tree, the ordinary locked install can be quicker.
+
+When a coordinator already has the desired commit, pass its SHA via `--base`
+to all participating agents. This avoids redundant network fetches and pins
+the same starting revision for the entire group.
+
+### Check a patch without changing the leased files
+
+For a **clean** managed npm checkout already prepared by `deps`, run a command
+against a candidate Git diff stored outside the checkout:
+
+```sh
+./twiggle -C "$repo" run --patch "$HOME/candidate.diff" "$lease" -- npm test
+```
+
+Twiggle checks out the task commit in a temporary directory with independent Git
+refs and index, applies the diff there, and clones the warm dependency directory.
+The command's output and exit code pass through. The temporary directory is
+removed on normal exit, including a failed test. Changes to setup inputs,
+symlinks and submodules require a separate lease. This isolates files, not
+arbitrary code or access to external services.
+
+### Run and find a live preview
+
+```sh
+./twiggle -C "$repo" run --live "$lease" -- npm start
+# From another terminal, check one lease or inspect the entire pool:
+./twiggle -C "$repo" check "$lease"
+./twiggle -C "$repo" inspect
+```
+
+`run --live` supplies a private state directory per foreground launch. Applications
+opt in by reading these environment variables:
+
+| Variable | How to use it |
+| --- | --- |
+| `PORT` | Unless explicitly set, `0` tells a supporting server to bind an available port. |
+| `TWIGGLE_PORT_FILE` | Write the numeric port here after binding to loopback. `inspect` then reports `live.url`. |
+| `TWIGGLE_DB_PATH` | File path for this run's disposable SQLite database. |
+| `TWIGGLE_CACHE_DIR` | Empty directory for this run's local cache. |
+| `TWIGGLE_NAMESPACE` | Unique prefix for cooperative cache keys or queue names. |
+
+[Finch](examples/finch/server.js) demonstrates the port and database integration.
+`live.revision_matches` means the checkout was clean at startup and is clean
+at the same commit now. Verify what the app actually serves before relying on
+it. Discovery is limited to foreground Twiggle processes in this clone.
+Temporary state is removed when the foreground command finishes. External
+databases, Redis, workers and migrations remain project-specific.
+
 ### Choosing a base and checkout
 
+- Add `--cold` for syntax-only or documentation tasks. This prefers an unprepared
+  directory so another task can reuse the warm one.
 - By default `acquire` fetches the **default branch of origin** into a private ref.
   Without origin it uses local `main` or `master`. A failed fetch stops allocation.
 - `--base REF` uses a local revision without fetching. To continue a saved branch
@@ -147,7 +209,7 @@ hooks and background monitoring are outside this first version.
 | Dependencies | Prefer a slot with a successful `run --prepare` and matching committed manifests, lockfiles and toolchain pins. Keep recognized ignored cache directories in place. |
 | Environment profile | Discover common Node, Python, Go, Rust, Ruby, Java, PHP, Compose and Docker files; cache script names and a fingerprint of setup inputs on acquisition. |
 | Runtime | Up to three concurrent `run --live` commands per clone. Each gets a `TWIGGLE_SLOT` number (1–3). One foreground command at a time per checkout. |
-| State | The project supplies its own ports, database, cache and service commands. A live permit limits concurrency; it does not provision or isolate services. |
+| State | Cooperating apps get per-run local database and cache paths, a namespace, and OS port allocation. |
 
 `preparation_matches` is a hint, not proof that installed files, local tool versions
 or database state are compatible. Verify them before use. Only mark a successful
@@ -156,9 +218,12 @@ copies `.env` files, starts Docker, or applies migrations.
 
 ### Coordination and recovery
 
-All linked worktrees in the same clone share `<git-common-dir>/twiggle/`. The
-registry uses a file lock, atomic replacement and a fresh lease per acquisition.
-Long commands hold separate locks, allowing other tasks to run concurrently.
+All linked worktrees in the same clone share `<git-common-dir>/twiggle/`. Each
+acquire or release records an exclusive pending entry, performs Git operations
+outside the registry lock, then reopens the registry and replaces only that
+entry after comparing its identity. Independent hooks and branch switches can
+run concurrently. Overlapping default-base requests share a successful fetch.
+Long commands hold separate locks.
 This is cooperative coordination on one machine. A separate clone, an editor or a
 process that ignores the protocol can still write files.
 

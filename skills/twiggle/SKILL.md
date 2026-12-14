@@ -42,7 +42,8 @@ supports it, or set the working directory explicitly. If access is unavailable, 
 the unused checkout and report the blocker. Revalidate findings against the acquired base.
 Give each independent writer its own lease. Read-only helpers can inspect an agreed snapshot.
 
-- **Cold:** edit source or documentation without installing dependencies.
+- **Cold:** pass `--cold` to `acquire` for documentation or syntax-only tasks
+  so dependency-heavy tasks can use the prepared directories.
 - **Warm:** inspect `profile.inputs`, `scripts` and `modified_inputs`. A matching
   `preparation_matches` means a prior setup succeeded with matching committed inputs.
   Check the actual interpreter, package versions, paths and relevant artifacts before
@@ -57,14 +58,23 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   on a miss. Use normal `run --prepare` for workspaces, local dependencies, install
   hooks or custom builds. If an existing directory blocks setup, inspect it first.
   Do not delete it to force a restore.
+- **Candidate patches:** for a clean pool slot prepared by `deps`, run
+  `twiggle run --patch /absolute/candidate.diff LEASE -- PROGRAM ARGS...` to
+  check a source-only change in a disposable copy of the task commit and npm
+  dependencies. Keep the patch outside the checkout. Use a separate lease for
+  setup changes, links or submodules.
 - **Verify:** prefer `twiggle run LEASE -- PROGRAM ARGS...` with the smallest meaningful
   test. If the change needs a working app, use `twiggle run --live LEASE -- PROGRAM ARGS...`
   with a foreground command that starts only required services. Three live permits are
   shared across this clone; wait or do other work if full. `TWIGGLE_SLOT` is a permit
-  number, not a free port. Use application-assigned ports and verify the served revision.
+  number, not a free port. Check `inspect` for a running preview on your lease,
+  its `live.url` and `live.revision_matches`. Verify the served revision. Apps can
+  bind `PORT=0` and write the chosen port to `TWIGGLE_PORT_FILE`.
   One command at a time per lease; use the project's foreground supervisor for a stack.
 - **Stateful changes:** confirm isolation of test data, queues, worker and cache keys.
-  A live permit does not provision any of these. Run migrations only against a confirmed
+  `run --live` supplies temporary `TWIGGLE_DB_PATH`, `TWIGGLE_CACHE_DIR` and
+  `TWIGGLE_NAMESPACE`. Confirm the app uses them; other services still need
+  project-specific isolation. Run migrations only against a confirmed
   task-specific disposable database. If isolation cannot be established, report the
   unverified behavior. Never apply a test patch to a developer's running checkout.
 

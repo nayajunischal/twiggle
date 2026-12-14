@@ -2,6 +2,7 @@
 """Twiggle: reusable Git workspaces for parallel coding agents."""
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -21,11 +22,12 @@ from discovery import (
     kind_of,
     profile,
     validate_checkout,
+    verify_switch,
     worktrees,
 )
 from registry import Registry, reserve, write_json
+from runtime import discover_live, start_live
 
-LIVE_LIMIT = 3
 POOL_LIMIT = 8
 
 
@@ -33,12 +35,20 @@ def resolve(root, ref):
     return git(root, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
 
 
-def default_base(root):
+def default_base(reg):
+    root = reg.root
     if "origin" in git(root, "remote").splitlines():
-        # Fetch the remote default without pulling into a user's local branch.
-        git(root, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-            "origin", "+HEAD:refs/twiggle/base")
-        return resolve(root, "refs/twiggle/base")
+        # Concurrent requests can share a completed fetch, never a failed or stale one.
+        reg.home.mkdir(exist_ok=True, mode=0o700)
+        stamp = reg.home / "fetch.json"
+        previous = stamp.read_bytes() if stamp.exists() else None
+        with (reg.home / "fetch.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not stamp.exists() or stamp.read_bytes() == previous:
+                git(root, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
+                    "origin", "+HEAD:refs/twiggle/base")
+                write_json(stamp, {"generation": secrets.token_hex(8)})
+            return resolve(root, "refs/twiggle/base")
     for name in ("main", "master"):
         if git(root, "branch", "--list", name):
             return resolve(root, "refs/heads/" + name)
@@ -84,6 +94,10 @@ def inventory(reg, cleanup=False):
             if slot.get("lease"):
                 reg.find_lease(slot["lease"])
                 row["state"] = "running" if reg.busy(key) else "reserved"
+                if row["state"] == "running":
+                    live = discover_live(reg, key, slot)
+                    if live:
+                        row["live"] = live
                 if time.time() - slot["updated"] > 86400:
                     row["review"] = "reservation older than 24h; confirm owner before release"
             else:
@@ -100,31 +114,25 @@ def inventory(reg, cleanup=False):
     return slots
 
 
-def choose(reg, fingerprint, handoff):
-    if handoff:
+def choose(reg, fingerprint, args, primary, skipped):
+    if args.handoff:
         path = str(reg.root)
         if any(slot["path"] == path for slot in reg.slots.values()):
             raise Refused("checkout already registered; use its lease")
-        info = reg.trees.get(path)
-        validate_checkout(reg.root, info, pooled=False)
-        return secrets.token_hex(8), {"path": path, "borrowed": True,
-                                      "original_branch": info.get("branch"),
-                                      "original_head": info["HEAD"]}, "handoff"
+        return secrets.token_hex(8), {"path": path, "borrowed": True}, "handoff"
 
-    # Prefer already-prepared checkouts, then the most recently returned one.
+    # A source-only task should leave matching prepared slots for other agents.
     candidates = sorted(reg.slots.items(), key=lambda item: (
-        item[1].get("prepared") == fingerprint, item[1]["updated"]), reverse=True)
+        not item[1].get("prepared") if args.cold else item[1].get("prepared") == fingerprint,
+        item[1]["updated"]), reverse=True)
     for key, slot in candidates:
-        try:
-            idle(reg, key, slot)
-        except (Refused, OSError):
-            continue
-        return key, slot, "reused"
+        if key not in skipped and not (slot.get("lease") or slot.get("pending") or slot.get("borrowed")):
+            return key, slot, "reused"
     if sum(not slot.get("borrowed") for slot in reg.slots.values()) >= POOL_LIMIT:
         raise Refused("pool full; inspect reservations and review blocked slots")
     key = secrets.token_hex(8)
     repo_id = hashlib.sha256(os.fsencode(reg.home)).hexdigest()[:12]
-    parent = reg.primary.parent / f".{reg.home.name}-{repo_id}"
+    parent = primary.parent / f".{reg.home.name}-{repo_id}"
     parent.mkdir(mode=0o700, exist_ok=True)
     path = parent / key
     if parent.is_symlink() or os.path.lexists(path):
@@ -132,37 +140,65 @@ def choose(reg, fingerprint, handoff):
     return key, {"path": str(path)}, "created"
 
 
-def acquire(reg, args, local_base):
+def acquire(reg, args):
     branch = args.branch
+    if git(reg.root, "check-ref-format", "--branch", branch) != branch:
+        raise Refused("use a literal new branch name")
     if git(reg.root, "branch", "--list", branch):
         raise Refused("branch already exists; choose a fresh task branch")
-    if local_base:
-        base, summary = local_base
-    else:
-        base = default_base(reg.root)
-        summary = profile(reg.root, base)
+    base = resolve(reg.root, args.base) if args.base else default_base(reg)
+    summary = profile(reg.root, base)
     fingerprint = summary["fingerprint"]
-    key, slot, action = choose(reg, fingerprint, args.handoff)
-    path = Path(slot["path"])
+    primary = Path(next(iter(worktrees(reg.root))))
+    skipped = set()
     token = secrets.token_hex(16)
-    slot = dict(slot, branch=branch, owner=args.owner, lease=token, updated=int(time.time()), base=base)
-    with reg.transition(key, slot, "acquire"):
+    while True:
+        with reg.locked():
+            if any(s.get("lease") and s["branch"] == branch for s in reg.slots.values()):
+                raise Refused("task branch is already reserved")
+            key, candidate, action = choose(reg, fingerprint, args, primary, skipped)
+            previous = reg.slots.get(key)
+            slot = dict(candidate, branch=branch, owner=args.owner, lease=token,
+                        updated=int(time.time()), base=base)
+            pending = reg.begin(key, slot, "acquire")
+        path = Path(slot["path"])
+        try:
+            before = None
+            if action == "reused":
+                idle(reg, key, previous)
+                before = reg.trees[str(path)]
+            elif action == "handoff":
+                before = reg.trees.get(str(path))
+                validate_checkout(path, before, pooled=False)
+                slot.update(original_branch=before.get("branch"), original_head=before["HEAD"])
+                # Persist restoration details before touching a borrowed checkout.
+                updated = dict(slot, pending="acquire")
+                reg.finish(key, pending, updated)
+                pending = updated
+            break
+        except (Refused, OSError):
+            reg.finish(key, pending, previous)
+            if action != "reused":
+                raise
+            skipped.add(key)
+
+    with reg.switching(key, pending, previous, before):
         if action == "created":
             git(reg.root, "worktree", "add", "--no-track", "-b", branch, str(path), base)
+            gitdir = Path(git(path, "rev-parse", "--absolute-git-dir"))
+            (gitdir / f"{reg.home.name}-id").write_text(key)
+            slot["gitdir"] = str(gitdir)
         else:
             git(path, "switch", "--no-overwrite-ignore", "--no-track", "-c", branch, base)
-        gitdir, head = git(path, "rev-parse", "--absolute-git-dir", "HEAD").rsplit("\n", 1)
-        if action == "created":
-            (Path(gitdir) / f"{reg.home.name}-id").write_text(key)
-        slot["gitdir"] = gitdir
-        if head != base or changes(path):
-            raise Refused("checkout changed during acquisition; inspect before using")
-    reg.trees = worktrees(reg.root)
+            if action == "handoff":
+                slot["gitdir"] = git(path, "rev-parse", "--absolute-git-dir")
+        verify_switch(path, base, branch)
+    reg.refresh_trees()
+    reg.confirm_branch(key, slot)
     env = environment(reg, path, clean_base=summary)
-    reg.find_lease(token)
     if slot.get("prepared") != fingerprint:
         slot.pop("prepared", None)
-    reg.save()
+    reg.finish(key, pending, slot)
     return {"action": action, "id": key, "path": str(path), "lease": token,
             "branch": branch, "base": base, "profile": env,
             "preparation_matches": slot.get("prepared") == fingerprint}
@@ -171,36 +207,42 @@ def acquire(reg, args, local_base):
 def check(reg, token):
     key, slot = reg.find_lease(token)
     env = environment(reg, Path(slot["path"]))
+    running = reg.busy(key)
     return {"id": key, "path": slot["path"], "branch": slot["branch"], "profile": env,
             "preparation_matches": not env["modified_inputs"] and
-            slot.get("prepared") == env["fingerprint"], "running": reg.busy(key)}
+            slot.get("prepared") == env["fingerprint"], "running": running,
+            "live": discover_live(reg, key, slot) if running else None}
 
 
 def release(reg, token):
-    key, slot = reg.find_lease(token)
-    if reg.busy(key):
-        raise Refused("a managed command is still running")
+    with reg.locked():
+        key, slot = reg.lookup(token)
+        if reg.busy(key):
+            raise Refused("a managed command is still running")
+        pending = reg.begin(key, slot, "release")
     path = Path(slot["path"])
-    info = reg.trees[str(path)]
     borrowed = slot.get("borrowed")
-    validate_checkout(path, info, pooled=not borrowed, verified_gitdir=slot["gitdir"])
     original = slot.get("original_branch")
-    if original and resolve(path, original) != slot["original_head"]:
-        raise Refused("original branch moved; inspect before restoring")
-    with reg.transition(key, slot, "release"):
+    try:
+        info = reg.confirm_branch(key, slot)
+        validate_checkout(path, info, pooled=not borrowed, verified_gitdir=slot["gitdir"])
+        if original and resolve(path, original) != slot["original_head"]:
+            raise Refused("original branch moved; inspect before restoring")
+    except (Refused, OSError):
+        reg.finish(key, pending, slot)
+        raise
+    with reg.switching(key, pending, slot, info):
         if original:
             git(path, "switch", "--no-overwrite-ignore", "--no-guess",
                 original.removeprefix("refs/heads/"))
         else:
             git(path, "switch", "--no-overwrite-ignore", "--detach",
                 slot.get("original_head", info["HEAD"]))
-        if changes(path) or resolve(path, "HEAD") != slot.get("original_head", info["HEAD"]):
-            raise Refused("unexpected changes during release; inspect before reuse")
-    if borrowed:
-        del reg.slots[key]
-    else:
+        verify_switch(path, slot.get("original_head", info["HEAD"]),
+                      original.removeprefix("refs/heads/") if original else None)
+    if not borrowed:
         slot.update(lease=None, owner=None, updated=int(time.time()), head=info["HEAD"])
-    reg.save()
+    reg.finish(key, pending, None if borrowed else slot)
     return {"action": "restored" if borrowed else "released", "id": key,
             "branch": slot["branch"], "commit": info["HEAD"]}
 
@@ -219,21 +261,18 @@ def run(reg, args):
                 raise Refused("another command is running in this workspace")
             descriptors.append(stack.enter_context(running).fileno())
             if args.live:
-                for number in range(1, LIVE_LIMIT + 1):
-                    live = reserve(reg.home / f"live-{number}.lock")
-                    if live:
-                        descriptors.append(stack.enter_context(live).fileno())
-                        env["TWIGGLE_SLOT"] = str(number)
-                        env["PATCH_ENV_SLOT"] = str(number)  # Existing project launchers.
-                        break
-                else:
-                    raise Refused("all three live slots are busy; retry after one exits")
+                descriptors.append(start_live(reg, stack, key, path, env))
             if args.prepare:
                 before = environment(reg, path)
                 if before["modified_inputs"] or not before["inputs"]:
                     raise Refused("preparation requires committed, recognized setup inputs")
                 reg.begin_setup(slot)
         # Keep only the workspace and optional live permit locked while the child runs.
+        if args.patch:
+            from verification import patched_checkout
+
+            path = stack.enter_context(patched_checkout(slot, reg.trees[str(path)], args.patch))
+        env["PWD"] = str(path)
         result = subprocess.run(args.command, cwd=path, env=env, pass_fds=descriptors, check=False)
         if args.prepare and result.returncode == 0:
             with reg.locked():
@@ -274,6 +313,7 @@ def main():
     claim.add_argument("branch")
     claim.add_argument("--owner", required=True, help="tool:session identifier")
     claim.add_argument("--base", help="use a local revision instead of fetching origin HEAD")
+    claim.add_argument("--cold", action="store_true", help="prefer unprepared slots for source-only work")
     claim.add_argument("--handoff", action="store_true", help="explicitly lend the current checkout")
     commands.add_parser("check", help="validate a reservation before editing").add_argument("lease")
     deps = commands.add_parser("deps", help="restore a portable npm snapshot or run script-free npm ci")
@@ -282,6 +322,7 @@ def main():
     flags = task.add_mutually_exclusive_group()
     flags.add_argument("--prepare", action="store_true", help="record successful dependency setup")
     flags.add_argument("--live", action="store_true", help="reserve one of three local runtime slots")
+    flags.add_argument("--patch", metavar="FILE", help="check a patch in a scratch copy of a warm npm slot")
     task.add_argument("lease")
     task.add_argument("command", nargs=argparse.REMAINDER)
     commands.add_parser("release", help="return a clean checkout; preserve the branch").add_argument("lease")
@@ -301,24 +342,16 @@ def main():
 
         print(json.dumps(prepare(reg, args.lease), indent=2))
         return 0
-    local_base = None
-    if args.action == "acquire":
-        if git(reg.root, "check-ref-format", "--branch", args.branch) != args.branch:
-            raise Refused("use a literal new branch name")
-        if args.base:
-            # A pinned commit is immutable. Scan it before competing for the writer lock.
-            base = resolve(reg.root, args.base)
-            local_base = (base, profile(reg.root, base))
+    if args.action in ("acquire", "release"):
+        output = acquire(reg, args) if args.action == "acquire" else release(reg, args.lease)
+        print(json.dumps(output, indent=2))
+        return 0
     preview = args.action == "gc" and not args.remove
     with reg.locked(read_only=args.action in ("inspect", "check") or preview):
         if args.action == "inspect":
             output = {"worktrees": inventory(reg), "profile": environment(reg, reg.root)}
-        elif args.action == "acquire":
-            output = acquire(reg, args, local_base)
         elif args.action == "check":
             output = check(reg, args.lease)
-        elif args.action == "release":
-            output = release(reg, args.lease)
         elif preview:
             output = {"dry_run": True, "worktrees": inventory(reg, cleanup=True)}
         else:

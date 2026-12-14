@@ -3,7 +3,10 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
+import sys
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -11,8 +14,19 @@ class Refused(Exception):
     """An operation cannot proceed without risking another task's state."""
 
 
+@lru_cache(maxsize=1)
+def git_program():
+    # Apple's /usr/bin/git is a launcher. Resolve the selected toolchain once,
+    # while respecting custom Git binaries on PATH and DEVELOPER_DIR.
+    if sys.platform == "darwin" and shutil.which("git") == "/usr/bin/git":
+        result = subprocess.run(["/usr/bin/xcrun", "--find", "git"], capture_output=True, check=False)
+        if not result.returncode:
+            return os.fsdecode(result.stdout).strip()
+    return "git"
+
+
 def git(root, *args):
-    command = ["git", "--no-optional-locks", "-C", str(root), *args]
+    command = [git_program(), "--no-optional-locks", "-C", str(root), *args]
     result = subprocess.run(command, capture_output=True, check=False)
     if result.returncode:
         raise Refused(os.fsdecode(result.stderr).strip() or f"git {args[0]} failed")
@@ -103,6 +117,17 @@ def changes(path):
     raw = git(path, "status", "--porcelain=v1", "-z", "--no-renames",
               "--untracked-files=all", "--ignore-submodules=none")
     return [item[3:] for item in raw.split("\0") if item]
+
+
+def verify_switch(path, head, branch=None):
+    """Verify the checked-out commit, branch and cleanliness in one Git invocation."""
+    rows = git(path, "status", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z",
+               "--untracked-files=normal", "--ignore-submodules=none").split("\0")
+    headers = {row for row in rows if row.startswith("# ")}
+    if (f"# branch.oid {head}" not in headers or
+            f"# branch.head {branch or '(detached)'}" not in headers or
+            any(row and row not in headers for row in rows)):
+        raise Refused("unexpected checkout state after branch switch; inspect before reuse")
 
 
 def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=None):

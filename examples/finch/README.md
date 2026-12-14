@@ -21,6 +21,10 @@ The server seeds eight tickets on first launch and saves orders in `finch.sqlite
 Use `PORT=0 FINCH_DB=:memory: npm start` for a temporary preview on a port chosen
 by the OS. The server prints the URL. Stop it with Ctrl+C.
 
+Under `twiggle run --live`, Finch uses the assigned `TWIGGLE_DB_PATH` unless
+`FINCH_DB` is explicitly set, and reports its port to `TWIGGLE_PORT_FILE` so
+`twiggle inspect` can display the preview URL.
+
 The benchmark copies only source files, manifests and tests into disposable
 repositories. Each live task gets a separate SQLite file outside its worktree.
 You can keep using the local café while the benchmark runs.

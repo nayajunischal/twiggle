@@ -1,4 +1,5 @@
 import express from "express";
+import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { drinks, newOrder, openOrders, updateOrder } from "./orders.js";
 
@@ -34,8 +35,15 @@ export function serve(file, port = 0) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const server = serve(process.env.FINCH_DB || "finch.sqlite", Number(process.env.PORT ?? 4310));
-  server.on("listening", () => console.log(`http://127.0.0.1:${server.address().port}`));
+  const db = process.env.FINCH_DB || process.env.TWIGGLE_DB_PATH || "finch.sqlite";
+  const server = serve(db, Number(process.env.PORT ?? 4310));
+  server.on("listening", () => {
+    const { port } = server.address();
+    if (process.env.TWIGGLE_PORT_FILE) {
+      writeFileSync(process.env.TWIGGLE_PORT_FILE, String(port), { flag: "wx" });
+    }
+    console.log(`http://127.0.0.1:${port}`);
+  });
   const stop = () => server.close();
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);

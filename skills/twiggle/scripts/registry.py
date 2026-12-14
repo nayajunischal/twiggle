@@ -70,14 +70,27 @@ class Registry:
             yield
 
     def load(self):
-        self.trees = worktrees(self.root)
-        self.primary = Path(next(iter(self.trees)))
+        # Most writer critical sections only need the journal, not a Git subprocess.
+        self._trees = None
         self.slots = {}
         if self.file.exists():
             data = json.loads(self.file.read_text())
             if data.get("version") != 1 or not isinstance(data.get("slots"), dict):
                 raise Refused("unknown registry format")
             self.slots = data["slots"]
+
+    @property
+    def trees(self):
+        if self._trees is None:
+            self.refresh_trees()
+        return self._trees
+
+    def refresh_trees(self):
+        self._trees = worktrees(self.root)
+
+    @property
+    def primary(self):
+        return Path(next(iter(self.trees)))
 
     def save(self):
         write_json(self.file, {"version": 1, "slots": self.slots})
@@ -88,37 +101,54 @@ class Registry:
             slot.pop(field, None)
         self.save()
 
-    @contextmanager
-    def transition(self, key, slot, operation):
-        """Journal before Git writes. Roll back bookkeeping only on an unchanged checkout."""
-        previous = self.slots.get(key)
-        path = slot["path"]
-        before = self.trees.get(path)
-        self.slots[key] = {**slot, "pending": operation}
+    def begin(self, key, slot, operation):
+        """Caller holds the writer lock. Pending slots are exclusive, even after a crash."""
+        pending = {**slot, "pending": operation}
+        self.slots[key] = pending
         self.save()
+        return pending
+
+    def finish(self, key, pending, replacement):
+        """Compare and replace just our entry, preserving concurrent reservations."""
+        with self.locked():
+            if self.slots.get(key) != pending:
+                raise Refused("reservation changed during transition; inspect the checkout")
+            if replacement is None:
+                del self.slots[key]
+            else:
+                self.slots[key] = replacement
+            self.save()
+
+    @contextmanager
+    def switching(self, key, pending, previous, before):
+        """Git runs outside the writer lock. Only undo a journal if Git didn't move."""
         try:
             yield
         except (Refused, OSError):
+            path = pending["path"]
             after = worktrees(self.root).get(path)
             if before == after and (before or not os.path.lexists(path)):
-                if previous is None:
-                    del self.slots[key]
-                else:
-                    self.slots[key] = previous
-                self.save()
+                self.finish(key, pending, previous)
             raise
-        self.slots[key] = slot
 
-    def find_lease(self, token):
+    def lookup(self, token):
         for key, slot in self.slots.items():
             if token and slot.get("lease") == token:
                 if slot.get("pending"):
                     raise Refused("interrupted transition; inspect the checkout manually")
-                self.identify(key, slot)
-                if self.trees[slot["path"]].get("branch") != "refs/heads/" + slot["branch"]:
-                    raise Refused("branch changed since acquisition; inspect the checkout")
                 return key, slot
         raise Refused("unknown or expired lease; do not use the old workspace path")
+
+    def find_lease(self, token):
+        key, slot = self.lookup(token)
+        self.confirm_branch(key, slot)
+        return key, slot
+
+    def confirm_branch(self, key, slot):
+        info = self.identify(key, slot)
+        if info.get("branch") != "refs/heads/" + slot["branch"]:
+            raise Refused("branch changed since acquisition; inspect the checkout")
+        return info
 
     def identify(self, key, slot):
         """A directory name alone is insufficient: another tool could replace the tree."""

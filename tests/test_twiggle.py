@@ -101,6 +101,26 @@ class Workspaces(unittest.TestCase):
         self.assertEqual(self.acquire("next")["id"], first["id"])
         self.assertFalse((self.repo / ".git/twiggle").exists())
 
+    def test_changed_checkout_is_quarantined_instead_of_rolling_back_the_journal(self):
+        hook = self.repo / ".git/hooks/post-checkout"
+        hook.write_text("#!/bin/sh\necho keep > unexpected.txt\n")
+        hook.chmod(0o755)
+        self.cli("acquire", "interrupted", "--owner", "first", error="unexpected checkout")
+        hook.unlink()
+        blocked = next(row for row in self.cli("inspect")["worktrees"] if row["kind"] == "pool")
+        self.assertEqual(blocked["state"], "review")
+        self.assertNotEqual(self.acquire("next")["path"], blocked["path"])
+        self.cli("gc", "--remove", blocked["id"], error="reserved")
+        self.assertEqual((Path(blocked["path"]) / "unexpected.txt").read_text(), "keep\n")
+
+    def test_source_only_task_leaves_the_warm_slot_available(self):
+        warm, cold = self.acquire("warm"), self.acquire("cold")
+        self.cli("run", "--prepare", warm["lease"], "--", "true")
+        self.cli("release", cold["lease"])
+        self.cli("release", warm["lease"])
+        self.assertEqual(self.acquire("docs", "--cold")["id"], cold["id"])
+        self.assertEqual(self.acquire("code")["id"], warm["id"])
+
     def test_remote_default_without_pulling_local_branch(self):
         origin = self.repo.parent / "origin"
         self.git("clone", "-q", self.repo, origin)
@@ -112,6 +132,11 @@ class Workspaces(unittest.TestCase):
         self.assertEqual(task["base"], self.git("rev-parse", "HEAD", cwd=origin))
         self.assertNotEqual(before, task["base"])
         self.assertEqual(before, self.git("rev-parse", "HEAD"))
+        self.git("commit", "--allow-empty", "-qm", "next remote default", cwd=origin)
+        self.assertEqual(self.acquire("later")["base"], self.git("rev-parse", "HEAD", cwd=origin))
+        self.git("remote", "set-url", "origin", self.repo.parent / "unavailable")
+        self.cli("acquire", "offline", "--owner", "stale", error="unavailable")
+        self.assertEqual(self.acquire("offline", "--base", "main")["base"], before)
 
     def test_six_concurrent_writers_and_stale_token(self):
         first = self.acquire("first")
@@ -127,6 +152,37 @@ class Workspaces(unittest.TestCase):
         listing = self.cli("inspect", cwd=tasks[-1]["path"])
         self.assertEqual(sum(t["state"] == "reserved" for t in listing["worktrees"]), 6)
         self.assertNotIn(tasks[0]["lease"], json.dumps(listing))
+
+    def test_blocked_git_hook_does_not_block_another_checkout_or_lose_its_update(self):
+        # A real checkout hook holds the first transition open while another agent
+        # acquires and releases a different slot. No wall-time speed threshold.
+        hook = self.repo / ".git/hooks/post-checkout"
+        hook.write_text('#!/bin/sh\nif [ "$TWIGGLE_TEST_GATE" ]; then\n'
+                        '  echo ready > "$TWIGGLE_TEST_GATE/ready"\n'
+                        '  read answer < "$TWIGGLE_TEST_GATE/continue"\nfi\n')
+        hook.chmod(0o755)
+        for name in ("ready", "continue"):
+            os.mkfifo(self.repo.parent / name)
+        ready = os.open(self.repo.parent / "ready", os.O_RDWR)
+        gate = os.open(self.repo.parent / "continue", os.O_RDWR)
+        self.addCleanup(os.close, ready)
+        self.addCleanup(os.close, gate)
+        with subprocess.Popen([CLI, "-C", self.repo, "acquire", "held", "--owner", "first"],
+                              env=dict(self.env, TWIGGLE_TEST_GATE=str(self.repo.parent)),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as held:
+            try:
+                self.assertTrue(select.select([ready], [], [], 10)[0])
+                other = self.acquire("independent")
+                self.cli("release", other["lease"])
+                self.cli("acquire", "held", "--owner", "third", error="branch")
+            finally:
+                os.write(gate, b"go\n")
+                output, error = held.communicate(timeout=10)
+        self.assertEqual(held.returncode, 0, error)
+        first = json.loads(output)
+        self.assertNotEqual(first["path"], other["path"])
+        self.assertEqual(self.acquire("after")["id"], other["id"])
+        self.cli("release", first["lease"])
 
     def test_dirty_and_hidden_files_prevent_release_or_reuse(self):
         task = self.acquire("change")
@@ -250,6 +306,28 @@ class Workspaces(unittest.TestCase):
         self.assertFalse((self.repo / ".git/twiggle/npm-snapshot").exists())
 
     @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
+    def test_patch_verification_leaves_source_index_and_dependencies_untouched(self):
+        self.npm_fixture()
+        task = self.acquire("verify")
+        path = Path(task["path"])
+        self.cli("deps", task["lease"])
+        patch = self.repo.parent / "change.diff"
+        (self.repo / "README").write_text("candidate\n")
+        patch.write_text(self.git("diff", "--", "README") + "\n")
+        output = self.cli("run", "--patch", patch, task["lease"], "--", sys.executable, "-c",
+                          "from pathlib import Path; import json; "
+                          "Path('node_modules/tiny-test/index.js').write_text('private edit'); "
+                          "print(json.dumps([str(Path.cwd()), Path('README').read_text()]))")
+        self.assertEqual(output[1], "candidate\n")
+        self.assertFalse(Path(output[0]).exists())
+        self.assertEqual(self.git("status", "--porcelain", cwd=path), "")
+        self.assertEqual((path / "README").read_text(), "base")
+        self.assertEqual(self.cli("run", task["lease"], "--", "node_modules/.bin/tiny"), 42)
+        (self.repo / "package.json").write_text("{}\n")
+        patch.write_text(self.git("diff", "--", "package.json") + "\n")
+        self.cli("run", "--patch", patch, task["lease"], "--", "true", error="dependency inputs")
+
+    @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
     def test_npm_snapshot_rejects_escaping_links_and_existing_files(self):
         self.npm_fixture()
         first = self.acquire("first")
@@ -269,22 +347,41 @@ class Workspaces(unittest.TestCase):
 
     def test_live_limit_and_cleanup_while_running(self):
         tasks = [self.acquire(f"job/{n}") for n in range(4)]
-        processes = []
+        processes, states = [], []
         try:
             for task in tasks[:3]:
                 p = subprocess.Popen([CLI, "-C", self.repo, "run", "--live", task["lease"],
                                       "--", sys.executable, "-c",
-                                      "import os; print(os.environ['TWIGGLE_SLOT'], flush=True); input()"],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=self.env)
+                                      ("import json, os, socket; from pathlib import Path; "
+                                      "s=socket.socket(); s.bind(('127.0.0.1',int(os.environ['PORT']))); "
+                                      "s.listen(); port=s.getsockname()[1]; "
+                                      "Path(os.environ['TWIGGLE_PORT_FILE']).write_text(str(port)); "
+                                      "print(json.dumps([os.environ['TWIGGLE_SLOT'],port,"
+                                      "os.environ['TWIGGLE_DB_PATH'],os.environ['TWIGGLE_CACHE_DIR'],"
+                                      "os.environ['TWIGGLE_NAMESPACE']]),flush=True); input()")],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     env={k: v for k, v in self.env.items() if k != "PORT"})
                 processes.append(p)
                 self.assertTrue(select.select([p.stdout], [], [], 10)[0])
-                self.assertEqual(p.stdout.readline().strip(), str(len(processes)).encode())
+                states.append(json.loads(p.stdout.readline()))
+                self.assertEqual(states[-1][0], str(len(processes)))
+                self.assertTrue(Path(states[-1][3]).is_dir())
+            self.assertTrue(all(len(set(values)) == 3 for values in zip(*states)))
+            (Path(tasks[1]["path"]) / "README").write_text("edited after start")
+            rows = {r["id"]: r["live"] for r in self.cli("inspect")["worktrees"] if "live" in r}
+            for i, state in enumerate(states):
+                live = rows[tasks[i]["id"]]
+                self.assertEqual(live["url"], f"http://127.0.0.1:{state[1]}")
+                self.assertEqual(live["revision_matches"], i != 1)
+            self.assertEqual(self.cli("check", tasks[0]["lease"])["live"], rows[tasks[0]["id"]])
             self.cli("release", tasks[0]["lease"], error="running")
             self.cli("run", "--live", tasks[-1]["lease"], "--", "true", error="busy")
             self.cli("run", tasks[-1]["lease"], "--", "true")
         finally:
             for p in processes:
                 p.communicate(input=b"\n", timeout=10)
+        self.assertFalse(any(Path(state[3]).exists() for state in states))
+        self.assertFalse(any("live" in row for row in self.cli("inspect")["worktrees"]))
         self.cli("run", "--live", tasks[-1]["lease"], "--", "true")
         self.cli("release", tasks[0]["lease"])
 
