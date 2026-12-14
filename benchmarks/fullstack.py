@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from usage import disk_usage, monitor
+
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "examples" / "finch"
 CLI = ROOT / "twiggle"
@@ -34,14 +36,15 @@ def run(cwd, env, *cmd):
     return result.stdout.strip()
 
 
-def copy_app(path):
+def copy_app(path, large):
     # Never import local databases, credentials, or an existing dependency tree.
     path.mkdir(parents=True)
     for name in (".gitignore", "package.json", "package-lock.json", "server.js", "orders.js",
                  "public/index.html", "public/app.js", "public/style.css", "public/finch.svg",
                  "test/orders.test.js", "test/http.test.js"):
         (path / name).parent.mkdir(exist_ok=True)
-        shutil.copyfile(APP / name, path / name)
+        source = ROOT / "benchmarks/large" if large and name.startswith("package") else APP
+        shutil.copyfile(source / name, path / name)
 
 
 def environment():
@@ -71,7 +74,10 @@ class Task:
 @contextmanager
 def preview(task, env, database):
     command = task.command("node", "server.js", "--until-eof", live=True)
-    process = subprocess.Popen(command, cwd=task.path, env=dict(env, PORT="0", FINCH_DB=str(database)),
+    settings = dict(env, PORT="0")
+    if not task.lease:
+        settings["FINCH_DB"] = str(database)
+    process = subprocess.Popen(command, cwd=task.path, env=settings,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                                start_new_session=True)
     try:
@@ -124,12 +130,13 @@ def child_cpu():
     return usage.ru_utime + usage.ru_stime
 
 
-def wave(repo, env, managed, number):
+def wave(repo, env, managed, number, resources=None):
     def acquire(i):
         branch = f"task-{number}-{i}"
         if managed:
+            flags = ["--cold"] if i == 4 else []
             info = json.loads(run(repo, env, CLI, "acquire", branch, "--base", "main",
-                                  "--owner", f"bench:{i}"))
+                                  "--owner", f"bench:{i}", *flags))
             return Task(branch, Path(info["path"]), info["lease"])
         path = repo.parent / branch
         run(repo, env, "git", "worktree", "add", "--no-track", "-b", branch, path, "main")
@@ -175,6 +182,10 @@ def wave(repo, env, managed, number):
         for check in checks:
             check.result()
         verified = time.perf_counter()
+        if resources is not None:
+            roots = [task.path / "node_modules" for task in tasks]
+            roots.append(repo / ".git/twiggle/npm-snapshot/node_modules")
+            resources.update(disk_usage(roots))
         list(pool.map(finish, tasks))
         end = time.perf_counter()
         cpu = child_cpu() - cpu
@@ -195,9 +206,9 @@ def wave(repo, env, managed, number):
     }
 
 
-def trial(directory, env, mode, waves):
+def trial(directory, env, mode, waves, large, measure=False):
     repo = directory / "primary"
-    copy_app(repo)
+    copy_app(repo, large)
     run(repo, env, "git", "init", "-q", "-b", "main")
     run(repo, env, "git", "add", ".")
     run(repo, env, "git", "commit", "-qm", "Finch Coffee")
@@ -205,11 +216,19 @@ def trial(directory, env, mode, waves):
     results = []
     paths = set()
     for i in range(1, waves + 1):
+        if measure:
+            metrics = {"wave": i}
+            with monitor(metrics):
+                wave(repo, env, mode == "twiggle", i, metrics)
+            results.append(metrics)
+            continue
         row = wave(repo, env, mode == "twiggle", i)
         paths.update(row.pop("paths"))
         results.append(row)
         print(f"{mode:7s} wave {i}: {row['total_s']:.2f}s, {row['installed']} installs, "
               f"{row['restored']} restores, {row['reused']} in-place reuses", file=sys.stderr)
+    if measure:
+        return {"mode": mode, "waves": results}
     return {"mode": mode, "worktrees": len(paths), "waves": results}
 
 
@@ -218,6 +237,8 @@ def main():
     parser.add_argument("--trials", type=int, default=3)
     parser.add_argument("--waves", type=int, default=3)
     parser.add_argument("--offline", action="store_true", help="require a pre-populated npm cache")
+    parser.add_argument("--large", action="store_true", help="add the locked JS development toolchain")
+    parser.add_argument("--resources", action="store_true", help="add a separate RSS and disk pass")
     parser.add_argument("--json", type=Path, help="save raw observations and median totals")
     args = parser.parse_args()
     if min(args.trials, args.waves) <= 0:
@@ -228,10 +249,12 @@ def main():
     with tempfile.TemporaryDirectory(prefix="twiggle-bench-") as temp:
         root = Path(temp).resolve()
         prime = root / "prime"
-        copy_app(prime)
+        copy_app(prime, args.large)
         run(prime, env, *INSTALL)
         env["npm_config_offline"] = "true"
         report = {
+            "fixture": "large" if args.large else "finch",
+            "packages": len(json.loads((prime / "package-lock.json").read_text())["packages"]) - 1,
             "system": [platform.system(), platform.machine()],
             "node": run(prime, env, "node", "--version"), "npm": run(prime, env, "npm", "--version"),
             "git": run(prime, env, "git", "--version"), "python": platform.python_version(),
@@ -240,7 +263,14 @@ def main():
         for i in range(args.trials):
             for mode in (("git", "twiggle") if i % 2 == 0 else ("twiggle", "git")):
                 with tempfile.TemporaryDirectory(dir=root) as directory:
-                    report["runs"].append(trial(Path(directory), env, mode, args.waves))
+                    report["runs"].append(trial(Path(directory), env, mode, args.waves, args.large))
+        if args.resources:
+            report["resources"] = []
+            for mode in ("git", "twiggle"):
+                with tempfile.TemporaryDirectory(dir=root) as directory:
+                    metrics = trial(Path(directory), env, mode, args.waves, args.large, measure=True)
+                    report["resources"].append(metrics)
+                    print(mode, metrics["waves"], file=sys.stderr)
     medians = {}
     for mode in ("git", "twiggle"):
         runs = [r for r in report["runs"] if r["mode"] == mode]

@@ -5,47 +5,65 @@ previews? This runs real Git, npm, Node.js and SQLite processes against
 [Finch Coffee](../examples/finch/). The agents are concurrent scripted tasks;
 model inference and browser rendering are outside the measurement.
 
-## Result on Apple silicon
+## Phase 2 results on Apple silicon
 
-**Twiggle avoided 11 of 12 installs but took 2.36× as long end to end.**
-These are median totals for 15 tasks per approach, over three paired trials on
-macOS arm64 with Apple Git 2.54, Python 3.14.7, Node 26.14 and npm 11.21.
-[Raw results for all 90 task executions](finch-macos.json).
+**Compared with fresh Git worktrees, Twiggle took 29% less time with 417
+packages and 25% more time with 67 packages.** The smaller workload took
+6.83 seconds with Twiggle, down 51% from the original 13.90 seconds.
 
-| Per 15 tasks | Fresh Git | Twiggle |
-| --- | ---: | ---: |
-| Distinct worktrees created | 15 | 5 |
-| npm installs | 12 | 1 |
-| Dependency preparation CPU | 13.80 s | 7.09 s |
-| Total child-process CPU | 20.37 s | 18.63 s |
-| Acquire worktrees, elapsed | 0.24 s | 4.17 s |
-| Prepare dependencies, elapsed | 3.14 s | 4.35 s |
-| Commit and verify, elapsed | 1.36 s | 2.38 s |
-| Release or remove, elapsed | 1.15 s | 2.93 s |
-| **Total elapsed** | **5.90 s** | **13.90 s** |
+| Per 15 tasks | Finch: fresh Git | Finch: Twiggle | Large: fresh Git | Large: Twiggle |
+| --- | ---: | ---: | ---: | ---: |
+| Total elapsed | 5.47 s | 6.83 s | 22.52 s | 15.93 s |
+| First wave, elapsed | 1.83 s | 3.49 s | 7.51 s | 12.54 s |
+| Warm wave, elapsed | 1.82 s | 1.68 s | 7.55 s | 1.68 s |
+| Acquire all worktrees | 0.24 s | 0.94 s | 0.23 s | 0.96 s |
+| Prepare dependencies | 2.88 s | 3.07 s | 12.09 s | 12.01 s |
+| Commit and verify | 1.28 s | 2.17 s | 1.50 s | 2.22 s |
+| Release or remove | 1.08 s | 0.68 s | 8.71 s | 0.64 s |
+| Total child CPU | 19.76 s | 15.72 s | 80.44 s | 24.90 s |
+| Peak sampled child RSS | 510 MiB | 330 MiB | 1,334 MiB | 438 MiB |
+| Peak APFS dependency allocation | 50.14 MiB | 12.54 MiB | 467.62 MiB | 116.09 MiB |
+| Worktrees created | 15 | 5 | 15 | 5 |
+| npm installs | 12 | 1 | 12 | 1 |
 
-The first wave paid for a snapshot and three restores. By wave three, median
-dependency preparation took 0.54 s with Twiggle versus 1.03 s with fresh Git.
-Across all waves, dependency CPU fell 49% and overall child CPU fell 9%.
-Every trial used copy-on-write with zero regular-file copy fallbacks.
+The first wave includes installing and publishing the snapshot plus three
+restores. Later waves reuse those four installations in place. With the large
+tree, keeping the pool also avoids repeatedly removing thousands of files.
+That cleanup difference accounts for most of the end-to-end advantage.
+For the smaller fixture, two warm waves did not offset the first wave's cost.
 
-Acquisition and release explain most of the time difference. Twiggle currently
-serializes checkout transitions for independent worktrees under a single registry
-lock. The next experiment should time a shorter reservation step with independent
-per-slot Git operations, preserving the ownership and crash-recovery checks.
-The small, cached install here cannot predict the break-even point for larger apps.
+Figures are from macOS arm64, Apple Git 2.54, Python 3.14.7, Node 26.14 and
+npm 11.21. The first-wave row is the median of three first waves; the warm
+row is the median of the six subsequent waves per approach. Resource figures
+are maxima across three waves in a separate pass. Raw observations:
+[Finch, 67 packages](finch-phase2-macos.json) · [Large, 417 packages](large-phase2-macos.json).
+
+## Baseline before concurrent transitions
+
+The [original Finch run](finch-macos.json) at `49b84c3` took 13.90 s for
+Twiggle versus 5.90 s for fresh Git. Acquisition and release took 4.17 and
+2.93 s respectively. Phase 2 moves Git operations outside the registry writer
+lock, reduces process launches, and lets simultaneous snapshot readers copy
+in parallel. A `--cold` hint keeps source-only tasks off prepared slots when
+an unprepared slot is available.
 
 ## Reproduce
 
 From the repository root, with Git 2.35+, Python 3.9+, Node.js 22.13+ and npm:
 
 ```sh
-python3 benchmarks/fullstack.py --json "$TMPDIR/finch-results.json"
+python3 benchmarks/fullstack.py --resources --json finch-results.json
+python3 benchmarks/fullstack.py --resources --large --json large-results.json
 ```
 
 The first `npm ci` primes the local package cache outside the timer. All timed
 commands run with npm offline. Pass `--offline` to prohibit downloads during
 priming as well. For a shorter run use `--trials 1 --waves 2`.
+
+`--large` substitutes [a second pinned npm manifest and lockfile](large/).
+The same app and tests run with Babel, TypeScript, ESLint, Mocha, Prettier
+and webpack installed as development dependencies. This increases install
+and filesystem work, not the complexity of the application or its tests.
 
 ## Workload
 
@@ -55,7 +73,8 @@ Each repository handles three waves of five simultaneous reservations:
 
 1. Create five branches from the same local `main`, leaving uncommitted notes
    in the primary checkout. Require five distinct worktree paths.
-2. Prepare dependencies for four tasks in parallel. The fifth needs only Node.
+2. Prepare dependencies for four tasks in parallel. The fifth needs only Node
+   and supplies the `--cold` preference to Twiggle.
 3. Each task changes the title of the frontend and commits it on its own branch.
 4. Two live previews bind OS-assigned loopback ports with separate SQLite files.
    Check the served title, create and complete a ticket over HTTP in each app,
@@ -81,10 +100,26 @@ fresh worktrees, not a manually maintained pool.
 - `deps_s` and `deps_cpu_s` cover only dependency preparation, including cache
   probes and snapshot creation. `cloned` and `copied` count regular files,
   including publication of the snapshot. `reused` counts in-place npm reuses.
-  A frontend-only task can reserve an already prepared directory.
 - `worktrees` counts distinct paths created across waves. Both approaches need
   five at peak. Twiggle retains its pool and one npm snapshot between waves;
-  fresh Git removes each checkout. File clone counts do not measure physical
-  disk savings, and this benchmark does not measure peak memory.
+  fresh Git removes each checkout.
 - The summary is the median of each metric's per-trial totals. Stage medians
   need not add up to the median end-to-end time.
+
+### Resource pass
+
+`--resources` runs one additional trial per approach **outside the timing
+sample**. Every wave samples the sum of descendant resident memory via `ps`
+with a 50 ms interval between samples. It excludes the driver and `ps` itself.
+This is a sampled peak RSS: short spikes can be missed and shared pages can
+be counted in multiple processes.
+
+After checks and before release, measure regular files in every `node_modules`
+directory, including the snapshot. `allocated_mib_counting_clones` counts
+allocation once per path. `unique_apfs_mib` uses macOS `getattrlist` allocation,
+private bytes and clone IDs to count fully shared data once. Partially shared
+files count in full. This estimates physical dependency file allocation for
+the unmodified installs in this workload; it excludes directory metadata,
+the npm cache, Git objects, live databases and temporary files. On systems
+without these attributes it reports `null` rather than inferring physical
+usage from file counts.
