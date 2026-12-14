@@ -1,0 +1,126 @@
+"""Opt-in, lazy npm setup for single-package projects with portable dependencies."""
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from discovery import Refused, changes, git, kind_of, profile
+from registry import reserve
+from snapshots import materialize
+
+INSTALL = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+HOOKS = {"preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare",
+         "postprepare", "dependencies"}
+
+
+def setup_inputs(path):
+    if any(kind_of(name) for name in changes(path)):
+        raise Refused("commit setup inputs before using deps")
+    return profile(path, "HEAD")
+
+
+def validate_project(path, env):
+    files = {"package.json", "package-lock.json"}
+    if not files.issubset(env["inputs"]) or (path / "npm-shrinkwrap.json").exists():
+        raise Refused("deps requires a committed root package.json and package-lock.json")
+    if any((path / name).is_symlink() for name in (*files, ".npmrc")):
+        raise Refused("linked npm inputs are not supported")
+    if (path / ".npmrc").exists() and ".npmrc" not in env["inputs"]:
+        raise Refused("uncommitted .npmrc; use run --prepare")
+    entries = git(path, "ls-files", "-v", "-z", "--", *files, ".npmrc")
+    if any(entry and not entry.startswith("H ") for entry in entries.split("\0")):
+        raise Refused("hidden npm inputs require review")
+    if git(path, "ls-files", "--", "node_modules"):
+        raise Refused("node_modules contains tracked files")
+    try:
+        git(path, "check-ignore", "--no-index", "-q", "--", "node_modules/")
+    except Refused as error:
+        raise Refused("node_modules must be ignored by Git") from error
+
+    package = json.loads((path / "package.json").read_text())
+    lock = json.loads((path / "package-lock.json").read_text())
+    packages = lock.get("packages", {}) if isinstance(lock, dict) else {}
+    if (not isinstance(package, dict) or not isinstance(packages, dict) or "" not in packages
+            or lock.get("lockfileVersion") not in (2, 3)):
+        raise Refused("expected a valid npm v2/v3 lockfile with a packages map")
+    if package.get("workspaces") or any(
+        not isinstance(dep, dict) or dep.get("link") or
+        str(dep.get("resolved", "")).startswith("file:") for dep in packages.values()
+    ):
+        raise Refused("workspaces or local dependencies require run --prepare")
+    scripts = package.get("scripts", {})
+    if (not isinstance(scripts, dict) or (path / "binding.gyp").exists() or HOOKS.intersection(scripts)
+            or any(dep.get("hasInstallScript") for dep in packages.values())):
+        raise Refused("install hooks require run --prepare; deps skips lifecycle scripts")
+
+
+def compatibility_key(path, fingerprint):
+    # Include the effective npm settings without storing config values in the registry.
+    def query(*command):
+        result = subprocess.run(command, cwd=path, capture_output=True, check=False)
+        if result.returncode:
+            raise Refused(f"cannot determine {command[0]} configuration")
+        return json.loads(result.stdout)
+
+    node = query("node", "-p", "JSON.stringify([process.platform, process.arch, process.versions])")
+    config = query("npm", "config", "list", "--json")
+    if not config.get("npm-version") or any(config.get(flag) for flag in (
+        "global", "dry-run", "package-lock-only", "workspace", "workspaces"
+    )):
+        raise Refused("unsupported npm configuration; use run --prepare")
+    inputs = [fingerprint, INSTALL, node, config, os.getenv("NODE_ENV")]
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+
+
+def prepare(reg, lease):
+    with reg.locked():
+        key, slot = reg.find_lease(lease)
+        if slot.get("borrowed"):
+            raise Refused("deps only supports managed pool worktrees")
+        path = Path(slot["path"])
+        running = reserve(reg.command_lock(key))
+        if not running:
+            raise Refused("another command is running in this workspace")
+
+    with running:
+        before = setup_inputs(path)
+        validate_project(path, before)
+        fingerprint = before["fingerprint"]
+        digest = compatibility_key(path, fingerprint)
+        modules = path / "node_modules"
+        if (modules.is_dir() and not modules.is_symlink() and slot.get("npm_key") == digest
+                and slot.get("npm_inode") == modules.stat().st_ino):
+            return {"action": "reused", "cloned": 0, "copied": 0}
+
+        def verify():
+            if setup_inputs(path)["fingerprint"] != fingerprint:
+                raise Refused("setup inputs changed during deps; inspect the workspace")
+
+        def install():
+            verify()
+            with reg.locked():
+                _, current = reg.find_lease(lease)
+                reg.begin_setup(current)
+            # The installer retains the workspace lock if its parent is interrupted.
+            result = subprocess.run([*INSTALL, "--prefix", path], cwd=path, stdout=sys.stderr,
+                                    pass_fds=(running.fileno(),), check=False)
+            if result.returncode:
+                raise Refused("npm ci failed; no snapshot published")
+            # A successful install with no applicable dependencies may leave no directory.
+            modules.mkdir(exist_ok=True)
+            verify()
+            with reg.locked():
+                reg.find_lease(lease)
+
+        result = materialize(reg.home, path, digest, install)
+        verify()
+        with reg.locked():
+            _, slot = reg.find_lease(lease)
+            slot.update(npm_key=digest, npm_inode=modules.stat().st_ino)
+            if set(before["detected"]) <= {"node", "toolchain"}:
+                slot["prepared"] = fingerprint
+            reg.save()
+        return result

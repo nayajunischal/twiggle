@@ -70,6 +70,12 @@ class Registry:
     def save(self):
         write_json(self.file, {"version": 1, "slots": self.slots})
 
+    def begin_setup(self, slot):
+        """An interrupted or failed install must not inherit a previous success."""
+        for field in ("prepared", "npm_key", "npm_inode"):
+            slot.pop(field, None)
+        self.save()
+
     @contextmanager
     def transition(self, key, slot, operation):
         """Journal before Git writes. Roll back bookkeeping only on an unchanged checkout."""

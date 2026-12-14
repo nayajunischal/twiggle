@@ -1,14 +1,20 @@
 """Exercise the public CLI against disposable local repos, including real process locks."""
 
+import base64
 import concurrent.futures
+import hashlib
+import io
 import json
 import os
 import select
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 CLI = Path(__file__).resolve().parents[1] / "patch-env"
@@ -149,6 +155,108 @@ class Workspaces(unittest.TestCase):
         c = self.acquire("new-dep", "--base", "next")
         self.assertFalse(c["preparation_matches"])
         self.assertEqual(c["base"], self.git("rev-parse", "next"))
+
+    def npm_fixture(self):
+        """Serve one generated tarball over loopback, independent of any npm registry."""
+        self.env = {key: value for key, value in self.env.items()
+                    if not key.lower().startswith(("npm_", "node_"))}
+        self.env.update(npm_config_userconfig=os.devnull, npm_config_cache=str(self.repo.parent / "cache"),
+                        npm_config_update_notifier="false", NO_PROXY="127.0.0.1")
+        package = {"name": "tiny-test", "version": "1.0.0", "bin": {"tiny": "index.js"}}
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+            for name, content in [("package.json", json.dumps(package).encode()),
+                                  ("index.js", b"#!/usr/bin/env node\nconsole.log(42)\n")]:
+                info = tarfile.TarInfo("package/" + name)
+                info.size = len(content)
+                tar.addfile(info, io.BytesIO(content))
+        data = archive.getvalue()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response_only(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}"
+        self.env["npm_config_registry"] = url
+        manifest = {"name": "example", "version": "1.0.0", "dependencies": {"tiny-test": "1.0.0"}}
+        package.update(resolved=url + "/tiny-test.tgz",
+                       integrity="sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode())
+        lock = {"lockfileVersion": 3, "packages": {"": manifest, "node_modules/tiny-test": package}}
+        (self.repo / "package.json").write_text(json.dumps(manifest))
+        (self.repo / "package-lock.json").write_text(json.dumps(lock))
+        self.git("commit", "-qam", "portable npm app")
+
+    @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
+    def test_concurrent_npm_snapshot_is_isolated_and_invalidated(self):
+        self.npm_fixture()
+        tasks = [self.acquire(name) for name in ("first", "second")]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(lambda t: self.cli("deps", t["lease"]), tasks))
+        self.assertCountEqual([r["action"] for r in results], ["installed", "restored"])
+        for result in results:
+            self.assertGreaterEqual(result["cloned"] + result["copied"], 2)
+        a, b = [Path(t["path"]) / "node_modules/tiny-test/index.js" for t in tasks]
+        self.assertFalse(a.samefile(b))
+        a.write_text("changed in first")
+        self.assertEqual(self.cli("run", tasks[1]["lease"], "--", "node_modules/.bin/tiny"), 42)
+        self.assertEqual(self.cli("deps", tasks[1]["lease"])["action"], "reused")
+        third = self.acquire("third")
+        self.assertEqual(self.cli("deps", third["lease"])["action"], "restored")
+        self.assertEqual((Path(third["path"]) / "node_modules/tiny-test/index.js").read_bytes(),
+                         b.read_bytes())
+        self.assertFalse((self.repo / "node_modules").exists())
+        # A changed lockfile must miss even though the original leases are still live.
+        lockfile = Path(third["path"]) / "package-lock.json"
+        lockfile.write_text(lockfile.read_text() + "\n")
+        self.cli("deps", third["lease"], error="commit setup inputs")
+        self.git("commit", "-qam", "changed lock", cwd=third["path"])
+        newer = self.acquire("fourth", "--base", "third")
+        self.assertEqual(self.cli("deps", newer["lease"])["action"], "installed")
+        self.assertEqual(a.read_text(), "changed in first")
+        self.env["NODE_ENV"] = "production"
+        self.cli("deps", newer["lease"], error="already exists")
+        other = self.acquire("production", "--base", "third")
+        self.assertEqual(self.cli("deps", other["lease"])["action"], "installed")
+
+    def test_snapshot_refuses_borrowed_lease_and_install_hooks(self):
+        borrowed = self.acquire("lent", "--handoff")
+        self.cli("deps", borrowed["lease"], error="managed pool")
+        self.cli("release", borrowed["lease"])
+        self.cli("deps", borrowed["lease"], error="expired")
+        (self.repo / "package.json").write_text('{"scripts":{"postinstall":"false"}}')
+        (self.repo / "package-lock.json").write_text('{"lockfileVersion":3,"packages":{"":{}}}')
+        self.git("commit", "-qam", "requires postinstall")
+        task = self.acquire("task")
+        self.cli("deps", task["lease"], error="install hooks")
+        self.assertFalse((Path(task["path"]) / "node_modules").exists())
+        self.assertFalse((self.repo / ".git/patch-env/npm-snapshot").exists())
+
+    @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
+    def test_npm_snapshot_rejects_escaping_links_and_existing_files(self):
+        self.npm_fixture()
+        first = self.acquire("first")
+        self.cli("deps", first["lease"])
+        second = self.acquire("second")
+        modules = Path(second["path"]) / "node_modules"
+        modules.mkdir()
+        (modules / "mine").write_text("existing")
+        self.cli("deps", second["lease"], error="already exists")
+        self.assertEqual((modules / "mine").read_text(), "existing")
+        snapshot = self.repo / ".git/patch-env/npm-snapshot/node_modules"
+        (snapshot / "escape").symlink_to(Path(first["path"]) / "README")
+        third = self.acquire("third")
+        self.cli("deps", third["lease"], error="link leaves")
+        self.assertFalse((Path(third["path"]) / "node_modules").exists())
+        self.assertFalse(self.cli("check", third["lease"])["preparation_matches"])
 
     def test_live_limit_and_cleanup_while_running(self):
         tasks = [self.acquire(f"job/{n}") for n in range(4)]

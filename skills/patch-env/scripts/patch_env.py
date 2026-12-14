@@ -230,8 +230,7 @@ def run(reg, args):
                 before = environment(reg, path)
                 if before["modified_inputs"] or not before["inputs"]:
                     raise Refused("preparation requires committed, recognized setup inputs")
-                slot.pop("prepared", None)
-                reg.save()
+                reg.begin_setup(slot)
         # Keep only the workspace and optional live permit locked while the child runs.
         result = subprocess.run(args.command, cwd=path, env=env, pass_fds=descriptors, check=False)
         if args.prepare and result.returncode == 0:
@@ -275,6 +274,8 @@ def main():
     claim.add_argument("--base", help="use a local revision instead of fetching origin HEAD")
     claim.add_argument("--handoff", action="store_true", help="explicitly lend the current checkout")
     commands.add_parser("check", help="validate a reservation before editing").add_argument("lease")
+    deps = commands.add_parser("deps", help="restore a portable npm snapshot or run script-free npm ci")
+    deps.add_argument("lease")
     task = commands.add_parser("run", help="run one foreground command in a reserved checkout")
     flags = task.add_mutually_exclusive_group()
     flags.add_argument("--prepare", action="store_true", help="record successful dependency setup")
@@ -293,6 +294,11 @@ def main():
     reg = Registry(args.directory)
     if args.action == "run":
         return run(reg, args)
+    if args.action == "deps":
+        from npm_deps import prepare
+
+        print(json.dumps(prepare(reg, args.lease), indent=2))
+        return 0
     preview = args.action == "gc" and not args.remove
     with reg.locked(read_only=args.action in ("inspect", "check") or preview):
         if args.action == "inspect":

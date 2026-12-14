@@ -61,6 +61,38 @@ unused, empty managed checkout, use `gc --remove SLOT_ID` from outside it. Remov
 checks Git state, ownership, ignored files and open files (`lsof`). It never forces
 removal, deletes a branch or stops a process. Keep warm slots for reuse.
 
+### Share an npm install across active tasks (Phase 2 preview)
+
+If two tasks need the same dependencies at once, each can run this **instead of**
+`run --prepare ... npm ci` in its own managed slot:
+
+```sh
+./patch-env -C "$repo" deps "$lease"
+```
+
+Use this for a single root package with a committed `package.json`, npm v2/v3
+`package-lock.json` and Git-ignored `node_modules/`. It requires Node and npm.
+Use the project's normal `run --prepare` for workspaces, local dependencies,
+install hooks, native builds or custom setup. `deps` refuses borrowed checkouts
+and won't replace an existing unrecognized dependency directory.
+
+The JSON response reports one of three actions and counts of regular files
+`cloned` and `copied`:
+
+- `installed`: ran `npm ci --ignore-scripts --no-audit --no-fund` and saved a
+  private snapshot. npm's output goes to stderr.
+- `restored`: created a separate `node_modules` tree from the snapshot. Files
+  use copy-on-write on APFS or Linux filesystems supporting reflinks, with a
+  full-copy fallback. Relative links such as `.bin` must stay inside the tree.
+- `reused`: the slot still has its own matching directory. This checks directory
+  identity and setup compatibility, not the contents of each installed file.
+
+The key includes committed setup inputs, Node runtime and platform, npm version
+and settings, and `NODE_ENV`. Only the most recent snapshot is kept under
+`<git-common-dir>/patch-env/npm-snapshot/`. Concurrent cold requests coordinate
+one install; warm restores can run in parallel. Ordinary `acquire` and `inspect`
+don't run npm or create snapshots.
+
 ### Choosing a base and checkout
 
 - By default `acquire` fetches the **default branch of origin** into a private ref.
@@ -137,4 +169,6 @@ python3 -m unittest discover -s tests -v
 ```
 
 The integration suite uses temporary Git repos, local remotes and real processes.
-Agent evaluation prompts live in `skills/patch-env/evals/`.
+With Node and npm installed, the snapshot tests serve a generated package on
+loopback, without accessing a public registry. Agent evaluation prompts live in
+`skills/patch-env/evals/`.

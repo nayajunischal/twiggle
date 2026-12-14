@@ -50,6 +50,13 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   Only mark a complete, successful dependency setup. For partial setup use plain `run`.
   Use the project's locked install and package cache; never link writable dependency
   directories between agents. A changed lockfile or toolchain requires revalidation.
+- **Parallel npm tasks:** if the project has a single portable root package, committed
+  npm v2/v3 lockfile and ignored `node_modules/`, use `patch-env deps LEASE` for
+  required setup in a pool slot. It checks Node, npm and the setup fingerprint, then
+  reuses the slot, restores an independent snapshot, or runs `npm ci --ignore-scripts`
+  on a miss. Use normal `run --prepare` for workspaces, local dependencies, install
+  hooks or custom builds. If an existing directory blocks setup, inspect it first.
+  Do not delete it to force a restore.
 - **Verify:** prefer `patch-env run LEASE -- PROGRAM ARGS...` with the smallest meaningful
   test. If the change needs a working app, use `patch-env run --live LEASE -- PROGRAM ARGS...`
   with a foreground command that starts only required services. Three live permits are
