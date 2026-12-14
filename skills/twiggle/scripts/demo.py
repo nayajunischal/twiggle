@@ -13,7 +13,7 @@ from discovery import Refused
 def demonstrate(cli):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
-    with tempfile.TemporaryDirectory(prefix="patch-env-demo-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="twiggle-demo-") as tmp:
         repo = Path(tmp) / "sample"
         repo.mkdir()
 

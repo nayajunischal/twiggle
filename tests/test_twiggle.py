@@ -17,7 +17,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-CLI = Path(__file__).resolve().parents[1] / "patch-env"
+CLI = Path(__file__).resolve().parents[1] / "twiggle"
 
 
 class Workspaces(unittest.TestCase):
@@ -64,7 +64,7 @@ class Workspaces(unittest.TestCase):
         info = self.cli("inspect", cwd=other)
         self.assertEqual([s["kind"] for s in info["worktrees"]], ["primary", "external"])
         self.assertEqual(info["profile"]["scripts"], {"package.json": ["test"]})
-        self.assertFalse((self.repo / ".git/patch-env").exists())
+        self.assertFalse((self.repo / ".git/twiggle").exists())
         self.cli("acquire", "bad", "--owner", "test", "--handoff", error="changes")
         task = self.acquire("new")
         self.assertNotIn(Path(task["path"]), [self.repo, other])
@@ -91,6 +91,15 @@ class Workspaces(unittest.TestCase):
         # This branch is a valid name, but conflicts with the existing topic ref.
         self.cli("acquire", "topic/fix", "--owner", "failed", error="topic")
         self.assertEqual(self.acquire("second")["id"], first["id"])
+
+    def test_upgrade_keeps_existing_reservations_and_lock_domain(self):
+        (self.repo / ".git/patch-env").mkdir()
+        first = self.acquire("existing")
+        self.assertTrue((self.repo / ".git/patch-env/registry.json").exists())
+        self.assertNotEqual(self.acquire("parallel")["path"], first["path"])
+        self.cli("release", first["lease"])
+        self.assertEqual(self.acquire("next")["id"], first["id"])
+        self.assertFalse((self.repo / ".git/twiggle").exists())
 
     def test_remote_default_without_pulling_local_branch(self):
         origin = self.repo.parent / "origin"
@@ -238,7 +247,7 @@ class Workspaces(unittest.TestCase):
         task = self.acquire("task")
         self.cli("deps", task["lease"], error="install hooks")
         self.assertFalse((Path(task["path"]) / "node_modules").exists())
-        self.assertFalse((self.repo / ".git/patch-env/npm-snapshot").exists())
+        self.assertFalse((self.repo / ".git/twiggle/npm-snapshot").exists())
 
     @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
     def test_npm_snapshot_rejects_escaping_links_and_existing_files(self):
@@ -251,7 +260,7 @@ class Workspaces(unittest.TestCase):
         (modules / "mine").write_text("existing")
         self.cli("deps", second["lease"], error="already exists")
         self.assertEqual((modules / "mine").read_text(), "existing")
-        snapshot = self.repo / ".git/patch-env/npm-snapshot/node_modules"
+        snapshot = self.repo / ".git/twiggle/npm-snapshot/node_modules"
         (snapshot / "escape").symlink_to(Path(first["path"]) / "README")
         third = self.acquire("third")
         self.cli("deps", third["lease"], error="link leaves")
@@ -265,7 +274,7 @@ class Workspaces(unittest.TestCase):
             for task in tasks[:3]:
                 p = subprocess.Popen([CLI, "-C", self.repo, "run", "--live", task["lease"],
                                       "--", sys.executable, "-c",
-                                      "import os; print(os.environ['PATCH_ENV_SLOT'], flush=True); input()"],
+                                      "import os; print(os.environ['TWIGGLE_SLOT'], flush=True); input()"],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=self.env)
                 processes.append(p)
                 self.assertTrue(select.select([p.stdout], [], [], 10)[0])

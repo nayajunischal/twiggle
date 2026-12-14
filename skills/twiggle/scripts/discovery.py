@@ -105,23 +105,27 @@ def changes(path):
     return [item[3:] for item in raw.split("\0") if item]
 
 
-def validate_checkout(path, info, *, pooled, removing=False):
+def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=None):
     """Check before a branch switch or removal. Ignore only known cache directories."""
     if not info or "prunable" in info or "locked" in info or "bare" in info:
         raise Refused("worktree missing, locked, bare or prunable")
-    if str(path.resolve()) != str(path) or git(path, "rev-parse", "--show-toplevel") != str(path):
-        raise Refused("checkout path changed")
-    gitdir = Path(git(path, "rev-parse", "--absolute-git-dir"))
+    # Registered slots were just verified by Registry.identify under the same lock.
+    if verified_gitdir is None:
+        if path.resolve() != path or git(path, "rev-parse", "--show-toplevel") != str(path):
+            raise Refused("checkout path changed")
+        verified_gitdir = git(path, "rev-parse", "--absolute-git-dir")
+    gitdir = Path(verified_gitdir)
     if any((gitdir / name).exists() for name in OPERATIONS):
         raise Refused("Git operation in progress")
-    if changes(path):
+    ignored = ["--ignored=matching"] if pooled else []
+    records = git(path, "status", "--porcelain=v1", "-z", "--no-renames",
+                  "--untracked-files=normal", "--ignore-submodules=none", *ignored).split("\0")
+    if any(row and not row.startswith("!! ") for row in records):
         raise Refused("tracked or untracked changes; preserve the work before switching")
     if any(row and row[0] != "H" for row in git(path, "ls-files", "-v", "-z").split("\0")):
         raise Refused("hidden index changes or sparse checkout; needs review")
     if pooled:
-        raw = git(path, "status", "--porcelain=v1", "-z", "--ignored=matching",
-                  "--untracked-files=normal")
-        for record in raw.split("\0"):
+        for record in records:
             if record.startswith("!! "):
                 relative = Path(record[3:])
                 if removing or not any(part in CACHES for part in relative.parts):

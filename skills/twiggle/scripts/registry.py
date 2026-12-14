@@ -34,9 +34,21 @@ class Registry:
         if any(os.getenv(key) for key in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE",
                                          "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY")):
             raise Refused("unset Git directory and index overrides first")
-        self.root = Path(git(directory, "rev-parse", "--show-toplevel"))
-        common = git(self.root, "rev-parse", "--path-format=absolute", "--git-common-dir")
-        self.home = Path(common).resolve() / "patch-env"
+        paths = git(directory, "rev-parse", "--path-format=absolute", "--show-toplevel",
+                    "--git-common-dir").split("\n")
+        if len(paths) == 2:
+            root, common = paths
+        else:  # rev-parse has no NUL delimiter; a path may itself contain a newline.
+            root = git(directory, "rev-parse", "--show-toplevel")
+            common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        self.root = Path(root)
+        self.home = Path(common).resolve() / "twiggle"
+        # Keep existing leases, live permits and worktree markers in the same lock domain.
+        legacy = self.home.with_name("patch-env")
+        if os.path.lexists(legacy):
+            if os.path.lexists(self.home):
+                raise Refused("two workspace registries found; reconcile reservations before use")
+            self.home = legacy
         if self.home.is_symlink():
             raise Refused("registry cannot be a symlink")
         self.file = self.home / "registry.json"
@@ -116,13 +128,11 @@ class Registry:
             raise Refused("interrupted transition or missing worktree")
         if info.get("locked") or info.get("prunable") or path.resolve() != path:
             raise Refused("worktree locked, prunable or moved")
-        if git(path, "rev-parse", "--show-toplevel") != str(path):
-            raise Refused("worktree root changed")
-        gitdir = Path(git(path, "rev-parse", "--absolute-git-dir"))
-        if str(gitdir) != slot["gitdir"]:
+        gitdir = Path(slot["gitdir"])
+        if git(path, "rev-parse", "--show-toplevel", "--absolute-git-dir") != f"{path}\n{gitdir}":
             raise Refused("worktree registration changed")
         if not slot.get("borrowed"):
-            marker = gitdir / "patch-env-id"
+            marker = gitdir / f"{self.home.name}-id"
             if path == self.primary or not marker.is_file() or marker.read_text() != key:
                 raise Refused("cannot prove pool ownership")
         return info

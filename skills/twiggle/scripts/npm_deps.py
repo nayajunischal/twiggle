@@ -76,7 +76,7 @@ def compatibility_key(path, fingerprint):
 
 
 def prepare(reg, lease):
-    with reg.locked():
+    with reg.locked(read_only=True):
         key, slot = reg.find_lease(lease)
         if slot.get("borrowed"):
             raise Refused("deps only supports managed pool worktrees")
@@ -112,7 +112,7 @@ def prepare(reg, lease):
             # A successful install with no applicable dependencies may leave no directory.
             modules.mkdir(exist_ok=True)
             verify()
-            with reg.locked():
+            with reg.locked(read_only=True):
                 reg.find_lease(lease)
 
         result = materialize(reg.home, path, digest, install)

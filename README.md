@@ -1,4 +1,4 @@
-# Patch Env
+# Twiggle
 
 A portable agent skill and local CLI for sharing **prepared Git worktrees** across
 tasks. A task keeps its branch; a clean directory and its compatible dependencies
@@ -9,13 +9,20 @@ can serve another task. Running the full application is optional.
 From this directory, with Git 2.35+ and Python 3.9+ on macOS or Linux:
 
 ```sh
-./patch-env demo
+./twiggle demo
 ```
 
 The demo makes a temporary Git repo, leaves a developer's notes in the main
 checkout, prepares a Python virtual environment, commits a change on one task
 branch, and verifies the original code on a second branch using the same environment.
 It deletes its temporary repo when done. No package downloads or services required.
+
+For a real browser, API and SQLite workload, try [Finch Coffee](examples/finch/)
+or [benchmark five parallel tasks](benchmarks/README.md) in disposable repositories.
+
+```sh
+python3 benchmarks/fullstack.py
+```
 
 ## Use it in a project
 
@@ -25,8 +32,8 @@ without creating a pool, fetching, installing dependencies or running project sc
 
 ```sh
 repo=/absolute/path/to/project
-./patch-env -C "$repo" inspect
-./patch-env -C "$repo" acquire task/signup --owner codex:session-42
+./twiggle -C "$repo" inspect
+./twiggle -C "$repo" acquire task/signup --owner codex:session-42
 ```
 
 `acquire` returns JSON. Use `path` for edits. Keep the returned `lease` with the
@@ -35,24 +42,24 @@ across many reservations. A resumed session must check its lease **before writin
 
 ```sh
 lease=the_returned_lease
-./patch-env -C "$repo" check "$lease"
-./patch-env -C "$repo" run "$lease" -- git status --short
+./twiggle -C "$repo" check "$lease"
+./twiggle -C "$repo" run "$lease" -- git status --short
 ```
 
 For example, in a project that uses npm, choose only the steps needed:
 
 ```sh
-./patch-env -C "$repo" run --prepare "$lease" -- npm ci
-./patch-env -C "$repo" run "$lease" -- npm test -- signup
-./patch-env -C "$repo" run --live "$lease" -- npm run dev
+./twiggle -C "$repo" run --prepare "$lease" -- npm ci
+./twiggle -C "$repo" run "$lease" -- npm test -- signup
+./twiggle -C "$repo" run --live "$lease" -- npm run dev
 ```
 
 Run commands in the foreground. Stop the dev server when finished, preserve your
 work on the task branch, then release from a stable checkout:
 
 ```sh
-./patch-env -C "$repo" release "$lease"
-./patch-env -C "$repo" gc
+./twiggle -C "$repo" release "$lease"
+./twiggle -C "$repo" gc
 ```
 
 `release` refuses dirty work or a running managed command. It detaches a pool
@@ -67,7 +74,7 @@ If two tasks need the same dependencies at once, each can run this **instead of*
 `run --prepare ... npm ci` in its own managed slot:
 
 ```sh
-./patch-env -C "$repo" deps "$lease"
+./twiggle -C "$repo" deps "$lease"
 ```
 
 Use this for a single root package with a committed `package.json`, npm v2/v3
@@ -89,7 +96,7 @@ The JSON response reports one of three actions and counts of regular files
 
 The key includes committed setup inputs, Node runtime and platform, npm version
 and settings, and `NODE_ENV`. Only the most recent snapshot is kept under
-`<git-common-dir>/patch-env/npm-snapshot/`. Concurrent cold requests coordinate
+`<git-common-dir>/twiggle/npm-snapshot/`. Concurrent cold requests coordinate
 one install; warm restores can run in parallel. Ordinary `acquire` and `inspect`
 don't run npm or create snapshots.
 
@@ -109,23 +116,23 @@ don't run npm or create snapshots.
 
 ## Give the skill to an agent
 
-The self-contained folder is [skills/patch-env](skills/patch-env/SKILL.md). Copy
+The self-contained folder is [skills/twiggle](skills/twiggle/SKILL.md). Copy
 or link the **whole folder**, including `scripts/`, to a skill search path. For
 example, run these from the project root, choosing the relevant destinations:
 
 ```sh
 # Codex and OpenCode
 mkdir -p "$HOME/.agents/skills"
-ln -s "$PWD/skills/patch-env" "$HOME/.agents/skills/patch-env"
+ln -s "$PWD/skills/twiggle" "$HOME/.agents/skills/twiggle"
 
 # Claude Code (also discovered by OpenCode)
 mkdir -p "$HOME/.claude/skills"
-ln -s "$PWD/skills/patch-env" "$HOME/.claude/skills/patch-env"
+ln -s "$PWD/skills/twiggle" "$HOME/.claude/skills/twiggle"
 ```
 
 The agent can invoke the bundled Python CLI directly. Example prompt:
 
-> Use patch-env to investigate the signup bug. Keep my checkout private. Only
+> Use Twiggle to investigate the signup bug. Keep my checkout private. Only
 > reserve a workspace if edits are needed and run the smallest relevant test.
 
 The skill runs when invoked by the agent. A host that creates worktrees or starts
@@ -136,10 +143,10 @@ hooks and background monitoring are outside this first version.
 
 | Resource | Policy |
 | --- | --- |
-| Source | Up to eight managed slots per clone, created on demand beside the main checkout in `.patch-env-<hash>/`. One active reservation per slot. |
+| Source | Up to eight managed slots per clone, created on demand beside the main checkout in `.twiggle-<hash>/`. One active reservation per slot. |
 | Dependencies | Prefer a slot with a successful `run --prepare` and matching committed manifests, lockfiles and toolchain pins. Keep recognized ignored cache directories in place. |
 | Environment profile | Discover common Node, Python, Go, Rust, Ruby, Java, PHP, Compose and Docker files; cache script names and a fingerprint of setup inputs on acquisition. |
-| Runtime | Up to three concurrent `run --live` commands per clone. Each gets a `PATCH_ENV_SLOT` number (1–3). One foreground command at a time per checkout. |
+| Runtime | Up to three concurrent `run --live` commands per clone. Each gets a `TWIGGLE_SLOT` number (1–3). One foreground command at a time per checkout. |
 | State | The project supplies its own ports, database, cache and service commands. A live permit limits concurrency; it does not provision or isolate services. |
 
 `preparation_matches` is a hint, not proof that installed files, local tool versions
@@ -149,11 +156,15 @@ copies `.env` files, starts Docker, or applies migrations.
 
 ### Coordination and recovery
 
-All linked worktrees in the same clone share `<git-common-dir>/patch-env/`. The
+All linked worktrees in the same clone share `<git-common-dir>/twiggle/`. The
 registry uses a file lock, atomic replacement and a fresh lease per acquisition.
 Long commands hold separate locks, allowing other tasks to run concurrently.
 This is cooperative coordination on one machine. A separate clone, an editor or a
 process that ignores the protocol can still write files.
+
+When upgrading from Patch Env, replace the old skill link and use `twiggle` in
+all sessions. Existing clones keep their original `patch-env/` registry, so
+reservations, ownership markers and locks remain valid.
 
 Run `inspect` to see owners, paths and blocked transitions. A reservation older
 than 24 hours is flagged for review, never reclaimed on age alone. For a lost
@@ -171,4 +182,4 @@ python3 -m unittest discover -s tests -v
 The integration suite uses temporary Git repos, local remotes and real processes.
 With Node and npm installed, the snapshot tests serve a generated package on
 loopback, without accessing a public registry. Agent evaluation prompts live in
-`skills/patch-env/evals/`.
+`skills/twiggle/evals/`.

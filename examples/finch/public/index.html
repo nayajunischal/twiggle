@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Order rail · Finch Coffee</title>
+  <link rel="icon" href="/finch.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <strong><img src="/finch.svg" alt="" width="51" height="44">Finch Coffee</strong>
+      <time id="clock"></time>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="top">
+      <h1>Order rail</h1>
+      <button class="primary" id="add" disabled><span aria-hidden="true">+</span> New order</button>
+    </div>
+    <nav aria-label="Order status">
+      <a href="#queued">In queue <span id="queued"></span></a>
+      <a href="#ready">Ready <span id="ready"></span></a>
+      <button id="refresh" aria-label="Refresh orders" title="Refresh orders">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>
+      </button>
+    </nav>
+    <p id="notice" role="alert" hidden></p>
+    <p id="state" role="status">Loading tickets…</p>
+    <section id="rail" aria-label="Order tickets"></section>
+    <template>
+      <article>
+        <div class="top"><b></b><time></time></div>
+        <div class="detail">
+          <h2></h2>
+          <strong></strong>
+          <p></p>
+          <svg class="cup" viewBox="0 0 72 80" aria-hidden="true">
+            <g class="hot">
+              <path d="M9 35Q12 64 25 65H43Q53 62 56 35ZM56 41C74 35 69 55 51 55M5 69Q35 74 63 69"/>
+              <path class="coffee" d="M9 35C9 28 56 28 56 35S9 42 9 35Z"/>
+              <path d="M26 24C33 16 20 16 27 7M38 22C46 14 33 14 39 5"/>
+            </g>
+            <g class="iced">
+              <path d="M17 21 22 70H50L55 21M40 20 47 3H63M14 21H58V16H14Z"/>
+              <path class="coffee" d="M20 38Q30 32 39 37T53 37L50 70H22Z"/>
+              <path d="m23 32 2-7 9 3-3 8Zm13 4 6-9 7 5-6 7Z"/>
+            </g>
+          </svg>
+        </div>
+        <button></button>
+      </article>
+    </template>
+  </main>
+  <dialog aria-labelledby="new-title">
+    <form>
+      <h2 id="new-title">New order</h2>
+      <label>Customer name<input required name="name" maxlength="32" pattern=".*\S.*" autofocus></label>
+      <label>Drink<select name="drink"></select></label>
+      <fieldset>
+        <legend>Serve</legend>
+        <label><input type="radio" name="style" value="Hot" checked> Hot</label>
+        <label><input type="radio" name="style" value="Iced"> Iced</label>
+      </fieldset>
+      <label>Note (optional)<input name="note" maxlength="80" placeholder="Oat milk, extra shot…"></label>
+      <p id="form-error" role="alert" hidden></p>
+      <div class="top">
+        <button type="button" id="cancel">Cancel</button>
+        <button class="primary" type="submit">Add to queue</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

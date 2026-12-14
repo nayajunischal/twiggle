@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Patch Env: lazy Git workspaces for local coding agents."""
+"""Twiggle: reusable Git workspaces for parallel coding agents."""
 
 import argparse
 import hashlib
@@ -33,29 +33,28 @@ def resolve(root, ref):
     return git(root, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
 
 
-def base_commit(root, ref):
-    if ref:
-        return resolve(root, ref)
+def default_base(root):
     if "origin" in git(root, "remote").splitlines():
         # Fetch the remote default without pulling into a user's local branch.
         git(root, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-            "origin", "+HEAD:refs/patch-env/base")
-        return resolve(root, "refs/patch-env/base")
+            "origin", "+HEAD:refs/twiggle/base")
+        return resolve(root, "refs/twiggle/base")
     for name in ("main", "master"):
         if git(root, "branch", "--list", name):
             return resolve(root, "refs/heads/" + name)
     raise Refused("no origin or local main/master; specify a committed --base REF")
 
 
-def environment(reg, root, persist=False):
-    summary = profile(root, "HEAD")
+def environment(reg, root, clean_base=None):
+    summary = clean_base or profile(root, "HEAD")
     cache = reg.home / "profile.json"
     saved = json.loads(cache.read_text()) if cache.exists() else {}
     if saved.get("fingerprint") != summary["fingerprint"]:
         saved = describe(root, summary)
-        if persist:
+        if clean_base:
             write_json(cache, saved)
-    return {**saved, "modified_inputs": [path for path in changes(root) if kind_of(path)]}
+    modified = [] if clean_base else [path for path in changes(root) if kind_of(path)]
+    return {**saved, "modified_inputs": modified}
 
 
 def idle(reg, key, slot, removing=False):
@@ -70,7 +69,7 @@ def idle(reg, key, slot, removing=False):
         raise Refused("no branch preserves the released commit")
     if reg.busy(key):
         raise Refused("a managed command is still running")
-    validate_checkout(path, info, pooled=True, removing=removing)
+    validate_checkout(path, info, pooled=True, removing=removing, verified_gitdir=slot["gitdir"])
     return path
 
 
@@ -125,7 +124,7 @@ def choose(reg, fingerprint, handoff):
         raise Refused("pool full; inspect reservations and review blocked slots")
     key = secrets.token_hex(8)
     repo_id = hashlib.sha256(os.fsencode(reg.home)).hexdigest()[:12]
-    parent = reg.primary.parent / f".patch-env-{repo_id}"
+    parent = reg.primary.parent / f".{reg.home.name}-{repo_id}"
     parent.mkdir(mode=0o700, exist_ok=True)
     path = parent / key
     if parent.is_symlink() or os.path.lexists(path):
@@ -133,14 +132,16 @@ def choose(reg, fingerprint, handoff):
     return key, {"path": str(path)}, "created"
 
 
-def acquire(reg, args):
+def acquire(reg, args, local_base):
     branch = args.branch
-    if git(reg.root, "check-ref-format", "--branch", branch) != branch:
-        raise Refused("use a literal new branch name")
     if git(reg.root, "branch", "--list", branch):
         raise Refused("branch already exists; choose a fresh task branch")
-    base = base_commit(reg.root, args.base)
-    fingerprint = profile(reg.root, base)["fingerprint"]
+    if local_base:
+        base, summary = local_base
+    else:
+        base = default_base(reg.root)
+        summary = profile(reg.root, base)
+    fingerprint = summary["fingerprint"]
     key, slot, action = choose(reg, fingerprint, args.handoff)
     path = Path(slot["path"])
     token = secrets.token_hex(16)
@@ -150,14 +151,14 @@ def acquire(reg, args):
             git(reg.root, "worktree", "add", "--no-track", "-b", branch, str(path), base)
         else:
             git(path, "switch", "--no-overwrite-ignore", "--no-track", "-c", branch, base)
-        gitdir = Path(git(path, "rev-parse", "--absolute-git-dir"))
+        gitdir, head = git(path, "rev-parse", "--absolute-git-dir", "HEAD").rsplit("\n", 1)
         if action == "created":
-            (gitdir / "patch-env-id").write_text(key)
-        slot["gitdir"] = str(gitdir)
-        if resolve(path, "HEAD") != base or changes(path):
+            (Path(gitdir) / f"{reg.home.name}-id").write_text(key)
+        slot["gitdir"] = gitdir
+        if head != base or changes(path):
             raise Refused("checkout changed during acquisition; inspect before using")
     reg.trees = worktrees(reg.root)
-    env = environment(reg, path, persist=True)
+    env = environment(reg, path, clean_base=summary)
     reg.find_lease(token)
     if slot.get("prepared") != fingerprint:
         slot.pop("prepared", None)
@@ -182,7 +183,7 @@ def release(reg, token):
     path = Path(slot["path"])
     info = reg.trees[str(path)]
     borrowed = slot.get("borrowed")
-    validate_checkout(path, info, pooled=not borrowed)
+    validate_checkout(path, info, pooled=not borrowed, verified_gitdir=slot["gitdir"])
     original = slot.get("original_branch")
     if original and resolve(path, original) != slot["original_head"]:
         raise Refused("original branch moved; inspect before restoring")
@@ -210,7 +211,7 @@ def run(reg, args):
     with ExitStack() as stack:
         env = os.environ.copy()
         descriptors = []
-        with reg.locked():
+        with reg.locked(read_only=not args.prepare):
             key, slot = reg.find_lease(args.lease)
             path = Path(slot["path"])
             running = reserve(reg.command_lock(key))
@@ -222,7 +223,8 @@ def run(reg, args):
                     live = reserve(reg.home / f"live-{number}.lock")
                     if live:
                         descriptors.append(stack.enter_context(live).fileno())
-                        env["PATCH_ENV_SLOT"] = str(number)
+                        env["TWIGGLE_SLOT"] = str(number)
+                        env["PATCH_ENV_SLOT"] = str(number)  # Existing project launchers.
                         break
                 else:
                     raise Refused("all three live slots are busy; retry after one exits")
@@ -263,7 +265,7 @@ def remove(reg, key):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="patch-env", description=__doc__)
+    parser = argparse.ArgumentParser(prog="twiggle", description=__doc__)
     parser.add_argument("-C", dest="directory", default=".", help="target Git checkout")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("demo", help="try two tasks in a disposable offline repository")
@@ -299,12 +301,20 @@ def main():
 
         print(json.dumps(prepare(reg, args.lease), indent=2))
         return 0
+    local_base = None
+    if args.action == "acquire":
+        if git(reg.root, "check-ref-format", "--branch", args.branch) != args.branch:
+            raise Refused("use a literal new branch name")
+        if args.base:
+            # A pinned commit is immutable. Scan it before competing for the writer lock.
+            base = resolve(reg.root, args.base)
+            local_base = (base, profile(reg.root, base))
     preview = args.action == "gc" and not args.remove
     with reg.locked(read_only=args.action in ("inspect", "check") or preview):
         if args.action == "inspect":
             output = {"worktrees": inventory(reg), "profile": environment(reg, reg.root)}
         elif args.action == "acquire":
-            output = acquire(reg, args)
+            output = acquire(reg, args, local_base)
         elif args.action == "check":
             output = check(reg, args.lease)
         elif args.action == "release":
@@ -321,5 +331,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (Refused, OSError, ValueError, KeyError) as error:
-        print(f"patch-env: {error}", file=sys.stderr)
+        print(f"twiggle: {error}", file=sys.stderr)
         sys.exit(1)

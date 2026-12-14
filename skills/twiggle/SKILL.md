@@ -1,30 +1,30 @@
 ---
-name: patch-env
+name: twiggle
 description: Manage Git workspaces and development environments for parallel coding tasks. Use before creating a worktree, starting another local app stack, switching a developer checkout, resuming work in a pooled directory, or cleaning up agent worktrees. Reuse prepared workspaces safely across coding tools and choose the smallest useful verification.
 compatibility: macOS or Linux, Git 2.35+, Python 3.9+. Cleanup of a specific slot also requires lsof.
 ---
 
-# Patch Env
+# Twiggle
 
 Treat the task branch, working directory and running services as separate resources.
 The bundled CLI coordinates cooperating sessions of the same Git clone.
 
-In examples, `patch-env` means `python3 "/absolute/path/to/this/skill/scripts/patch_env.py"`.
+In examples, `twiggle` means `python3 "/absolute/path/to/this/skill/scripts/twiggle.py"`.
 Resolve that path from the directory containing this SKILL.md before switching workspaces.
 Pass `-C "/absolute/path/to/repo"` **before** the command. Outputs are JSON except for
 `run`, which forwards the specified program's output and exit status.
 
 ## Decide before allocating
 
-1. Run `patch-env inspect`. Read the relevant project instructions, code and test setup.
+1. Run `twiggle inspect`. Read the relevant project instructions, code and test setup.
    For investigation or review, stop at read-only work. No allocation, installs or services.
 2. If the host already created a dedicated checkout for this task, use it within the
    host's ownership rules. Do not nest a second worktree, recycle the host's directory,
    or claim an arbitrary clean checkout. Another session can be actively using clean files.
-3. On a resumed managed task run `patch-env check LEASE` before writing. Check the
+3. On a resumed managed task run `twiggle check LEASE` before writing. Check the
    returned branch and path against the task. If the lease is invalid, stop using that
    path immediately, even if it exists. Recover from the preserved task branch.
-4. For new independent edits, use `patch-env acquire task/short-name --owner tool:session-id`.
+4. For new independent edits, use `twiggle acquire task/short-name --owner tool:session-id`.
    Choose a fresh branch and a unique session label. The default base is the fetched
    default branch of origin, or local main/master for repositories without origin.
    Use `--base REF` for an explicitly selected local commit, stacked work, or offline use.
@@ -46,21 +46,21 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
 - **Warm:** inspect `profile.inputs`, `scripts` and `modified_inputs`. A matching
   `preparation_matches` means a prior setup succeeded with matching committed inputs.
   Check the actual interpreter, package versions, paths and relevant artifacts before
-  relying on it. For required setup use `patch-env run --prepare LEASE -- PROGRAM ARGS...`.
+  relying on it. For required setup use `twiggle run --prepare LEASE -- PROGRAM ARGS...`.
   Only mark a complete, successful dependency setup. For partial setup use plain `run`.
   Use the project's locked install and package cache; never link writable dependency
   directories between agents. A changed lockfile or toolchain requires revalidation.
 - **Parallel npm tasks:** if the project has a single portable root package, committed
-  npm v2/v3 lockfile and ignored `node_modules/`, use `patch-env deps LEASE` for
+  npm v2/v3 lockfile and ignored `node_modules/`, use `twiggle deps LEASE` for
   required setup in a pool slot. It checks Node, npm and the setup fingerprint, then
   reuses the slot, restores an independent snapshot, or runs `npm ci --ignore-scripts`
   on a miss. Use normal `run --prepare` for workspaces, local dependencies, install
   hooks or custom builds. If an existing directory blocks setup, inspect it first.
   Do not delete it to force a restore.
-- **Verify:** prefer `patch-env run LEASE -- PROGRAM ARGS...` with the smallest meaningful
-  test. If the change needs a working app, use `patch-env run --live LEASE -- PROGRAM ARGS...`
+- **Verify:** prefer `twiggle run LEASE -- PROGRAM ARGS...` with the smallest meaningful
+  test. If the change needs a working app, use `twiggle run --live LEASE -- PROGRAM ARGS...`
   with a foreground command that starts only required services. Three live permits are
-  shared across this clone; wait or do other work if full. `PATCH_ENV_SLOT` is a permit
+  shared across this clone; wait or do other work if full. `TWIGGLE_SLOT` is a permit
   number, not a free port. Use application-assigned ports and verify the served revision.
   One command at a time per lease; use the project's foreground supervisor for a stack.
 - **Stateful changes:** confirm isolation of test data, queues, worker and cache keys.
@@ -72,12 +72,12 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
 
 Stop only services owned by the task. If edits remain uncommitted or a preview is still
 needed, keep the lease. Never commit, push or discard changes just to make release succeed.
-When work is safely preserved, run `patch-env release LEASE`. It leaves a named branch
+When work is safely preserved, run `twiggle release LEASE`. It leaves a named branch
 and returns the clean pool directory, or restores the explicitly borrowed checkout.
 After release, do not write to that path, even from a resumed session.
 
-For cleanup run `patch-env gc` first. This is a preview. Only retire an explicitly
-selected, unused managed slot via `patch-env gc --remove ID`. A stale reservation,
+For cleanup run `twiggle gc` first. This is a preview. Only retire an explicitly
+selected, unused managed slot via `twiggle gc --remove ID`. A stale reservation,
 missing owner, ignored files, a merged PR or a quiet terminal alone cannot prove safety.
 If the CLI refuses a transition, inspect and explain the blocker rather than forcing it.
 

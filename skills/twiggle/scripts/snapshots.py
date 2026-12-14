@@ -75,7 +75,7 @@ def copy_modules(source, destination):
 def matches(snapshot, key):
     if not os.path.lexists(snapshot):
         return False
-    marker = snapshot / "patch-env-key"
+    marker = snapshot / f"{snapshot.parent.name}-key"
     if snapshot.is_symlink() or marker.is_symlink() or not marker.is_file():
         raise Refused("cannot verify ownership of npm snapshot")
     return marker.read_text() == key
@@ -86,7 +86,7 @@ def publish(snapshot, modules, key):
         staged = Path(temp) / "new"
         staged.mkdir()
         stats = copy_modules(modules, staged / "node_modules")
-        (staged / "patch-env-key").write_text(key)
+        (staged / f"{snapshot.parent.name}-key").write_text(key)
         if snapshot.exists():
             snapshot.rename(Path(temp) / "previous")
         staged.rename(snapshot)
