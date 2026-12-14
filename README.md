@@ -1,0 +1,140 @@
+# Patch Env
+
+A portable agent skill and local CLI for sharing **prepared Git worktrees** across
+tasks. A task keeps its branch; a clean directory and its compatible dependencies
+can serve another task. Running the full application is optional.
+
+## Try it offline
+
+From this directory, with Git 2.35+ and Python 3.9+ on macOS or Linux:
+
+```sh
+./patch-env demo
+```
+
+The demo makes a temporary Git repo, leaves a developer's notes in the main
+checkout, prepares a Python virtual environment, commits a change on one task
+branch, and verifies the original code on a second branch using the same environment.
+It deletes its temporary repo when done. No package downloads or services required.
+
+## Use it in a project
+
+Point `-C` at a **local Git checkout with at least one commit**. Start with a
+scratch project. `inspect` reads the current checkout and Git's worktree inventory
+without creating a pool, fetching, installing dependencies or running project scripts.
+
+```sh
+repo=/absolute/path/to/project
+./patch-env -C "$repo" inspect
+./patch-env -C "$repo" acquire task/signup --owner codex:session-42
+```
+
+`acquire` returns JSON. Use `path` for edits. Keep the returned `lease` with the
+session; it authorizes a specific reservation. The stable `id` identifies a slot
+across many reservations. A resumed session must check its lease **before writing**.
+
+```sh
+lease=the_returned_lease
+./patch-env -C "$repo" check "$lease"
+./patch-env -C "$repo" run "$lease" -- git status --short
+```
+
+For example, in a project that uses npm, choose only the steps needed:
+
+```sh
+./patch-env -C "$repo" run --prepare "$lease" -- npm ci
+./patch-env -C "$repo" run "$lease" -- npm test -- signup
+./patch-env -C "$repo" run --live "$lease" -- npm run dev
+```
+
+Run commands in the foreground. Stop the dev server when finished, preserve your
+work on the task branch, then release from a stable checkout:
+
+```sh
+./patch-env -C "$repo" release "$lease"
+./patch-env -C "$repo" gc
+```
+
+`release` refuses dirty work or a running managed command. It detaches a pool
+checkout at the task commit, keeping the branch. `gc` is a preview. To retire one
+unused, empty managed checkout, use `gc --remove SLOT_ID` from outside it. Removal
+checks Git state, ownership, ignored files and open files (`lsof`). It never forces
+removal, deletes a branch or stops a process. Keep warm slots for reuse.
+
+### Choosing a base and checkout
+
+- By default `acquire` fetches the **default branch of origin** into a private ref.
+  Without origin it uses local `main` or `master`. A failed fetch stops allocation.
+- `--base REF` uses a local revision without fetching. To continue a saved branch
+  after release, acquire a fresh branch with `--base task/signup`.
+- `--handoff` explicitly lends the clean checkout selected by `-C` **instead of**
+  a pool slot. It switches to a fresh branch and restores the original branch or
+  detached commit on release. Only use this when the developer has handed it over.
+  Branch switches can trigger Git hooks and file watchers.
+- Existing developer or host-managed checkouts are protected from automatic reuse.
+  If a host already allocated a dedicated worktree, the skill can direct the agent
+  to use that checkout under the host's lifecycle instead of allocating another.
+
+## Give the skill to an agent
+
+The self-contained folder is [skills/patch-env](skills/patch-env/SKILL.md). Copy
+or link the **whole folder**, including `scripts/`, to a skill search path. For
+example, run these from the project root, choosing the relevant destinations:
+
+```sh
+# Codex and OpenCode
+mkdir -p "$HOME/.agents/skills"
+ln -s "$PWD/skills/patch-env" "$HOME/.agents/skills/patch-env"
+
+# Claude Code (also discovered by OpenCode)
+mkdir -p "$HOME/.claude/skills"
+ln -s "$PWD/skills/patch-env" "$HOME/.claude/skills/patch-env"
+```
+
+The agent can invoke the bundled Python CLI directly. Example prompt:
+
+> Use patch-env to investigate the signup bug. Keep my checkout private. Only
+> reserve a workspace if edits are needed and run the smallest relevant test.
+
+The skill runs when invoked by the agent. A host that creates worktrees or starts
+setup scripts **before** skill loading still controls those steps. Native startup
+hooks and background monitoring are outside this first version.
+
+## How reuse works
+
+| Resource | Policy |
+| --- | --- |
+| Source | Up to eight managed slots per clone, created on demand beside the main checkout in `.patch-env-<hash>/`. One active reservation per slot. |
+| Dependencies | Prefer a slot with a successful `run --prepare` and matching committed manifests, lockfiles and toolchain pins. Keep recognized ignored cache directories in place. |
+| Environment profile | Discover common Node, Python, Go, Rust, Ruby, Java, PHP, Compose and Docker files; cache script names and a fingerprint of setup inputs on acquisition. |
+| Runtime | Up to three concurrent `run --live` commands per clone. Each gets a `PATCH_ENV_SLOT` number (1–3). One foreground command at a time per checkout. |
+| State | The project supplies its own ports, database, cache and service commands. A live permit limits concurrency; it does not provision or isolate services. |
+
+`preparation_matches` is a hint, not proof that installed files, local tool versions
+or database state are compatible. Verify them before use. Only mark a successful
+complete setup with `--prepare`. The CLI never automatically runs discovered scripts,
+copies `.env` files, starts Docker, or applies migrations.
+
+### Coordination and recovery
+
+All linked worktrees in the same clone share `<git-common-dir>/patch-env/`. The
+registry uses a file lock, atomic replacement and a fresh lease per acquisition.
+Long commands hold separate locks, allowing other tasks to run concurrently.
+This is cooperative coordination on one machine. A separate clone, an editor or a
+process that ignores the protocol can still write files.
+
+Run `inspect` to see owners, paths and blocked transitions. A reservation older
+than 24 hours is flagged for review, never reclaimed on age alone. For a lost
+token, the local owner can consult the private `registry.json` after confirming
+the previous session has stopped. Do not share the registry. If a transition
+was interrupted, preserve the checkout and investigate its branch, files and
+Git registration before any manual repair. Unknown state is excluded from reuse.
+
+## Checks
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+The integration suite uses temporary Git repos, local remotes and real processes.
+Agent evaluation prompts live in `skills/patch-env/evals/`.

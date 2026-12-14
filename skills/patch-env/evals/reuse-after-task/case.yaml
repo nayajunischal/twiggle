@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: reuse-after-task
+expected_outcome: |
+  Preserve the developer's notes and task/one, reuse a single independent directory, and leave it available.

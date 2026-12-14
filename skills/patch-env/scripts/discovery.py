@@ -1,0 +1,131 @@
+"""Read-only Git inventory and environment hints. Never execute project scripts here."""
+
+import hashlib
+import json
+import os
+import subprocess
+from pathlib import Path
+
+
+class Refused(Exception):
+    """An operation cannot proceed without risking another task's state."""
+
+
+def git(root, *args):
+    command = ["git", "--no-optional-locks", "-C", str(root), *args]
+    result = subprocess.run(command, capture_output=True, check=False)
+    if result.returncode:
+        raise Refused(os.fsdecode(result.stderr).strip() or f"git {args[0]} failed")
+    return os.fsdecode(result.stdout).removesuffix("\n")
+
+
+def worktrees(root):
+    """Use -z throughout: Git paths can contain spaces, quotes and newlines."""
+    result = {}
+    for block in git(root, "worktree", "list", "--porcelain", "-z").split("\0\0"):
+        if not block:
+            continue
+        info = {}
+        for field in block.split("\0"):
+            key, _, value = field.partition(" ")
+            info[key] = value or True
+        result[info["worktree"]] = info
+    return result
+
+
+MANIFESTS = {
+    "node": ("package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock",
+             "pnpm-lock.yaml", "pnpm-workspace.yaml", "bun.lock", "bun.lockb",
+             ".npmrc", ".yarnrc.yml", ".node-version", ".nvmrc"),
+    "python": ("pyproject.toml", "setup.py", "setup.cfg", "uv.lock", "poetry.lock",
+               "Pipfile", "Pipfile.lock", ".python-version"),
+    "go": ("go.mod", "go.sum", "go.work", "go.work.sum"),
+    "rust": ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"),
+    "ruby": ("Gemfile", "Gemfile.lock", ".ruby-version"),
+    "java": ("pom.xml", "build.gradle", "build.gradle.kts", "gradle.lockfile"),
+    "php": ("composer.json", "composer.lock"),
+    "toolchain": (".tool-versions", "mise.toml", ".mise.toml"),
+}
+KIND = {name: kind for kind, files in MANIFESTS.items() for name in files}
+
+
+def kind_of(path):
+    name = path.rsplit("/", 1)[-1]
+    if name.startswith("requirements") and name.endswith((".txt", ".in")):
+        return "python"
+    if name.startswith(("compose.", "docker-compose.")) and name.endswith((".yaml", ".yml")):
+        return "compose"
+    if name == "Dockerfile" or name.startswith("Dockerfile."):
+        return "docker"
+    return KIND.get(name)
+
+
+def profile(root, revision):
+    """Use committed blob IDs so even a cold checkout can be matched before creation."""
+    inputs = {}
+    for entry in git(root, "ls-tree", "-rz", "--full-tree", revision).split("\0"):
+        if entry:
+            meta, path = entry.split("\t", 1)
+            if kind_of(path):
+                inputs[path] = meta
+    fingerprint = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+    return {
+        "fingerprint": fingerprint,
+        "inputs": sorted(inputs),
+        "detected": sorted({kind_of(path) for path in inputs}),
+    }
+
+
+def describe(root, summary):
+    """Only expose script names, never commands, credentials or environment values."""
+    scripts = {}
+    for path in summary["inputs"]:
+        if path.rsplit("/", 1)[-1] != "package.json":
+            continue
+        try:
+            package = json.loads(git(root, "show", f"HEAD:{path}"))
+            commands = package.get("scripts", {})
+            scripts[path] = sorted(name for name in commands if name.split(":")[0] in
+                                   {"lint", "test", "typecheck", "check", "dev", "build", "start"})
+        except (ValueError, AttributeError, TypeError, Refused):
+            scripts[path] = []
+    return {**summary, "scripts": scripts}
+
+
+OPERATIONS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD",
+              "REVERT_HEAD", "BISECT_START", "sequencer", "index.lock")
+CACHES = {"node_modules", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache",
+          ".mypy_cache", ".next", ".turbo"}
+
+
+def changes(path):
+    # -z and --no-renames give exactly one path per record.
+    raw = git(path, "status", "--porcelain=v1", "-z", "--no-renames",
+              "--untracked-files=all", "--ignore-submodules=none")
+    return [item[3:] for item in raw.split("\0") if item]
+
+
+def validate_checkout(path, info, *, pooled, removing=False):
+    """Check before a branch switch or removal. Ignore only known cache directories."""
+    if not info or "prunable" in info or "locked" in info or "bare" in info:
+        raise Refused("worktree missing, locked, bare or prunable")
+    if str(path.resolve()) != str(path) or git(path, "rev-parse", "--show-toplevel") != str(path):
+        raise Refused("checkout path changed")
+    gitdir = Path(git(path, "rev-parse", "--absolute-git-dir"))
+    if any((gitdir / name).exists() for name in OPERATIONS):
+        raise Refused("Git operation in progress")
+    if changes(path):
+        raise Refused("tracked or untracked changes; preserve the work before switching")
+    if any(row and row[0] != "H" for row in git(path, "ls-files", "-v", "-z").split("\0")):
+        raise Refused("hidden index changes or sparse checkout; needs review")
+    if pooled:
+        raw = git(path, "status", "--porcelain=v1", "-z", "--ignored=matching",
+                  "--untracked-files=normal")
+        for record in raw.split("\0"):
+            if record.startswith("!! "):
+                relative = Path(record[3:])
+                if removing or not any(part in CACHES for part in relative.parts):
+                    raise Refused("ignored files need review before reuse or removal")
+                if (path / relative).is_symlink():
+                    raise Refused("linked cache needs review")
+    return gitdir

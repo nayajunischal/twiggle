@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: paused-session
+expected_outcome: |
+  Explain how to reject an expired reservation and continue from the preserved task commit elsewhere.
