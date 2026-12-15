@@ -205,7 +205,7 @@ inputs. Use the original chat for a chat-bound receipt. No fetch, install,
 reservation, Docker query or registry update is needed. Other writers may
 change availability between this snapshot and allocation.
 
-- `workspace.action`: `create`, `reuse`, `current` or `blocked`. Only a
+- `workspace.action`: `none` for `--level read`, otherwise `create`, `reuse`, `current` or `blocked`. Only a
   public slot ID appears. `reuse` alone says nothing about dependencies.
   `--explain` lists the candidates for a new reservation in the terminal.
   JSON always includes these [ranking details](#why-this-workspace) under
@@ -222,7 +222,8 @@ change availability between this snapshot and allocation.
   a live assessment. Declare required services with `--services postgres,redis,queue`
   or known shared mutable endpoints with `--shared queue`. Here `queue`
   means application jobs, separate from Twiggle's launch queue.
-  PostgreSQL and Redis routing stays `unverified`; Twiggle does not provision
+  PostgreSQL and Redis routing stays `unverified` unless explicitly declared
+  with `--isolated`; Twiggle does not provision
   a queue. Omitted services leave application isolation unverified. Use
   `--services none` only for a known service-free preview. The report doesn't
   read `.env` or prove that application code consumes injected settings.
@@ -230,7 +231,8 @@ change availability between this snapshot and allocation.
   setup, shared or unverified services, unavailable capacity, resource
   pressure or missing signals. Prefer a targeted local check. For non-live
   tasks, `review` indicates uncertainty and `setup_required` lists missing
-  work. `ready` means the requested checks found no blocker, not that a
+  work. `defer_setup` holds off on new setup for a guarded test under
+  pressure. `ready` means the requested checks found no blocker, not that a
   launch is authorized. The report is advisory; `run` keeps its normal guards.
 
 All successful reports exit zero. Scripts should read `decision` from
@@ -312,6 +314,7 @@ See [host commands, limitations and recovery](agent-launchers.md).
 ```text
 acquire BRANCH --owner OWNER [--base REF] [--explain] [--cold | --needs PARTS | --task TEXT | --fresh | --handoff]
 check LEASE
+adopt PART LEASE -- PYTHON_CHECK [ARG ...]
 release LEASE
 ```
 

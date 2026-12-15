@@ -52,6 +52,46 @@ for a meaningful change or an older, unexplained context mismatch; it is
 not a reuse pass. Stop there if setup or isolation is uncertain. See the
 [offline comparison](../benchmarks/README.md#cross-agent-python-revalidation).
 
+### Optional legacy verification without reinstalling
+
+Only use this after the read-only comparison reports `legacy context
+unavailable`. Pick a trusted, service-free test that imports the required
+dependencies and checks their expected versions. Give its exact pytest
+target to both chats. Use the recorded key throughout, including any
+`:relative/path` suffix. Keep previews paused.
+
+**Codex CLI · first chat**
+
+> Check `twiggle current`. Stop if there is an unrelated reservation.
+> Run `twiggle preflight --level test --needs python --json`. If the
+> selected slot needs legacy context review, reserve it with
+> `twiggle work codex task/verify-legacy --needs python --compact` if
+> needed. Verify the same slot, key and branch with `check`. Review the
+> existing environment and locked inputs. Only if trusted, run
+> `twiggle adopt python LEASE -- -m pytest TARGET` using the private
+> receipt and the exact test I supplied. Stop on uncertainty or failure.
+> Confirm `exact` and a Python match, then release the clean reservation.
+> Report slot ID, check result and install count. No installs, edits,
+> services, forced cleanup or disclosure of the receipt.
+
+**Claude Code · after Codex releases**
+
+> Check `twiggle current`. With no existing reservation, run
+> `twiggle preflight --level test --needs python --json` and confirm
+> the same slot has a match. Reserve it with `twiggle work claude
+> task/verify-reuse --needs python --compact`. Check the slot and Python
+> match again. Run `twiggle run --level test --needs python LEASE --
+> .venv/bin/python -m pytest TARGET` using the private receipt and the
+> same approved target. For a nested environment use its own interpreter.
+> Release only when clean. Report the public slot ID, exact or revalidated
+> status, test result and install count. Stop on a mismatch. No installs,
+> services, forced cleanup or disclosure of the receipt.
+
+**Pass:** Same slot, both checks pass, zero installs, no live permit,
+both leases returned in sequence. A verifier's success covers only what
+it checked. If the second chat reports `review`, investigate the setting
+categories locally. Do not adopt the new record again.
+
 ## 9.5 — Two independent development tasks
 
 **Question:** Can both agents edit and test at once using the two previously
@@ -119,19 +159,22 @@ its receipt, use [receipt recovery](use-cases.md#lost-chat-receipt).
 
 ## 9.6 — Two isolated live previews
 
+**Pause here** if routing, queue isolation, setup or available resources
+are unresolved. Use the read-only steps below until all are confirmed.
+
 **Question:** Can two complete application copies serve different data,
 and can one stop without interrupting the other?
 
 **Claude Code · fresh chat.** Start with this read-only prompt:
 
-> Run `twiggle preflight "full stack preview" --json`. Explain why the
+> Run `twiggle preflight --level full --json`. Explain why the
 > predicted workspace won and why any prepared alternatives were skipped.
 > Tell me which dependencies match, which require setup, and whether
 > resource pressure or live capacity would defer a preview. Use `--lease`
 > for an existing reservation. Do not allocate, install or launch anything.
 
 **You:** If you want to see the prediction directly, run
-`twiggle preflight "full stack preview" --explain` in a project terminal.
+`twiggle preflight --level full --explain` in a project terminal.
 Check that no reservation appears in the dashboard. A compatible frontend
 in one slot and Python in another cannot be counted as a single ready stack.
 See the [two-slot comparison](../benchmarks/README.md#preflight-and-workspace-selection).
@@ -153,11 +196,16 @@ doesn't change an application's database or port settings.
 Repeat [preflight](cli.md#environment-preflight) with the known service list.
 For example `--services postgres,redis --shared queue` flags an unresolved
 shared job queue. Confirm application routing independently before proceeding.
+Repeat with `--level full` and the approved service flags on each lease.
+Use `--services none` only for a service-free app or named engines with
+`--isolated` only for verified routing. A shared queue remains a blocker.
+Proceed only with `ready` and an approved launch plan.
 
 **Claude Code · same chat, after reviewing the plan**
 
 > Use a new Twiggle workspace on `task/preview-a` for preview A. Verify
-> setup, then run the approved foreground command with `twiggle run --live`
+> setup, then run the approved foreground command with `twiggle run --level full`
+> and the same approved service flags as preflight,
 > using only A's disposable state. Check readiness and tell me the local URL
 > and revision. Keep it running. Ask before installing anything. Stop if
 > isolation is uncertain. Keep the lease private.
@@ -170,7 +218,8 @@ chat doesn't know Claude's plan.
 
 > Use a separate Twiggle workspace on `task/preview-b` at the same base
 > commit for preview B. Verify its own setup, ports and disposable data
-> stores. Run the approved foreground command with `twiggle run --live`.
+> stores. Run the approved foreground command with `twiggle run --level full`
+> and the same approved service flags as preflight.
 > Tell me the local URL and revision. Keep it running. Ask before installing
 > anything. Stop if isolation is uncertain. Keep the lease private.
 
@@ -406,12 +455,32 @@ python3 benchmarks/lifecycle.py --offline --waves 49 --interval 2 --json "$HOME/
 
 # Eight hours: one wave every ten minutes, including both endpoints.
 python3 benchmarks/lifecycle.py --offline --waves 49 --interval 600 --json "$HOME/twiggle-day.json"
+
+# macOS alternative: same eight-hour schedule, independent of this terminal.
+python3 benchmarks/endurance.py --output-parent "$HOME"
 ```
 
-The driver writes a `.partial` checkpoint after each wave. Only a final
+The [macOS launcher](../benchmarks/endurance.py) exports committed `HEAD`
+and prints a private results directory and job label. It uses the current
+login session, checks memory, CPU and disk every five minutes for up to
+two hours before launch, and prevents idle sleep during the run. Keep the
+Mac logged in and the lid open. `--smoke` tests two waves instead and
+defers immediately under pressure. The job removes itself on completion
+or deferral. No login item is installed.
+
+Read `state.json` in the printed directory. `waiting` means no fixture
+has started; `deferred` means the start window closed. A `running` state
+alone cannot prove completion. The paced driver atomically replaces a
+`.partial` checkpoint after each wave, including the commit map and pool
+allocation. Only a final
 JSON report confirms shutdown and branch verification. Keep the machine
 awake for paced measurements. These fixture runs exercise the CLI and
 local processes; daily project results still come from the checkpoints above.
+
+**Eight-hour pass:** `day.json` has 49 waves at 600-second intervals,
+at least 28,800 elapsed seconds, 294 saved branches and eight available
+slots. The launcher must report `complete`. A smoke result, partial report
+or manual recovery cannot satisfy those criteria.
 
 ### Rehearsal result
 
@@ -431,3 +500,19 @@ Writer waves used 164.7 child CPU seconds in total. The three servers
 sampled 132–202 MiB combined RSS between waves. The eight worktrees
 occupied 25.75 MiB by `du`. CPU pressure was flagged in 22 of 49 samples.
 The short schedule checks repeated turnover, not hours of idle retention.
+
+### Interrupted eight-hour attempt
+
+The first paced run of `6d4b7b3` lost its background shell after **11/49
+waves** (6,001.101 seconds). Six-writer medians were 419.15 ms to reserve,
+306.05 ms to release and 0.815 s per wave. Total child CPU was 32.188 s;
+maximum sampled server RSS was 200.7 MiB. Pressure flags: memory 10/11,
+CPU 1/11, disk 0/11. These samples do not identify why the shell exited.
+
+All 66 expected branches contained distinct commits from the fixture
+base with matching subjects and committed notes. The original SHA map
+was in memory only; exact end-of-run comparison was unavailable. Both
+paused preview reservations were released after ownership, lock and
+process checks. Recovery verified eight available slots, zero live
+processes, no session tickets or run directories, and the protected
+primary note. The planned shutdown sequence did not run.

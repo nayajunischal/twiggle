@@ -83,13 +83,19 @@ discard the lab after closing all work there.
 
 ## Can I afford a preview?
 
-From the primary checkout, run `twiggle preflight "full stack preview"
+From the primary checkout, run `twiggle preflight --level full
 --services postgres,redis --shared queue`. A `reuse` prediction with a
 missing Python root means the directory is reusable but that setup still
 needs attention. `defer_live` means keep the preview stopped. If only a
-frontend check is needed, use `twiggle preflight --needs node` instead.
+frontend check is needed, use `twiggle preflight --level test --needs node` instead.
 For a held workspace ask its original chat to add `--lease` with its
 private receipt. See [preflight decisions](cli.md#environment-preflight).
+
+If `node` matches on that lease, use `twiggle run --level test --needs node
+"$lease" -- npm test` for a known service-free test. Even under pressure
+that check can use the existing install. A missing component and
+`defer_setup` mean wait before preparing it. A different slot's Python
+match does not make this slot ready for a full launch.
 
 ## Two apps in the same repository
 

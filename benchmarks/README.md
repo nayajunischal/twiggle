@@ -220,6 +220,32 @@ damaged environments, changed tools and unknown settings:
 python3 -m unittest discover -s tests -p test_python_env.py
 ```
 
+## Legacy adoption and guarded reuse
+
+In a disposable clone on macOS, a synthetic Claude chat using `591e2fa`
+recorded a real isolated `.venv` containing a local fixture module. A
+synthetic Codex chat changed only `UV_NO_PROGRESS`. Preflight on `aac7a5d`
+returned `review` and `legacy context unavailable` without changing the
+registry. Codex reserved the original slot and ran `adopt python` with a
+script checking the interpreter prefix and importing the expected module
+version. That single call took **303.9 ms wall time and 198.2 ms child CPU**,
+including CLI startup.
+
+The held record became `exact`. After release, Claude got the same slot
+with `revalidated`. A guarded setup request returned `reused` without
+running its deliberately failing command. The guarded dependency check
+passed. `du -sk` stayed at **32 KiB**, with identical device-local file
+identities and modification times for the environment, interpreter,
+configuration and module. One slot returned, zero live permits, primary
+note intact. This verifies an explicit baseline upgrade, not all packages
+in an arbitrary installation.
+
+[Adoption tests](../tests/test_adoption.py) cover failure and replacement;
+[provisioning tests](../tests/test_provisioning.py) cover real command
+locks with controlled pressure signals. A known or unknown pressure signal
+blocked new setup and previews while an existing targeted test could run.
+The named-service case exercised declarations only, without Docker.
+
 ## Chat preview isolation
 
 Run `python3 benchmarks/chat_previews.py` with a populated npm cache for

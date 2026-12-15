@@ -51,15 +51,17 @@ typo outside the primary checkout. Codex App shares the Codex setup; its
 desktop flow still needs a manual check. [Host permissions and undo](docs/agent-launchers.md#use-an-existing-chat)
 · [Optional explicit launcher](#launch-an-agent-and-resume-its-conversation)
 
-**Before a costly preview**, try `twiggle preflight "full stack preview"`
+**Before a costly preview**, try `twiggle preflight --level full`
 in the project. It estimates workspace reuse, lists missing setup and
 checks resource pressure without reserving a slot or starting services.
-[How to read the report](docs/cli.md#environment-preflight)
+[How to read the report](docs/cli.md#environment-preflight) ·
+[Choose a smaller check](docs/cli.md#resource-levels)
 
 For Python reuse across chats, run `twiggle preflight --needs python --explain`.
 It shows which slot has matching Python evidence, which needs a recheck and
 why each alternative ranked lower. A project setup record alone doesn't verify Python.
-[Python compatibility](docs/cli.md#python-compatibility)
+[Python compatibility](docs/cli.md#python-compatibility) ·
+[Verify a legacy record without reinstalling](docs/cli.md#adopt-an-older-python-record)
 
 ## Try it offline
 

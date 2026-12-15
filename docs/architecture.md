@@ -132,6 +132,25 @@ confirmation. No public report contains the binding or private handle.
 | Live process group | One guardian, a controller pipe and a private session for one pool launch | The guardian can stop its group. Listener observations alone never grant control. |
 | Service engine | One verified local container per requested type and clone | Concurrent users share the engine. A foreground hold can retain it between waves. Each launch gets a fresh database or Redis namespace. |
 
+The [resource level](cli.md#resource-levels) is a request, not a sequence
+of actions. A test can use an existing component under pressure. A new
+setup or preview must pass the resource check. Only an explicit command
+can start work. The guard checks declarations and evidence; it cannot
+determine what an arbitrary program will do.
+
+```mermaid
+flowchart TD
+    task["Task"] --> read["L0: read in place"]
+    task --> edit["L1: edit in a managed slot"]
+    task --> check{"Required components match in one slot?"}
+    check -->|No| review["Review existing evidence or prepare missing keys with headroom"]
+    check -->|Yes| test["L2: targeted test"]
+    check -->|Yes| live{"Routing confirmed, resources normal and permit available?"}
+    live -->|No| test
+    live -->|Selected keys| preview["L3: one preview"]
+    live -->|All roots| full["L4: full application"]
+```
+
 ## Code map
 
 All runtime modules ship inside [the skill's scripts directory](../skills/twiggle/scripts/).
@@ -143,6 +162,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [selection.py](../skills/twiggle/scripts/selection.py) | Slot ranking shared by allocation and preflight, without creating directories |
 | [preflight.py](../skills/twiggle/scripts/preflight.py) | Read-only setup estimates, declared isolation risks, pressure and live capacity |
 | [provisioning.py](../skills/twiggle/scripts/provisioning.py) | Five resource levels, targeted preparation and command admission |
+| [adoption.py](../skills/twiggle/scripts/adoption.py) | Explicit interpreter probe and trusted verification of legacy Python records |
 | [welcome.py](../skills/twiggle/scripts/welcome.py) | Terminal capability checks, pixel logo and static command guide |
 | [dashboard.py](../skills/twiggle/scripts/dashboard.py) | Keyboard navigation, watch mode, public worktree details and confirmed routing changes |
 | [integration.py](../skills/twiggle/scripts/integration.py) | Skill links, conditional personal rules, local opt-in and existing-chat reservations |
@@ -426,6 +446,9 @@ flowchart TD
     shell -->|Yes| validated["Revalidated match"]
     validated --> hit
     shell -->|No| review["Review locally before considering setup"]
+    review -->|Legacy only, explicit adoption| probe{"Managed lease, isolated interpreter, trusted check and stable inputs?"}
+    probe -->|Yes| upgrade["Record the current baseline for this component only"]
+    probe -->|No| retain["Retain the legacy record"]
 ```
 
 Discovery reads committed npm manifest blobs by object ID with a single
