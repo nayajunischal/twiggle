@@ -122,7 +122,7 @@ See [the measurement guide](../benchmarks/performance.md).
 | `demo` | Human-readable, offline tutorial. Creates and disposes of a temporary Git repo and Python environment. |
 | `inspect` | Worktrees, current checkout's setup profile, predicted npm slots and actual `deps` request counts, plus disk pressure. |
 | `plan TEXT [--base REF]` | Preview the `tier`, `cold` preference and `needs` list for a local commit (default `HEAD`). |
-| `preflight [TEXT] [--base REF \| --lease LEASE] [--needs PARTS \| --cold \| --fresh] [--live] [--services LIST] [--shared LIST] [--json]` | Estimate setup, workspace selection and live blockers. See [environment preflight](#environment-preflight). |
+| `preflight [TEXT] [--base REF \| --lease LEASE] [--needs PARTS \| --cold \| --fresh] [--live] [--services LIST] [--shared LIST] [--explain] [--json]` | Estimate setup, workspace selection and live blockers. See [environment preflight](#environment-preflight). |
 | `status [--json] [--port PORT] [--disk]` | Owners, worktrees, processes, listeners, usage, permits, queue, pressure, service reservations and reuse counters. |
 | `doctor [--json]` | Readable prerequisite summary, detected project types, scoped installs and issues. `--json` returns the full profile, registry and executable paths; missing executables are `null`. |
 
@@ -153,7 +153,7 @@ counts actual `deps` results. `queue` uses public slot IDs.
 ### Environment preflight
 
 ```sh
-twiggle preflight "full stack preview" --services postgres,redis --shared queue
+twiggle preflight "full stack preview" --services postgres,redis --shared queue --explain
 twiggle preflight --needs python:services/api --json
 twiggle preflight --lease "$session" --live
 ```
@@ -167,6 +167,9 @@ change availability between this snapshot and allocation.
 
 - `workspace.action`: `create`, `reuse`, `current` or `blocked`. Only a
   public slot ID appears. `reuse` alone says nothing about dependencies.
+  `--explain` lists the candidates for a new reservation in the terminal.
+  JSON always includes these [ranking details](#why-this-workspace) under
+  `workspace.candidates`. A held lease has no competing candidates.
 - `components`: `matched` checks recorded inputs, context and directory
   identity. `stale` and `missing` appear in `setup_required`. `unverified`
   means a directory or whole-project record lacks a matching component
@@ -304,7 +307,8 @@ pass explicit `--needs` keys.
 
 ### Why this workspace?
 
-Add `--explain` to `work`, `acquire` or `start --reserve-only` to include
+Use `twiggle preflight --explain` for a read-only prediction. Add
+`--explain` to `work`, `acquire` or `start --reserve-only` to include
 `selection` in the receipt. These commands **reserve** a real workspace.
 `work --compact --explain` keeps the private handle and adds the explanation.
 

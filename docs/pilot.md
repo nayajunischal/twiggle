@@ -95,10 +95,17 @@ and can one stop without interrupting the other?
 
 **Claude Code · fresh chat.** Start with this read-only prompt:
 
-> Run `twiggle preflight "full stack preview" --json` and tell me which
-> dependencies match, which require setup, and whether resource pressure
-> or live capacity would defer a preview. Use `--lease` for an existing
-> reservation. Do not allocate, install or launch anything.
+> Run `twiggle preflight "full stack preview" --json`. Explain why the
+> predicted workspace won and why any prepared alternatives were skipped.
+> Tell me which dependencies match, which require setup, and whether
+> resource pressure or live capacity would defer a preview. Use `--lease`
+> for an existing reservation. Do not allocate, install or launch anything.
+
+**You:** If you want to see the prediction directly, run
+`twiggle preflight "full stack preview" --explain` in a project terminal.
+Check that no reservation appears in the dashboard. A compatible frontend
+in one slot and Python in another cannot be counted as a single ready stack.
+See the [two-slot comparison](../benchmarks/README.md#preflight-and-workspace-selection).
 
 If the result is `defer_live`, keep the preview stopped. Check the reasons.
 Unknown service routing requires the following **read-only** investigation:

@@ -98,6 +98,41 @@ class Preflight(RepoCase):
         self.cli("release", lease)
         self.cli("preflight", "--lease", lease, error="expired")
 
+    def test_prediction_matches_explained_allocation_and_never_combines_slots(self):
+        (self.repo / "pyproject.toml").touch()
+        (self.repo / ".gitignore").write_text("node_modules/\n.venv/\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "mixed")
+        frontend, backend, empty = [self.acquire(name) for name in ("ui", "api", "docs")]
+        self.cli("run", "--prepare-part", "node", frontend["lease"], "--", "mkdir", "node_modules")
+        self.cli("run", "--prepare-part", "python", backend["lease"], "--", sys.executable, "-c",
+                 "from pathlib import Path; Path('.venv').mkdir(); Path('.venv/pyvenv.cfg').touch()")
+        for task in (frontend, backend, empty):
+            self.cli("release", task["lease"])
+        self.age_slots(frontend["id"], backend["id"])
+        report = self.preview("--live", "--services", "postgres,redis")
+        self.assertIn(report["workspace"]["id"], (frontend["id"], backend["id"]))
+        self.assertEqual(len(report["setup_required"]), 1)
+        self.assertEqual(report["decision"], "defer_live")
+        text = subprocess.check_output([CLI, "preflight", "--explain"], cwd=self.repo, env=self.env, text=True)
+        self.assertIn(empty["id"], text)
+        self.assertNotIn(empty["path"], text)
+        chosen = self.acquire("new-preview", "--explain")
+        self.assertEqual(report["workspace"]["candidates"], chosen["selection"]["candidates"])
+        self.assertEqual(chosen["id"], report["workspace"]["id"])
+        other = self.preview("--live")["workspace"]
+        self.assertEqual(other["candidates"][chosen["id"]], {"reason": "reserved"})
+        self.assertNotIn(other["id"], (chosen["id"], empty["id"]))
+
+    def test_full_pool_reports_blockers_without_creating_another_checkout(self):
+        tasks = [self.acquire(f"task-{i}") for i in range(8)]
+        before = self.git("worktree", "list", "--porcelain")
+        report = self.preview("--live")
+        self.assertEqual(report["decision"], "blocked")
+        self.assertEqual(report["workspace"]["reason"], "pool full")
+        self.assertEqual(report["workspace"]["candidates"], {t["id"]: {"reason": "reserved"} for t in tasks})
+        self.assertEqual(self.git("worktree", "list", "--porcelain"), before)
+
     def test_actual_live_locks_and_conservative_pressure_policy(self):
         reg = Registry(self.repo)
         with reg.locked():

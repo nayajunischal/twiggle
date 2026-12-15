@@ -145,6 +145,38 @@ synthetic chat reused the slot with the file's inode, size and modification
 time intact. The compiler passed, caught a deliberate type mismatch
 (`TS2322`), then passed after the correction. The slot returned to available.
 
+## Preflight and workspace selection
+
+A disposable mixed project had two idle worktrees: one with a real Python
+virtual environment (`venv --without-pip`, recorded with `--prepare-part
+python`) and one empty. The fixture marked the prepared slot 60 seconds
+older to make the previous tie-break deterministic. A synthetic Claude
+chat prepared the environment. A synthetic Codex chat requested `--task
+preview` without specifying components. Both versions saw the same pool.
+
+| Check | Pilot `06ca3e4` | Combined 9.6.1 and 9.6.2 |
+| --- | --- | --- |
+| Selected directory | Newer empty slot | Older Python slot |
+| Prepared interpreter | Absent | Same environment, no reinstall |
+| Read-only prediction | Not available | Correct slot and candidate ranking |
+| Additional recorded setup needed | Not estimated | Node only |
+
+The integrated CLI reported memory pressure, two unverified service routes
+and a declared shared queue. It advised `defer_live`. Preflight left the
+registry byte-for-byte intact. A separate targeted Python check passed in
+the existing interpreter; `pyvenv.cfg` retained its inode and modification
+time. Both slots returned, no preview ran and the primary note survived.
+This is a deterministic selection comparison, not a project performance claim.
+
+The [preflight tests](../tests/test_preflight.py) also cover a split
+frontend/backend setup and a full pool. The [selection tests](../tests/test_selection.py)
+reproduce the age tie-break with lightweight fixture directories.
+
+```sh
+python3 -m unittest discover -s tests -p test_preflight.py
+python3 -m unittest discover -s tests -p test_selection.py
+```
+
 ## Chat preview isolation
 
 Run `python3 benchmarks/chat_previews.py` with a populated npm cache for

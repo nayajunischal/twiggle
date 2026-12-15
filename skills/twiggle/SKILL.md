@@ -1,13 +1,16 @@
 ---
 name: twiggle
-description: In Git clones with twiggle.enabled=true, use before editing for ordinary feature, fix, refactor and test requests, even when Twiggle is not mentioned. Also use for explicit Twiggle worktree, setup, preview and cleanup requests. Reuse prepared workspaces across agents. Skip allocation for read-only questions.
-compatibility: macOS or Linux, Git 2.35+, Python 3.9+. Listener checks and slot removal use lsof; resource samples use ps and du. Shared services require a local Docker engine.
+description: In Git clones with twiggle.enabled=true, use before editing for ordinary feature, fix, refactor and test requests, even when Twiggle is not mentioned. Also use for explicit Twiggle worktree, preflight, setup, preview and cleanup requests. Reuse prepared workspaces across agents. Skip allocation for read-only questions.
 ---
 
 # Twiggle
 
 Treat the task branch, working directory and running services as separate resources.
 The bundled CLI coordinates cooperating sessions of the same Git clone.
+
+Requires macOS or Linux, Git 2.35+ and Python 3.9+. Listener checks and
+slot removal use `lsof`; resource samples use `ps` and `du`. Shared
+services require a local Docker engine.
 
 Use the installed `twiggle` CLI or `python3 -S "/absolute/path/to/this/skill/scripts/twiggle.py"`.
 For a personal setup the latter also works at `"$HOME/.agents/skills/twiggle/scripts/twiggle.py"`.
@@ -35,7 +38,9 @@ request like “Fix checkout validation and add a test”:
 3. Before reserving, run `twiggle current` in this conversation. If it
    returns a `lease`, verify the branch and path belong to this task and
    use it instead of allocating again. If it belongs to a different task,
-   stop and clarify. For a **new** task with no reservation, run
+   stop and clarify. For costly setup or a live preview, use the read-only
+   preflight below **before** reserving. A request only to assess readiness
+   ends with that report. For a **new** task with no reservation, run
    `twiggle work HOST task/checkout-validation --compact --task "checkout validation tests"`
    from the primary checkout. Keep the complete short receipt; never pipe
    it through `head`, `grep` or a field filter that drops `lease`.
@@ -45,8 +50,8 @@ request like “Fix checkout validation and add a test”:
    source edits or `--needs PARTS` for known dependency roots. It already reserves the
    workspace, so skip `acquire` and `start`. Do not repeat the reservation.
    For a reuse investigation add `--explain` to that same `work` command.
-   Read `selection.reason`, `selection.candidates` and `unmatched_components`
-   within `selection`. These describe pre-switch ranking, not a verified install.
+   Read `selection.reason`, `selection.candidates` and `selection.unmatched_components`.
+   These describe pre-switch ranking, not a verified install.
    Keep the entire receipt private and recheck dependencies in the chosen slot.
 4. Keep the returned `lease` private in this chat. From the original clone,
    run `twiggle check LEASE` and verify `path` and `branch`. Use absolute
@@ -99,8 +104,10 @@ request and returns host JSON. Keep handles and host output private.
 
 ## Decide before allocating
 
-Before costly setup or a live preview, run `twiggle preflight "full stack preview" --json`
-with the relevant task hint or `--needs` keys. For an existing lease, add `--lease LEASE`.
+Before costly setup, run `twiggle preflight --json` with the relevant task
+hint or `--needs` keys. For previews add `--live`, for example
+`twiggle preflight "full stack preview" --live --json`. For a new reservation, review
+`workspace.candidates` for competing slots. For an existing lease, add `--lease LEASE`.
 Declare required services with `--services postgres,redis` and known shared mutable
 endpoints with e.g. `--shared queue`. Use `--services none` only for a known
 service-free preview. Read `decision`, `issues` and `setup_required`. On

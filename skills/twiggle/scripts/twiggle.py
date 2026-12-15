@@ -784,6 +784,7 @@ def main():
     preview.add_argument("--live", action="store_true", help="check preview capacity and service isolation")
     preview.add_argument("--services", metavar="LIST", help="preview requires postgres, redis, queue or explicitly none")
     preview.add_argument("--shared", metavar="LIST", help="known shared mutable services (postgres, redis, queue)")
+    preview.add_argument("--explain", action="store_true", help="show each candidate in the text report")
     preview.add_argument("--json", action="store_true", help="return a machine-readable report")
     agents.add_commands(commands)
     dashboard = commands.add_parser("status", help="show workspaces, agents, processes, resources and reuse")
@@ -908,7 +909,7 @@ def main():
 
         output = preflight.report(reg, args, reusable)
         if not args.json:
-            preflight.display(output)
+            preflight.display(output, args.explain)
             return 0
     elif args.action == "plan":
         output = classify(args.task, reg.committed(reg.resolved))

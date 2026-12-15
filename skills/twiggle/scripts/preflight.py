@@ -46,6 +46,7 @@ def predict(reg, summary, cold, fresh, needs, reusable):
     # Do not join the writer scan: its rendezvous creates a temporary file.
     skipped = {}
     scan = None
+    failed = False
     if not fresh:
         for key, slot in reg.slots.items():
             if slot.get("lease") or slot.get("borrowed") or slot.get("pending"):
@@ -60,7 +61,10 @@ def predict(reg, summary, cold, fresh, needs, reusable):
                     scan = processes.listeners() if shutil.which("lsof") else False
                 except (Refused, ValueError):
                     scan = False
-            if scan and processes.blocked(path, *scan):
+                    failed = True
+            if failed:
+                skipped[key] = "listener scan failed"
+            elif scan and processes.blocked(path, *scan):
                 skipped[key] = "active listener"
     choice = selection.pick(reg.slots, summary, skipped, cold=cold, fresh=fresh, needs=needs)
     choice["skipped"] = skipped
@@ -161,11 +165,21 @@ def report(reg, args, reusable):
             "cold": cold, "needs": needs, **dependencies}
 
 
-def display(result):
+def display(result, explain=False):
     workspace = result["workspace"]
     resources = result["resources"]
     print("Twiggle · Environment preflight")
-    print("Workspace       " + workspace["action"] + (" " + workspace["id"] if workspace["id"] else ""))
+    decision = workspace["action"] + (" " + workspace["id"] if workspace["id"] else "")
+    if workspace.get("reason"):
+        decision += " · " + workspace["reason"]
+    print("Workspace       " + decision)
+    if explain:
+        for key, row in workspace.get("candidates", {}).items():
+            details = [row["reason"]]
+            if row.get("matching_components"):
+                details.append("matches " + ", ".join(row["matching_components"]))
+            details.extend(f"{part}: {why}" for part, why in row.get("invalidated", {}).items())
+            print(f"  {key}  " + "; ".join(details))
     for key, state in result["components"].items():
         print(f"{key:<15} {state}")
     if result["preparation_matches"]:
@@ -176,6 +190,7 @@ def display(result):
     print("Resources       " + ", ".join(f"{k} {flags[v]}" for k, v in resources["pressure"].items()))
     print(f"Live permits    {resources['live']}/{resources['scheduled_limit']} scheduled, {resources['queued']} queued")
     for reason in result["issues"]:
-        print(f"  - {reason}")
+        if reason not in (f"{name} isolation {state}" for name, state in result["services"].items()):
+            print(f"  - {reason}")
     print("Decision        " + result["decision"].replace("_", " ").upper())
     print(result["recommendation"])
