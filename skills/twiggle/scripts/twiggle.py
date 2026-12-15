@@ -803,6 +803,10 @@ def main():
     allocation_options(allocation)
     allocation.add_argument("--handoff", action="store_true", help="explicitly lend the current checkout")
     commands.add_parser("check", help="validate a reservation before editing").add_argument("lease")
+    adoption = commands.add_parser("adopt", help="verify a legacy Python environment and record its current context")
+    adoption.add_argument("part", type=components.component, help="python or python:relative/path")
+    adoption.add_argument("lease")
+    adoption.add_argument("command", nargs=argparse.REMAINDER, help="trusted verification script or test module")
     deps = commands.add_parser("deps", help="restore a portable npm snapshot or run script-free npm ci")
     deps.add_argument("lease")
     deps.add_argument("--strategy", choices=["auto", "snapshot"], default="auto",
@@ -911,6 +915,10 @@ def main():
         if not args.json:
             preflight.display(output, args.explain)
             return 0
+    elif args.action == "adopt":
+        from adoption import adopt
+
+        output = adopt(reg, args)
     elif args.action == "plan":
         output = classify(args.task, reg.committed(reg.resolved))
     elif args.action in ("enable", "disable"):

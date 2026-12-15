@@ -358,6 +358,27 @@ These checks never launch the environment or verify every installed package.
 Use the [cross-chat procedure](use-cases.md#reuse-a-python-environment)
 for a targeted test. Preflight does not refresh the stored baseline.
 
+### Adopt an older Python record
+
+On an existing **managed** lease, after reviewing the interpreter, locked
+dependencies and a trusted check, explicitly verify a legacy record:
+
+```sh
+twiggle adopt python "$lease" -- -m pytest tests/test_orders.py
+twiggle adopt python:services/api "$lease" -- services/api/verify_environment.py
+```
+
+Choose one check that verifies the installed packages for that component.
+`adopt` runs the environment's interpreter, checks its prefix and package
+directory, then runs the supplied checkout script, `-m pytest` or
+`-m unittest`. Check output goes to stderr. This executes trusted code:
+never use a no-op or an installer as a verifier.
+
+Only success with unchanged lease, branch, revision, component inputs,
+directory identity, interpreter, configuration and tool context upgrades
+the old mark. Failure leaves it intact. No other component or project
+stamp is created. Preflight alone never adopts anything.
+
 ### Checking a reservation
 
 `acquire`, `start --reserve-only` and `check` report `requested_components`

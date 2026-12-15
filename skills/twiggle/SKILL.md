@@ -188,6 +188,10 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   `python_checks` distinguishes exact, revalidated and older exact matches.
   A revalidated match tolerates only known shell differences. On `review`,
   check the named setting groups locally before considering a reinstall.
+  For an older record only, with a managed lease and permission to run a
+  trusted dependency check, use `twiggle adopt python LEASE -- verify_environment.py`
+  or `twiggle adopt python:services/api LEASE -- -m pytest services/api/tests`.
+  Check the exact key again. Never adopt on a read-only request.
   Never print environment values or manufacture a setup mark with a no-op.
   Preserve ignored setuptools `*.egg-info/` metadata. If release refuses,
   keep the reservation for review rather than deleting or hiding files.

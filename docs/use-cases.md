@@ -328,8 +328,9 @@ Before reserving, compare `twiggle preflight --needs python --json` in
 each chat. In [Python compatibility](cli.md#python-compatibility), a
 `revalidated` result means only shell settings changed. For `review`,
 check the named setting groups locally. Do not print their values. If
-an old record lacks detail, try the original tool context first. The next
-successful, authorized `run --prepare-part python` records the new evidence.
+an old record lacks detail, try the original tool context first. A trusted
+[adoption check](cli.md#adopt-an-older-python-record) in a reserved slot can
+upgrade its evidence without reinstalling.
 Never use a no-op to stamp an unverified installation.
 
 1. Note the public slot ID, component key and exact passing test command.
