@@ -119,6 +119,14 @@ def exercise(repo, env, args):
     run(repo, env, "git", "init", "-qb", "main")
     run(repo, env, "git", "add", ".")
     run(repo, env, "git", "commit", "-qm", "Finch")
+    if args.extra_branches:
+        # Reproduce a long-lived clone without timing the creation of the refs.
+        run(repo, env, "git", "config", "gc.auto", "0")
+        base = run(repo, env, "git", "rev-parse", "HEAD")
+        seeded = {f"refs/heads/history/{i}": base for i in range(args.extra_branches)}
+        updates = "".join(f"create {ref} {oid}\n" for ref, oid in seeded.items())
+        subprocess.run(["git", "update-ref", "--stdin"], cwd=repo, env=env, input=updates,
+                       text=True, check=True, timeout=120)
     (repo / "private.txt").write_text("protected")
     run(repo, env, *INSTALL)
     previews = [json.loads(run(repo, env, CLI, "start", host, f"preview-{i}", "--base", "main",
@@ -171,6 +179,10 @@ def exercise(repo, env, args):
             raise RuntimeError("Developer server interrupted")
     final = json.loads(run(repo, env, CLI, "status", "--json"))
     heads = run(repo, env, "git", "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/batch-*")
+    if args.extra_branches:
+        history = run(repo, env, "git", "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/history")
+        if dict(line.split() for line in history.splitlines()) != seeded:
+            raise RuntimeError("Seeded branch history changed")
     home = repo / ".git/twiggle"
     if (final["live"] or final["available"] != 8 or final["usage"]["processes"] or final["usage"]["scan"] != "ok"
             or any(home.glob("run-*")) or any(home.glob("*.ticket")) or (repo / "private.txt").read_text() != "protected"
@@ -180,7 +192,8 @@ def exercise(repo, env, args):
     medians = {label: {k: v["p50"] for k, v in latency[label].items()} for label in clients}
     return {"system": [platform.system(), platform.machine()], "writers": len(HOSTS), "saved_branches": len(saved),
             "available": final["available"], "pool_allocated_kib": pool_kib, "orphan_s": orphan_s,
-            "elapsed_s": elapsed, "interval_s": args.interval, "median": medians, "latency": latency,
+            "elapsed_s": elapsed, "interval_s": args.interval, "extra_branches": args.extra_branches,
+            "median": medians, "latency": latency,
             "slowest": slowest if args.profile else {}, "samples": rows}
 
 
@@ -188,13 +201,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--waves", type=int, default=10)
     parser.add_argument("--interval", type=int, default=0, help="minimum seconds between scheduled wave starts")
+    parser.add_argument("--extra-branches", type=int, default=0, help="seed local branches before the measured waves")
     parser.add_argument("--profile", action="store_true", help="collect --timings on both clients")
     parser.add_argument("--baseline-cli", type=Path, help="also time the earlier CLI on the same warm slots")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
-    if args.waves < 1 or args.interval < 0:
-        parser.error("at least one wave and a nonnegative interval required")
+    if args.waves < 1 or args.interval < 0 or args.extra_branches < 0:
+        parser.error("at least one wave and nonnegative interval and branch count required")
     env = environment()
     if args.offline:
         env["npm_config_offline"] = "true"

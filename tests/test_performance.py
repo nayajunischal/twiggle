@@ -94,11 +94,16 @@ class Performance(RepoCase):
             return next(row["state"] for row in rows if row.get("id") == task["id"])
 
         self.assertEqual(state(), "available")
+        self.git("pack-refs", "--all")
+        self.assertEqual(state(), "available")
         self.git("tag", "refs/heads/feature/check", saved)
+        self.assertEqual(state(), "available")  # Ambiguous spelling, but the real branch still exists.
         self.git("branch", "-D", "feature/check")
         self.assertEqual(state(), "review")
         self.cli("gc", "--remove", task["id"], error="no branch preserves")
         self.assertEqual((path / "work").read_text(), "saved")
+        self.git("tag", "-d", "refs/heads/feature/check")
+        self.assertEqual(state(), "review")
 
         # A remote branch at a descendant still protects the released commit.
         tip = self.git("commit-tree", f"{saved}^{{tree}}", "-p", saved, "-m", "advance")

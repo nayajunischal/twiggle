@@ -209,15 +209,17 @@ class Registry:
         if info.get("locked") or info.get("prunable") or path.resolve() != path:
             raise Refused("worktree locked, prunable or moved")
         gitdir = Path(slot["gitdir"])
-        # A released commit is usually still a local branch tip. Ask the same
-        # Git process for those IDs, never a cached or abbreviated ref name.
-        flags = ["--branches"] if check_idle else []
-        registration = git(path, "rev-parse", *flags, "--show-toplevel", "--absolute-git-dir")
-        if check_idle:
-            # Object IDs have no slash. Both paths are absolute and may contain newlines.
-            tips, slash, paths = registration.partition("/")
-            registration = slash + paths
-        if registration != f"{path}\n{gitdir}":
+        flags = ("rev-parse", "--show-toplevel", "--absolute-git-dir")
+        expected = f"{path}\n{gitdir}"
+        saved = False
+        if check_idle and slot.get("branch"):
+            # Query one ref, not every loose branch in a long-lived pool.
+            # Git can expand even refs/heads/X to a tag if the branch is
+            # gone. Require the canonical name as well as the object ID.
+            ref = "refs/heads/" + slot["branch"]
+            result = git(path, *flags, "--revs-only", ref, "--symbolic-full-name", ref)
+            saved = result == f"{expected}\n{slot['head']}\n{ref}"
+        if not saved and git(path, *flags) != expected:
             raise Refused("worktree registration changed")
         if not slot.get("borrowed"):
             marker = gitdir / f"{self.home.name}-id"
@@ -226,7 +228,7 @@ class Registry:
         if check_idle:
             if not info.get("detached") or info["HEAD"] != slot["head"]:
                 raise Refused("idle checkout moved to a different branch or commit")
-            if slot["head"] not in tips.splitlines():
+            if not saved:
                 # A branch may have advanced, or only a remote ref may preserve it.
                 preserved(path, slot["head"], prewarmed=slot.get("branch") is None)
         return info
