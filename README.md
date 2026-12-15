@@ -2,15 +2,17 @@
 
 # Twiggle
 
-A portable agent skill and local CLI for sharing **prepared Git worktrees** across
-tasks. A task keeps its branch; a clean directory and its compatible dependencies
-can serve another task. Running the full application is optional.
+Twiggle gives each coding agent a **private Git worktree and branch** while
+you keep your own checkout. When a task finishes, its branch stays in Git.
+The next task can reuse the clean directory and compatible dependencies.
 
-## Documentation
+The portable skill and local CLI work with Claude Code, Codex CLI, Codex App
+and OpenCode. One clone supports up to eight managed worktrees and three
+live commands.
 
-[Product and roadmap](docs/README.md) · [Architecture and system diagrams](docs/architecture.md)
-· [Agent integrations](docs/agent-launchers.md) · [Use cases and tutorial](docs/use-cases.md)
-· [CLI reference](docs/cli.md) · [Benchmarks](benchmarks/README.md)
+[Try it offline](#try-it-offline) · [Launch an agent](#launch-an-agent-and-resume-its-conversation)
+· [Install the skill](#give-the-skill-to-an-agent) · [Performance](#performance-at-a-glance)
+· [What's next](#whats-next)
 
 ## Try it offline
 
@@ -27,6 +29,84 @@ checkout, prepares a Python virtual environment, commits a change on one task
 branch, and verifies the original code on a second branch using the same environment.
 It deletes its temporary repo when done. No package downloads or services required.
 
+## Performance at a glance
+
+**Reuse paid off most when setup was expensive.** Five parallel writers
+finished 15 tasks on a 417-package npm project in **10.93 s with Twiggle
+vs. 29.79 s with fresh Git worktrees**. They needed one npm install instead
+of 12. With 67 packages, the same tasks saved just 0.46 s.
+
+![Median time with fresh Git worktrees versus Twiggle: 417 packages, 29.79 to 10.93 seconds (63% less); 67 packages, 10.54 to 10.08 seconds (4% less); full stack, 22.12 to 16.05 seconds (27% less).](docs/performance-workloads.svg)
+
+These are medians of three scripted trials on one Apple Silicon Mac with
+warm package caches. Times include setup, edits, tests and teardown, and
+exclude model inference. In the [full-stack comparison](benchmarks/performance.md#relay-five-writers-two-waves-three-live-commands),
+Twiggle kept PostgreSQL and Redis running between batches. A manually
+managed pool took 17.75 s and used less host CPU and memory than Twiggle.
+
+<details>
+<summary><strong>417 packages:</strong> 71% less child CPU time and 75% less dependency disk space</summary>
+
+![417-package workload: child CPU fell from 87.25 to 25.37 seconds, peak child RSS from 1,204 to 450 MiB, dependency disk from 466 to 116 MiB, npm installs from 12 to 1 and worktrees created from 15 to 5.](docs/performance-resources.svg)
+
+Both approaches needed five simultaneous worktrees. Twiggle reused those
+five across all three batches. The [separate resource run](benchmarks/README.md#resource-pass)
+sampled peak child memory and counted shared APFS dependency files once.
+
+</details>
+
+<details>
+<summary><strong>Coordination:</strong> six warm worktrees acquired in 431 ms and released in 331 ms</summary>
+
+![Phase 8.5 to 8.6 median latency: acquire six, 559 to 431 ms; release six, 376 to 331 ms; inspect a monorepo, 211 to 183 ms. Targets are under 300, 250 and 100 ms respectively.](docs/performance-latency.svg)
+
+We [compared Phase 8.6 with 8.5](benchmarks/performance.md#final-comparison)
+across 24 pairs of six-writer batches and 31 pairs of monorepo inspections.
+All three medians improved and all three are still above target. The
+slowest releases varied across runs.
+
+</details>
+
+<details>
+<summary><strong>Two-hour run:</strong> 726 of 726 task commits preserved, all eight slots returned</summary>
+
+![Acquisition and release times for 121 six-writer batches over two hours. The largest spikes were early, during CPU pressure: 3.10 seconds to acquire and 2.04 seconds to release.](docs/performance-endurance.svg)
+
+The [endurance test](benchmarks/performance.md#two-hours-of-paced-activity)
+used an earlier Phase 8.6 build. Six writers started a batch every minute.
+Two managed previews and an independent server responded after every batch.
+The independent server also stayed online through both managed shutdowns.
+
+</details>
+
+[Full report and raw data](benchmarks/performance.md) · [Reproduce the measurements](benchmarks/performance.md#reproduce)
+
+## What's next
+
+**Phase 9: does reuse beat the team's existing workflow?** First, verify
+the folder and conversation in Codex App and confirm release stays blocked
+until the user closes the workspace and runs `pause HANDLE --closed`.
+Review and exercise the Codex CLI hooks in a signed-in session.
+
+With project approval, compare the team's usual workflow with Twiggle in
+an isolated clone. Start with one task, then scale to five writers and two
+live previews. Compare time to the first passing check, CPU, memory and disk.
+Require separate task data, every commit preserved, an untouched developer
+checkout and clean shutdown of all pilot services.
+
+[Phase 10](docs/README.md#roadmap) covers packaging, installation and upgrades.
+
+## Documentation
+
+[Product and roadmap](docs/README.md) · [Architecture and system diagrams](docs/architecture.md)
+· [Agent integrations](docs/agent-launchers.md) · [Use cases and tutorial](docs/use-cases.md)
+· [CLI reference](docs/cli.md) · [Benchmarks](benchmarks/README.md)
+
+<details>
+<summary>Run the example projects, schedule parallel tasks and diagnose slow commands</summary>
+
+### Benchmark five writers
+
 For a real browser, API and SQLite workload, try [Finch Coffee](examples/finch/)
 or [benchmark five parallel tasks](benchmarks/README.md) in disposable repositories.
 
@@ -34,7 +114,7 @@ or [benchmark five parallel tasks](benchmarks/README.md) in disposable repositor
 python3 benchmarks/fullstack.py
 ```
 
-## Phase 5: test a multi-service stack
+### Test a multi-service stack
 
 [Relay](examples/relay/) is a disposable React and FastAPI support desk.
 Its handoffs go through a Celery worker, Redis and PostgreSQL. The
@@ -56,13 +136,9 @@ The drivers use temporary repositories and synthetic data. The second
 command also tests two independent Redis queues, a conflicting migration,
 an interrupted writer and lockfile changes. Both use scripted tasks by default.
 
-**Local result with dependency matching:** all three warm waves reused five
-worktrees with zero npm installs and zero new virtual environments. Ten tasks
-took 18.46 s with Twiggle, 22.59 s with fresh Git and 15.45 s with the manual
-pool (three-trial medians). Twiggle still used more peak host memory.
 See [timings, disk and memory](benchmarks/relay.md#dependency-matching-results).
 
-## Phase 6: share local PostgreSQL and Redis
+### Share local PostgreSQL and Redis
 
 Two previews and a migration can use one PostgreSQL container while each
 launch owns its own database and login. Only tasks requesting Redis get
@@ -75,16 +151,13 @@ python3 benchmarks/relay_checks.py --shared
 python3 benchmarks/relay.py --compare-services --trials 3 --waves 2 --resources
 ```
 
-**Three-trial medians for ten tasks:** separate Compose projects took
-19.57 s, sharing while in use took 16.65 s and holding the engines across
-both waves took 16.02 s. The hold reduced container starts from eight to
-two and second-wave time from 8.02 s to 5.86 s.
 See the [service benchmark](benchmarks/services.md) and
 [three simultaneous commands](docs/use-cases.md#two-previews-and-a-migration).
 
-## Phase 7: schedule a burst of tasks
+### Schedule a burst of tasks
 
 ```sh
+repo=/absolute/path/to/project
 ./twiggle -C "$repo" plan "Test the FastAPI endpoint"
 ./twiggle -C "$repo" start codex task/orders --reserve-only --task "Test the FastAPI endpoint"
 ./twiggle -C "$repo" status
@@ -96,10 +169,9 @@ to memory, CPU and disk pressure. A foreground `services hold --idle-seconds 60`
 lets empty engines expire between bursts. A coordinator can opt into
 `--release-on-success` for a final check or one-shot terminal turn.
 See [queue and cleanup examples](docs/use-cases.md#queue-a-fourth-live-check)
-and the [six-writer stress test](benchmarks/day.md). Ten waves preserved
-all 60 branches, reused worktrees 54 times and returned every lease.
+and the [six-writer stress test](benchmarks/day.md).
 
-## Phase 8: target one part of a monorepo
+### Target one part of a monorepo
 
 Use `inspect` to find locked install roots. In a repo with a separate
 frontend and API, a task can request just the frontend:
@@ -113,11 +185,9 @@ lease=$(echo "$task" | python3 -c 'import json,sys; print(json.load(sys.stdin)["
 
 For uv use `python:services/api` with `uv sync --project services/api --locked`.
 An npm workspace uses the root owning its lockfile. See the
-[mixed monorepo benchmark](benchmarks/monorepo.md): with 256 linked
-packages, median inspection fell from 3.50 s to 209 ms. All four
-dependency users found their prepared worktrees in the second wave.
+[mixed monorepo benchmark](benchmarks/monorepo.md).
 
-## Phase 8.5: find a server and stop your preview
+### Find a server and stop your preview
 
 ```sh
 ./twiggle -C "$repo" status --port 4310
@@ -144,11 +214,9 @@ Wait for `running: false` before release. A per-launch guardian requests
 shutdown of its own process group if the `run --live` CLI disappears.
 The default grace is 30 seconds, configurable with `--orphan-grace`.
 See [process recovery](docs/use-cases.md#who-is-listening-on-port-4310)
-and the [three-server benchmark](benchmarks/lifecycle.md). Six writers
-preserved all 120 branches across 20 waves. The independent server stayed
-online through both managed shutdowns.
+and the [three-server benchmark](benchmarks/lifecycle.md).
 
-## Phase 8.6: measure coordination time
+### Measure coordination time
 
 ```sh
 ./twiggle -C "$repo" --timings inspect
@@ -160,16 +228,7 @@ to stderr. It shows how long Git, listener probes and file locks took.
 The CLI reuses committed setup metadata by commit ID, checks independent
 slots in parallel and lets simultaneous writers share a fresh listener scan.
 
-In [24 paired six-writer batches](benchmarks/performance.md#final-comparison),
-median warm acquisition fell from 559 to 431 ms, release from 376 to
-331 ms and child CPU per wave from 5.06 to 3.53 s versus Phase 8.5.
-Both versions ran without tracing on one Mac. The [two-hour endurance
-run](benchmarks/performance.md#two-hours-of-paced-activity) on the first
-optimized build preserved all 726 branches and returned all eight slots.
-
-In [full-stack tests](benchmarks/performance.md#does-the-coordination-cost-pay-off),
-the 417-package project took 10.93 s for 15 tasks versus 29.79 s with
-fresh Git worktrees. The smaller 67-package project saved just 0.46 s.
+</details>
 
 ## Launch an agent and resume its conversation
 

@@ -368,6 +368,10 @@ historical Phase 7 run is also a separate observation, not a paired control.
 
 ## Reproduce
 
+To redraw the [README charts](../README.md#performance-at-a-glance) from
+the checked-in JSON reports, run `python3 benchmarks/charts.py` from the
+Twiggle root. This needs only the Python standard library.
+
 Run from the Twiggle root with populated npm and uv caches. See the
 [Finch requirements](lifecycle.md#reproduce) and [Relay requirements](../examples/relay/README.md#run-locally).
 Extract the measured versions to temporary directories so the working
