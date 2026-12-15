@@ -4,6 +4,12 @@ A portable agent skill and local CLI for sharing **prepared Git worktrees** acro
 tasks. A task keeps its branch; a clean directory and its compatible dependencies
 can serve another task. Running the full application is optional.
 
+## Documentation
+
+[Product and roadmap](docs/README.md) · [Architecture and system diagrams](docs/architecture.md)
+· [Agent integrations](docs/agent-launchers.md) · [Use cases and tutorial](docs/use-cases.md)
+· [CLI reference](docs/cli.md) · [Benchmarks](benchmarks/README.md)
+
 ## Try it offline
 
 From this directory, with Git 2.35+ and Python 3.9+ on macOS or Linux:
@@ -23,6 +29,24 @@ or [benchmark five parallel tasks](benchmarks/README.md) in disposable repositor
 ```sh
 python3 benchmarks/fullstack.py
 ```
+
+## Launch an agent
+
+From Twiggle's root, point `-C` at a trusted local project. For example:
+
+```sh
+repo=/absolute/path/to/project
+./twiggle -C "$repo" doctor
+./twiggle -C "$repo" start claude task/signup --base main
+./twiggle -C "$repo" status
+```
+
+Replace `claude` with `codex`, `codex-app` or `opencode` to choose another
+host. Twiggle reserves the worktree before launch. Keep the private `@`
+handle printed on stderr. Normal terminal exit pauses the task. Use `resume HANDLE`
+to reopen the workspace or `release HANDLE` after preserving your changes.
+For Codex App, close the workspace and run `pause HANDLE --closed` first.
+See [the host guide](docs/agent-launchers.md) for supported behavior and recovery.
 
 ## Use it in a project
 
@@ -256,8 +280,8 @@ The agent can invoke the bundled Python CLI directly. Example prompt:
 > reserve a workspace if edits are needed and run the smallest relevant test.
 
 The skill runs when invoked by the agent. A host that creates worktrees or starts
-setup scripts **before** skill loading still controls those steps. Native startup
-hooks and background monitoring are outside this first version.
+setup scripts **before** skill loading still controls those steps. Use the
+explicit `start` launcher when Twiggle should select the directory first.
 
 ## How reuse works
 

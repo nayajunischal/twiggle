@@ -1,0 +1,172 @@
+# How to use Twiggle for parallel development
+
+Start with the smallest resource that can answer the question. A code review
+can need zero slots. Two live previews can serve two independent tasks while
+three other writers run focused checks.
+
+## Tutorial: two tasks, one prepared workspace
+
+Use a clone of Twiggle with Git 2.35+, Python 3.9+, Node.js 22.13+ and npm.
+Run the shell blocks in this section in order from the Twiggle root. The
+first npm install may download packages. No agent account is needed.
+For a fully offline Python example, run `./twiggle demo` instead.
+
+### Step 1: make a disposable project
+
+```sh
+lab=$(mktemp -d)
+repo="$lab/finch"
+git init -q -b main "$repo"
+git archive HEAD:examples/finch | tar -x -C "$repo"
+git -C "$repo" add .
+git -C "$repo" -c user.name=Demo -c user.email=demo@example.org commit -qm "Start Finch"
+echo 'private notes' > "$repo/notes.txt"
+./twiggle -C "$repo" status
+```
+
+The primary checkout should be `protected`, with no pool slots in use.
+`git archive` exports committed source only, without your local database or
+installed dependencies.
+
+### Step 2: prepare a task, test and return it
+
+```sh
+first=$(./twiggle -C "$repo" start claude task/one --base main --reserve-only --npm)
+session=$(echo "$first" | python3 -c 'import json,sys; print(json.load(sys.stdin)["session"])')
+./twiggle -C "$repo" run "$session" -- npm test
+./twiggle -C "$repo" release "$session"
+```
+
+`--reserve-only` exercises the host lifecycle without opening a client. All
+three Finch tests should pass. The released branch stays in Git. A failed
+install prints a retained handle on stderr; inspect that reservation before
+trying another.
+
+### Step 3: reuse the setup with another host
+
+```sh
+second=$(./twiggle -C "$repo" start opencode task/two --base main --reserve-only --npm)
+echo "$second" | python3 -c 'import json,sys; r=json.load(sys.stdin); print(r["action"], r["deps"]["action"])'
+session=$(echo "$second" | python3 -c 'import json,sys; print(json.load(sys.stdin)["session"])')
+./twiggle -C "$repo" run "$session" -- node --check public/app.js
+./twiggle -C "$repo" release "$session"
+./twiggle -C "$repo" status
+git -C "$repo" branch --list
+cat "$repo/notes.txt"
+```
+
+Expect `reused reused`, one available slot, both task branches and `private
+notes`. The directory printed by `echo "$lab"` contains this disposable
+repository **and its sibling pool**. Keep it for the examples below or
+discard the lab after closing all work there.
+
+## Five writers, two live applications
+
+| Task | Host example | Preparation | Verification |
+| --- | --- | --- | --- |
+| Order form | Claude Code | `deps` | Private live preview, check form submission |
+| API conflict handling | Codex CLI | `deps` | Second live preview, check HTTP 409 |
+| Ticket validation | OpenCode | `deps` | `node --test test/orders.test.js` |
+| Persistence | Codex App | `deps` | SQLite restart test |
+| Browser syntax | Claude Code | `--cold` | `node --check public/app.js` |
+
+If dispatch is several seconds away, pin the same commit and prepare the
+four npm slots. If work is ready now, skip prewarming and let tasks request
+setup in parallel.
+
+```sh
+base=$(git -C "$repo" rev-parse main)
+./twiggle -C "$repo" prewarm --base "$base" --count 4
+```
+
+Start each writer in its own terminal using [the host guide](agent-launchers.md).
+Use the same `--base` SHA, five distinct branches and one handle per writer.
+In each live task use the corresponding handle:
+
+```sh
+./twiggle -C "$repo" run --live "$session" -- node server.js
+```
+
+Leave each server in the foreground. In a separate terminal use `status`
+and `check` to confirm two different ports and the expected revisions. With
+Finch, leave `FINCH_DB` and `PORT` unset so the app uses the supplied private
+database path and OS-assigned port. Create a different ticket in each app.
+Neither should see the other task's order. Stop each server with Ctrl+C.
+
+To run this shape automatically in temporary repositories without launching
+any models, from the Twiggle root:
+
+```sh
+python3 benchmarks/fullstack.py --sessions --trials 1 --waves 2
+```
+
+The driver checks branch contents, SQLite isolation, primary notes, ticket
+retirement and slot availability. See [benchmark methodology](../benchmarks/README.md).
+
+## Review, documentation or a small fix
+
+For read-only review, run `inspect` and read the requested revision. No
+checkout or package installation is required. For a documentation edit,
+acquire a source-only slot and use only the relevant checks:
+
+```sh
+./twiggle -C "$repo" acquire task/docs --base main --cold --owner editor:docs
+```
+
+Save the JSON `lease` privately. Do not mark a partial check as completed setup.
+Return the clean checkout with `release` when the change is preserved.
+
+## Verify a proposed diff without disturbing a task
+
+Use a clean, managed npm task already prepared by `deps`. Save the Git diff
+outside the worktree. Substitute that task's current handle and patch path.
+
+```sh
+./twiggle -C "$repo" run --patch "$HOME/candidate.diff" "$session" -- npm test
+```
+
+Twiggle applies the diff in a disposable clone, runs tests with private
+dependencies and removes the temporary directory on normal exit. Use a
+separate task for lockfile changes, symlinks or submodules.
+
+## Projects with other package managers
+
+Use the project's existing locked setup. For example, for a Python project
+with a committed `uv.lock` and ignored `.venv/`:
+
+```sh
+./twiggle -C "$repo" run --prepare "$session" -- uv sync --frozen
+./twiggle -C "$repo" run "$session" -- .venv/bin/python -m pytest tests/test_orders.py
+```
+
+Use actual project test paths. `--prepare` records a setup hint for reuse
+in place. It does not clone virtual environments or promise compatibility
+after a toolchain change. Use the same pattern with project-approved pnpm,
+Yarn or Poetry commands. Do not copy mutable dependencies between writers.
+
+## Interrupted work or a reused path
+
+Run `check` before editing. If a lease is still valid, follow the [host
+state guide](agent-launchers.md#3-pause-or-resume). If the token has expired and the
+work was committed to `task/one`, start a new branch from it:
+
+```sh
+./twiggle -C "$repo" acquire task/continued --base task/one --owner editor:continued
+```
+
+Never switch, reset or clean the old path. It may now be assigned to a
+different writer. If the previous work was not committed, preserve the
+checkout and investigate before attempting any repair.
+
+## Reclaim idle space
+
+```sh
+./twiggle -C "$repo" gc
+./twiggle -C "$repo" gc --apply
+```
+
+Read `retire_reason` before applying the policy. `skipped` can indicate a
+running process, changed dependencies, hidden files, missing `lsof` or a
+change in demand. An ignored `.env` deserves inspection, not deletion.
+Review the [retention rules](architecture.md#retention-and-recovery) and
+[full command reference](cli.md) before selecting an individual slot.

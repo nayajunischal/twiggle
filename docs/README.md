@@ -1,0 +1,106 @@
+# What we're building
+
+Twiggle lets several coding agents work on one Git clone while the developer
+keeps their own checkout. A task gets a branch and an exclusive reservation.
+When the task is finished, Git keeps the branch and Twiggle can give the
+clean directory and compatible dependencies to the next writer.
+
+The target workload is **five or more independent writers, two or three live
+applications, and zero changes to the developer's own files**. A reviewer
+reading a commit needs no slot. A syntax check needs no package install.
+A full-stack change can need a private database and a running application.
+Allocating those resources separately is the main design decision.
+
+## Start here
+
+| Question | Read |
+| --- | --- |
+| Can I see two independent tasks reuse a directory? | [Finch Coffee tutorial](use-cases.md#tutorial-two-tasks-one-prepared-workspace) or `./twiggle demo` |
+| How do I start Claude Code, Codex CLI, Codex App or OpenCode? | [Launch, pause, resume and release](agent-launchers.md) |
+| How do the components fit together? | [System diagram](architecture.md#system-diagram), [allocation sequence](architecture.md#allocation-and-release) and [state machine](architecture.md#workspace-and-host-states) |
+| Which commands and flags are available? | [CLI reference](cli.md) |
+| What happens during a parallel batch, patch check or interrupted session? | [Use cases and recovery](use-cases.md) |
+| What should the coding agent do? | [Portable agent skill](../skills/twiggle/SKILL.md) |
+| How much work does it save? | [Benchmark setup, historical results and raw measurements](../benchmarks/README.md) |
+
+## Why a pool of ordinary Git worktrees?
+
+Consider two agents editing the same source file. Sharing one checkout lets
+one writer undo or test the other's changes. Creating a fresh worktree for
+every request separates the files but repeats setup and cleanup. A reused
+directory alone is also unsafe: a paused agent can wake up on a path another
+writer now owns.
+
+Twiggle gives each writer a new lease, checks Git's actual registration and
+branch, and retains clean worktrees between tasks. It keeps ordinary Git
+commands useful for inspection and recovery. Copy-on-write dependency trees
+can share physical blocks while remaining separate writable directories.
+The developer can still use Git independently, so coordination depends on
+every participating writer following the lease protocol.
+
+### Decisions and trade-offs
+
+| Decision | Benefit | Cost or limit |
+| --- | --- | --- |
+| Skill plus a standard-library Python CLI | One workflow across local hosts, no resident Twiggle service | Each invocation pays process startup and discovery costs. |
+| Per-clone registry with short locks | Concurrent transitions on different slots | Separate clones and other machines have independent capacity. |
+| Branches survive directory reuse | Work stays recoverable in Git | Old branch cleanup is the developer's responsibility. |
+| Explicit host launch before editing | The host starts in a leased directory | Existing host-managed worktrees remain under host control. |
+| Script-free npm snapshots | Concurrent tasks can share install work | Unsupported setup needs project-specific commands. Changed caches can block cleanup. |
+| Cooperative per-launch runtime state | Live previews can have distinct URLs and databases | Apps must honor the variables. External services need their own isolation. |
+| Pause on terminal exit | Preserves unfinished work and prevents silent reassignment | The user or coordinator must explicitly release completed tasks. |
+
+## Roadmap
+
+| Phase | State | Scope |
+| --- | --- | --- |
+| 1. Workspace ownership | Implemented | Discovery, protected primary and external checkouts, explicit handoff, exclusive leases, detached reuse, command locks and conservative removal. |
+| 2. Dependency and runtime isolation | Implemented | npm snapshots, parallel Git transitions, live permits, port discovery, local SQLite/cache paths, scratch patch checks and the Finch benchmark. |
+| 3. Adaptive pool | Implemented | Demand-based installs, prewarming, disk-aware retention, whole-directory APFS clones, preview reuse on the same lease and usage counters. |
+| 4. Agent integration | In progress | Explicit launchers for four hosts, private handles, workspace resume, desktop closure confirmation, `status`, `doctor` and session-mode Finch validation. |
+| 5. Multi-service validation | Planned | A disposable React/Python system with PostgreSQL, Redis, Docker Compose and migrations, exercised by multiple actual agent hosts. |
+
+### Phase 4 work still to validate
+
+- Run signed-in clients against the disposable fixture. Verify actual tool
+  working directories, sandbox access, chat resumption, desktop folder choice
+  and behavior when closing a window or disconnecting a terminal.
+- Evaluate host-specific startup and shutdown hooks only where the host
+  exposes a reliable lifecycle. A turn ending or a terminal going quiet is
+  insufficient evidence that a task has finished.
+- Investigate native pnpm, Yarn, uv and Poetry preparation strategies. Today
+  Twiggle discovers common inputs and supports explicit `run --prepare`
+  commands. Only eligible npm trees have automatic snapshots.
+- Revisit a persistent daemon if measured startup and discovery time justify
+  it. The Phase 3 Mac run acquired all five warm slots in about 305 ms,
+  below the 500 ms target.
+
+### Phase 5 validation plan
+
+Build the next fixture outside existing development environments. Start
+with seeded, disposable data. Give each live task a distinct database or
+schema, Redis key prefix, service ports and Compose project identity. Verify
+isolation before running migrations. Exercise one frontend-only change, one
+backend-only change, two independent previews and one review or syntax
+check. Repeat with a changed lockfile, an interrupted writer, a running
+worker and a conflicting migration.
+
+Measure cold and warm elapsed time, child CPU, sampled peak RSS, actual
+dependency allocation where supported, install counts, readiness and cleanup
+costs against fresh worktrees. Report setup ahead of dispatch separately.
+Require zero leaked writes between applications, no changes to protected
+checkouts, no duplicate writer assignments and recovery of every saved
+branch before trying an existing project.
+
+## Evidence so far
+
+In the [Phase 3 comparison](../benchmarks/README.md#phase-3-results-on-apple-silicon),
+15 scripted tasks with 417 npm packages took 7.68 s versus 21.32 s using
+fresh Git worktrees. The 67-package fixture took 5.39 s versus 5.11 s.
+Those are macOS/APFS measurements with a populated npm cache. They exclude
+model inference and do not predict all projects or filesystems.
+
+The [tests](../tests/) cover repository protection, leases, concurrency,
+failed transitions, interrupted launches, isolated dependency copies and
+runtime limits. [Skill evaluation prompts](../skills/twiggle/evals/) cover
+decisions that command tests cannot establish.

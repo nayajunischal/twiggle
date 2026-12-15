@@ -11,9 +11,24 @@ The bundled CLI coordinates cooperating sessions of the same Git clone.
 
 In examples, `twiggle` means `python3 "/absolute/path/to/this/skill/scripts/twiggle.py"`.
 Resolve that path from the directory containing this SKILL.md before switching workspaces.
-Pass `-C "/absolute/path/to/repo"` **before** the command. Outputs are JSON except for
-`run`, which forwards the specified program's output and exit status, or
-returns JSON when reusing an existing live preview.
+Pass `-C "/absolute/path/to/repo"` **before** the command. Use `status --json`
+for a machine-readable summary and `doctor` for local prerequisites. `run`
+forwards program output or returns JSON when reusing an existing live preview.
+
+## If Twiggle launched this session
+
+When `TWIGGLE_SESSION` and `TWIGGLE_CLI` are present, run
+`python3 "$TWIGGLE_CLI" check "$TWIGGLE_SESSION"` before editing. Match the
+returned branch and path to the current task. Use the private `@` handle
+in place of `LEASE` below. Do not request a second slot. If the check fails
+or the host cannot access the registry, stop and report the mismatch.
+Desktop and shared-server clients may not inherit the environment. Confirm
+the reservation with the coordinator before relying on an existing directory.
+
+For an explicitly requested new host, `twiggle start HOST BRANCH` launches
+`claude`, `codex`, `codex-app` or `opencode` in a leased workspace. Use
+`--reserve-only` to create the session without launching. `resume LEASE`
+reopens its paused workspace, not its conversation. Keep handles private.
 
 ## Decide before allocating
 
@@ -96,7 +111,10 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
 
 Stop only services owned by the task. If edits remain uncommitted or a preview is still
 needed, keep the lease. Never commit, push or discard changes just to make release succeed.
-When work is safely preserved, run `twiggle release LEASE`. It leaves a named branch
+For a task attached through `start` or `resume`, let the coordinator release it
+after host exit. Only the person who has confirmed an external or interrupted
+writer has stopped should use `pause LEASE --closed`. This does not kill a process.
+When work is safely preserved and no host is attached, run `twiggle release LEASE`. It leaves a named branch
 and returns the clean pool directory, or restores the explicitly borrowed checkout.
 After release, do not write to that path, even from a resumed session.
 

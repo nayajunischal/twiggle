@@ -5,6 +5,33 @@ previews? This runs real Git, npm, Node.js and SQLite processes against
 [Finch Coffee](../examples/finch/). The agents are concurrent scripted tasks;
 model inference and browser rendering are outside the measurement.
 
+## Phase 4 session validation
+
+We ran the same workload through `start --reserve-only` and the new session
+handles. Each fixture ran once on macOS with two waves of five tasks and
+two simultaneous live previews per wave. These are integration checks,
+not repeated estimates of launch performance.
+
+| Fixture | Fresh Git, 10 tasks | Twiggle, 10 tasks | Twiggle first wave | Twiggle warm wave |
+| --- | ---: | ---: | ---: | ---: |
+| Finch, 67 packages | 3.45 s | 3.77 s | 2.25 s | 1.51 s |
+| Large, 417 packages | 14.55 s | 6.34 s | 4.75 s | 1.59 s |
+
+For each fixture Twiggle installed once, restored three private copies and
+reused four directories in place. Fresh Git installed eight times. All five
+slots returned to the pool after each wave, with no active previews or
+session tickets left. The small fixture's first-wave cost outweighed the
+warm wave's savings. The larger run overlapped the Python test suite.
+
+```sh
+python3 benchmarks/fullstack.py --offline --sessions --trials 1 --waves 2
+python3 benchmarks/fullstack.py --offline --sessions --trials 1 --waves 2 --large
+```
+
+Omit `--offline` if the npm cache needs priming. The [launcher tests](../tests/test_agents.py)
+exercise host processes separately using stand-ins, including an interrupted
+launcher and a desktop handoff during a dependency install.
+
 ## Phase 3 results on Apple silicon
 
 **With 417 packages, Twiggle took 64% less time than fresh Git worktrees,
@@ -108,6 +135,13 @@ python3 benchmarks/fullstack.py --resources --prewarm --large --json large-resul
 The first `npm ci` primes the local package cache outside the timer. All timed
 commands run with npm offline. Pass `--offline` to prohibit downloads during
 priming as well. For a shorter run use `--trials 1 --waves 2`.
+
+`--sessions` exercises the [Phase 4 launcher protocol](../docs/agent-launchers.md)
+using `start --reserve-only` for five roles across four host families. The
+script uses the resulting `@` handles for real npm, Git, HTTP and SQLite work.
+It checks that every workspace is available again and every ticket has been
+retired. It does not start a model or desktop app. The historical performance
+measurements use the original `acquire` path.
 
 `--prewarm` adds a separate experiment in new disposable repositories after
 the paired runs. For each trial it times `prewarm --base main --count 4`, then

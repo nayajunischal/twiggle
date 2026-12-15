@@ -1,0 +1,287 @@
+# Twiggle architecture
+
+Five writers need five private working directories. They may need only two
+live applications, one dependency download and no changes to the developer's
+checkout. Twiggle manages each resource for as long as its owner needs it.
+
+## System diagram
+
+```mermaid
+flowchart TB
+    human["Developer or coordinator"] --> cli["Twiggle CLI"]
+    skill["Portable agent skill"] --> cli
+    cli --> adapters["Local host launchers"]
+    adapters --> claude["Claude Code"]
+    adapters --> codex["Codex CLI"]
+    adapters --> app["Codex App"]
+    adapters --> oc["OpenCode"]
+    subgraph clone["One Git clone on one machine"]
+        registry["Private registry and file locks"]
+        git["Git refs, objects and worktree registrations"]
+        pool["Managed worktrees: up to 8"]
+        protected["Primary and other host-owned checkouts"]
+        snapshot["One private npm snapshot"]
+        runtime["Live permits: up to 3"]
+        data["Per-launch SQLite path, cache and namespace"]
+        git --> pool
+        git --> protected
+        snapshot -->|"private clone or copy"| pool
+        runtime --> data
+    end
+    cli --> registry
+    cli --> discovery["Discovery and allocation policy"]
+    discovery --> git
+    cli --> setup["Dependency preparation"]
+    setup --> snapshot
+    setup --> pool
+    cli --> verify["Foreground tests or scratch verification"]
+    verify --> runtime
+    adapters -->|"open the leased path"| pool
+    registry -->|"one writer lease per slot"| pool
+    registry --> runtime
+```
+
+The Python CLI uses only the standard library. Each invocation starts a
+process, checks the current state and exits, except while supervising a host
+or command. The [skill](../skills/twiggle/SKILL.md) guides decisions such as
+whether to allocate at all. It cannot intercept work a host does before
+loading the skill. The launchers select the workspace **before** starting
+the host. No Twiggle daemon, remote coordination service or global host
+configuration is required.
+
+## Resource model
+
+| Resource | Identity and lifetime | What can be reused? |
+| --- | --- | --- |
+| Task | A named branch, based on a resolved commit | Commits remain reachable after release. Start another branch from that ref to continue. |
+| Slot | A private path, Git admin directory and ownership marker | A clean detached slot can host many sequential tasks. Its path is never proof of ownership. |
+| Lease | A fresh random token for one reservation | A paused session keeps its lease. Releasing invalidates it, even if the same path is selected next. |
+| Host | A launcher family plus a private ticket for one lease | A paused task can reopen its original host. A desktop window has an independent lifetime. |
+| Setup | Committed input fingerprint, optional npm compatibility key and slot-local files | Matching setup may stay in place. Concurrent users receive independent directories. |
+| Command | One exclusive command lock per slot | A host can supervise a task while that task runs a command. Two managed commands cannot overlap in one slot. |
+| Runtime | A live permit and a fresh temporary state directory | Only a compatible request on the same lease can reuse a live preview. No cross-writer mutable state. |
+
+## Code map
+
+All runtime modules ship inside [the skill's scripts directory](../skills/twiggle/scripts/).
+The root [shell launcher](../twiggle) delegates to Python.
+
+| Module | Responsibility |
+| --- | --- |
+| [twiggle.py](../skills/twiggle/scripts/twiggle.py) | CLI, base resolution, slot ranking, Git transitions, inspection, reporting, prewarm, command execution and cleanup |
+| [agents.py](../skills/twiggle/scripts/agents.py) | Host arguments, private receipts, attachment lock, launch and recovery |
+| [registry.py](../skills/twiggle/scripts/registry.py) | Clone discovery, atomic state writes, locks, transition records and ownership checks |
+| [discovery.py](../skills/twiggle/scripts/discovery.py) | Git subprocesses, worktree inventory, manifest fingerprints and checkout validation |
+| [policy.py](../skills/twiggle/scripts/policy.py) | Runtime hints, recent demand, prewarm prediction and idle retirement |
+| [npm_deps.py](../skills/twiggle/scripts/npm_deps.py) | npm eligibility, effective configuration, script-free install and setup records |
+| [snapshots.py](../skills/twiggle/scripts/snapshots.py) | Publication, copying, link validation and metadata stamps |
+| [verification.py](../skills/twiggle/scripts/verification.py) | Disposable clone, patch validation and private warm dependencies |
+| [runtime.py](../skills/twiggle/scripts/runtime.py) | Live permit allocation, port discovery and launch compatibility |
+| [demo.py](../skills/twiggle/scripts/demo.py) | Disposable two-task demonstration with a Python virtual environment |
+
+## Storage and coordination
+
+`git rev-parse --git-common-dir` locates the shared metadata even when the
+caller starts inside a linked worktree. Separate clones have separate pools.
+The primary checkout's parent holds `.twiggle-<clone-hash>/<slot-id>/`.
+The main checkout and unregistered linked worktrees stay protected. An
+explicit `acquire --handoff` temporarily borrows the selected clean checkout,
+records its starting branch and commit, and restores them on release.
+
+```text
+<git-common-dir>/
+  worktrees/<git-name>/twiggle-id   marker for a manager-owned slot
+  twiggle/
+    registry.lock                  shared readers, exclusive writers
+    registry.json                  version 1: slots, npm_demand, deps_totals
+    <nonce>.ticket                 mode 0600, private lease for a host session
+    <slot-id>.host                 foreground launcher lock
+    <slot-id>.run                  setup, command or verification lock
+    fetch.lock, fetch.json         coalesce overlapping origin fetches
+    profile.json                   last setup fingerprint and script names
+    prewarm.lock                   one prewarming coordinator at a time
+    npm-snapshot.lock              exclusive publisher or concurrent readers
+    npm-snapshot/                  compatibility marker and node_modules/
+    live-1.lock .. live-3.lock     live permits and discovery records
+    run-<random>/                  cache/, optional app.sqlite and port
+```
+
+Earlier clones with `patch-env/` continue to use that name for the registry,
+pool and markers. Finding both registries stops execution. The CLI refuses
+Git directory, index and object-directory overrides that would redirect its
+checks. A ticket is a convenience for the same local user, not an access
+boundary between processes running as that user.
+
+### Allocation and release
+
+```mermaid
+sequenceDiagram
+    participant A as Agent or launcher
+    participant T as Twiggle
+    participant R as Registry
+    participant G as Git
+    A->>T: Request a new task branch
+    T->>G: Resolve base and fingerprint committed inputs
+    T->>R: Lock, check branch, choose slot, persist pending acquire
+    R-->>T: Unlock
+    T->>G: Verify prior ownership and checkout, create or switch
+    T->>G: Verify new HEAD, branch and clean files
+    T->>R: Lock, reload, compare pending entry, finalize lease
+    T-->>A: Leased path and private handle
+    A->>T: Check, prepare, edit, test and preserve changes
+    A->>T: Release after host and commands stop
+    T->>R: Lock, reject busy slot, persist pending release
+    R-->>T: Unlock
+    T->>G: Verify clean checkout, detach or restore
+    T->>R: Reload and finalize only the matching entry
+    T-->>A: Saved branch and commit, expired handle
+```
+
+1. Resolve the base to a commit. Concurrent default-base requests can share a
+   successful `origin` fetch. A later request fetches again. A pinned `--base`
+   needs no network access.
+2. Rank idle candidates. Prefer compatible npm setup, then a matching general
+   setup, then unprepared slots. Prefer recent returns on ties. Source-only
+   tasks favor unprepared or new slots. `--fresh` deliberately skips reuse.
+3. Under the registry writer lock, reserve a slot before Git writes. Save
+   through a temporary file, flush, `fsync` and atomically replace JSON.
+   Expensive Git operations run outside this lock, so another agent can work
+   while a checkout hook waits.
+4. Verify the registration, real path, marker, detached commit, preserving
+   refs and Git state. Dirty or uncertain idle candidates are skipped.
+   `--no-overwrite-ignore` protects ignored files during branch switches.
+   Reopen the registry and replace only the expected pending entry.
+5. If Git fails before moving the checkout, restore prior bookkeeping when
+   the before/after inventory agrees. A changed checkout or interrupted
+   operation remains blocked for review. Never assume a failed command left
+   an empty directory.
+
+## Workspace and host states
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: create
+    Available --> Pending: acquire or prewarm
+    Pending --> Available: prewarm succeeds
+    Pending --> Reserved: acquisition succeeds
+    Pending --> Review: changed or interrupted
+    Reserved --> Attached: launch or resume
+    Attached --> Reserved: terminal exits, task paused
+    Attached --> External: desktop launcher returns
+    Attached --> Interrupted: supervisor lost and host lock free
+    External --> Reserved: confirm closed
+    Interrupted --> Reserved: confirm closed
+    Reserved --> Releasing: clean, no running command
+    Releasing --> Reserved: refused before switch
+    Releasing --> Available: detach and invalidate lease
+    Releasing --> Review: unexpected Git state
+    Available --> Removed: verified retirement
+    Removed --> [*]
+```
+
+The diagram shows pooled slots. Borrowed checkouts return to protected
+ownership instead of `Available`. `inspect` reports workspace state and
+`agent.state` separately: a paused host still has a reserved workspace. A
+running managed command is another independent condition. A verified lease
+can resume with dirty edits, but cannot be released until clean.
+
+The foreground launcher holds `<slot>.host` and passes the descriptor to its
+child. An agent can therefore invoke `run` without contending with its own
+host lock. If the host exits during npm preparation, the installer merges
+only setup fields into the latest lease, preserving the host's new state.
+A launcher crash leaves an attachment record. A surviving child
+may retain the descriptor; once free, an interrupted record still blocks
+release until explicit confirmation. See [host recovery](agent-launchers.md).
+
+## Dependency preparation
+
+Discovery hashes the names, modes and Git object IDs of committed setup
+inputs. Working edits to those inputs invalidate preparation hints.
+`run --prepare` clears prior success first and records only successful setup
+with unchanged recognized inputs. It does not snapshot arbitrary environments.
+
+For `deps`, a hash of selected environment settings and tool paths helps
+rank candidates. The authoritative compatibility key also includes effective
+npm configuration, Node versions, platform, architecture, install arguments,
+the input fingerprint and `NODE_ENV`. Config values are not stored in reports.
+
+```mermaid
+flowchart TD
+    A["deps on a managed lease"] --> B{"Eligible npm project?"}
+    B -->|No| X["Refuse and use project-specific setup"]
+    B -->|Yes| C{"Matching key and directory inode?"}
+    C -->|Yes| D["Reuse in place"]
+    C -->|No| E{"Existing node_modules?"}
+    E -->|Yes| F["Refuse to overwrite"]
+    E -->|No| G{"Matching snapshot?"}
+    G -->|Yes| H["Clone or copy privately and validate links"]
+    G -->|No| I{"Shared demand or forced snapshot?"}
+    I -->|No| J["Install locally"]
+    I -->|Yes| K["Take writer lock and recheck"]
+    K -->|Peer published| H
+    K -->|Still missing| L["Install and publish staged snapshot"]
+```
+
+APFS can clone a directory in one call. Otherwise files use APFS cloning,
+Linux reflinks or ordinary independent copies. Relative symlinks must resolve
+inside the tree. Cloning saves allocated blocks until writes diverge; it is
+not a writable shared `node_modules`. Regular reuse checks identity and
+compatibility, not a hash of every file's contents. Cleanup separately checks
+a metadata stamp taken when Twiggle created the dependency tree.
+
+Prewarming predicts demand from completed setup requests on overlapping
+leases. It uses detached checkouts, a single coordinator lock and per-slot
+pending records. Its own work does not count as demand. Run it during known
+idle time. The [benchmarks](../benchmarks/README.md) include its cost.
+
+`run --patch` creates a temporary local clone with its own refs and index
+and a shared object lookup, checks out the task commit, applies a Git diff
+and privately copies warm dependencies. It rejects setup changes, submodules
+and linked tracked files. File isolation is not a sandbox for arbitrary code.
+
+## Live runtime
+
+`run --live` takes the command lock and one nonblocking live permit. The
+program must stay in the foreground and opt into the supplied variables.
+
+| Variable | Contract |
+| --- | --- |
+| `TWIGGLE_SLOT`, `PATCH_ENV_SLOT` | Permit number 1–3, not a TCP port. |
+| `PORT` | Defaults to `0` unless set by the caller. A supporting server asks the OS for a free port. |
+| `TWIGGLE_PORT_FILE` | Write the numeric bound port after listening on loopback. |
+| `TWIGGLE_DB_PATH` | Per-launch SQLite file path. |
+| `TWIGGLE_CACHE_DIR` | Empty local cache directory. |
+| `TWIGGLE_NAMESPACE` | Unique prefix for cooperating queue or cache clients. |
+
+The [Finch server](../examples/finch/server.js) demonstrates port reporting
+and SQLite isolation. A live record includes slot identity, starting commit,
+initial cleanliness and a hash of the lease, command and launch environment.
+Discovery verifies a held lock. `--reuse-live` also checks the clean revision,
+launch hash and loopback connection. Connectivity does not prove application
+health or database compatibility. The original foreground process owns the
+preview. Temporary state is removed on normal exit.
+
+## Retention and recovery
+
+Release attempts at most one older retirement. `gc` previews candidates;
+`gc --apply` rechecks the policy before each removal. Prefer unprepared
+slots, then older returns.
+
+| Condition | Minimum idle time |
+| --- | ---: |
+| Normal | 7 days |
+| Pool at capacity | 1 hour |
+| Free disk below the smaller of 5 GiB and 5% | 15 minutes |
+
+Age never reclaims a lease. Removal requires an idle owned worktree, the
+expected detached commit, a preserving ref, no in-progress Git operation or
+hidden index changes, no open files detectable by `lsof`, and no unknown
+ignored files. A Twiggle-created npm tree must still match its recorded
+identity and metadata. Git and dependency checks run again after the open-file
+scan. Removal uses ordinary `git worktree remove`, never `--force`.
+
+If a check fails, preserve the files and consult [the recovery guide](use-cases.md).
+Locks coordinate cooperating processes only. Independent editors, other
+clones, ignored configuration, detached daemons and external services are
+outside that guarantee. Twiggle never provisions PostgreSQL, Redis or Docker
+from discovered files. See [the validation roadmap](README.md#roadmap).

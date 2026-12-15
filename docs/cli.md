@@ -1,0 +1,146 @@
+# Twiggle CLI reference
+
+Run `./twiggle -C /absolute/path/to/checkout COMMAND` from the Twiggle
+repository, or run the bundled [Python entry point](../skills/twiggle/scripts/twiggle.py)
+directly. `-C` precedes the command and defaults to the current directory.
+Use `COMMAND --help` for the argument parser. All commands except `demo`
+need a local Git checkout. Use Git 2.35+, Python 3.9+, macOS or Linux.
+
+## Identifiers and output
+
+| Name | Meaning |
+| --- | --- |
+| `BRANCH` | A new literal Git branch name, unique in the clone. The branch survives release. |
+| `REF` | A local revision that resolves to a commit. A full commit ID pins a batch to the same code. |
+| `ID` | A public slot identifier. Stable across uses of that directory. Only `gc --remove` selects by ID. |
+| `LEASE` | The private, random 32-hex-character token returned by `acquire`, or a local `@` session handle from `start`. One reservation only. |
+| `HOST` | `claude`, `codex`, `codex-app` or `opencode`. |
+| `OWNER` | A label for `inspect` and `status`, typically `tool:session`. A label cannot authorize a command. |
+
+Commands produce JSON on stdout unless noted. Keep `lease`, `session` and
+private stderr out of reports. Refusals print `twiggle: ...` to stderr and
+exit 1. Argument errors exit 2. A successful report can still contain
+`issues`, `review` or `skipped` entries. A host or test can exit nonzero
+while its reservation remains valid.
+
+## Discovery
+
+| Command | Result |
+| --- | --- |
+| `demo` | Human-readable, offline tutorial. Creates and disposes of a temporary Git repo and Python environment. |
+| `inspect` | Worktrees, current checkout's setup profile, predicted npm slots and actual `deps` request counts, plus disk pressure. |
+| `status [--json]` | Text table of owners, branches, states and locations, or JSON with `worktrees`, `pool`, `pool_limit`, `available`, `live`, `live_limit`, `deps_totals` and `low_disk`. |
+| `doctor` | JSON with Git and Python versions, root and registry paths, host and tool locations, profile and issues. A missing executable is `null`. |
+
+These three reports read local state without creating a pool, fetching,
+installing dependencies or starting a host. `doctor` finds executables on
+`PATH`; it cannot check sign-in, desktop installation, project trust or
+filesystem permissions inside a host sandbox. `codex-app` uses the `codex`
+executable. A Git discovery or registry error can stop the report itself.
+
+`profile` includes `fingerprint`, committed `inputs`, `detected` ecosystems,
+selected `scripts` by name, and `modified_inputs`. A matching
+`preparation_matches` describes recorded setup, not runtime health.
+
+## Agent lifecycle
+
+```text
+start HOST BRANCH [--base REF] [--fresh] [--cold | --npm] [--prompt TEXT] [--reserve-only]
+resume LEASE [--npm] [--prompt TEXT]
+pause LEASE --closed
+```
+
+- **`start`** acquires a private managed slot. When launching a host, it prints
+  the branch, path and private `@` handle on stderr before setup. The host
+  inherits the terminal. `--npm` requests `deps` before launch. `--cold` prefers a
+  source-only slot. `--fresh` bypasses reuse. No flag lends the primary checkout.
+- **`--reserve-only`** skips host execution and the executable check. It
+  returns the acquisition JSON with `host` and `session` instead of a raw
+  lease. With `--npm`, it also performs setup and includes `deps`. The
+  `preparation_matches` field describes the slot at acquisition; use `check`
+  for its current state. On setup failure the handle goes to stderr so you
+  can recover the reservation. No prompt is accepted in this mode or for Codex App.
+- **`resume`** validates a paused lease, then opens the recorded host in the
+  same worktree. It keeps uncommitted edits. Specify `--npm` again if required.
+  This resumes a workspace, not a model conversation. `start` and `resume`
+  forward host output and exit code when launching.
+- **`pause --closed`** records that the external app or interrupted session
+  has actually stopped writing. It refuses a held host lock. It neither kills
+  a process nor releases a lease. Use `release` when finished.
+
+See [host commands, limitations and recovery](agent-launchers.md).
+
+## Workspace lifecycle
+
+```text
+acquire BRANCH --owner OWNER [--base REF] [--cold | --fresh | --handoff]
+check LEASE
+release LEASE
+```
+
+`acquire`, `start` and `prewarm` fetch `origin` HEAD into `refs/twiggle/base`
+by default, without pulling into a local branch. Without `origin` they use
+local `main`, then `master`. A failed fetch stops the operation. `--base`
+skips the fetch. `prewarm` also needs a ref preserving that commit.
+
+`acquire` returns `action` (`created`, `reused` or `handoff`), `id`, `path`,
+`lease`, `branch`, `base`, `profile` and `preparation_matches`. `--handoff`
+switches the current clean checkout only with the developer's explicit
+permission. A borrowed checkout never becomes a pool slot.
+
+`check` returns the current `id`, `branch`, `path`, `profile`,
+`preparation_matches`, `agent`, `running` and `live`. `running` refers to a
+managed command. An attached agent can be present even when it is false.
+
+`release` rejects a busy or dirty checkout and a host that has not paused.
+It detaches the pool worktree at the saved task commit or restores a borrowed
+checkout's original branch or detached commit. It returns the `id`, `branch`,
+`commit`, `action` and any opportunistic cleanup result. The handle expires.
+
+## Setup and verification
+
+```text
+deps LEASE [--strategy auto|snapshot]
+prewarm [--base REF] [--count N]
+run [--prepare | --live | --reuse-live | --patch FILE] LEASE -- PROGRAM [ARG ...]
+```
+
+`deps` supports a single committed root npm package with a v2/v3 lockfile,
+ignored `node_modules`, no lifecycle hooks, workspaces or linked/local
+dependencies. On a miss, `auto` shares an install when matching leases or
+recent overlapping demand suggest it will help. `snapshot` forces publication
+on a miss. Neither overwrites an unrecognized directory. A successful result
+reports `installed`, `restored` or `reused`, and `cloned`/`copied` regular
+file counts. Installs also report `published` and `reason`. npm logs go to
+stderr. The request counters exclude prewarming.
+
+`prewarm` targets **idle** slots. The default is the last day's peak overlap
+for the setup fingerprint among the last 64 successful `deps` requests,
+clamped to 1–4. `--count` accepts 1–8. The result reports `base`, `target`,
+`source` and per-worktree outcomes. Successfully prepared slots stay ready
+if later setup fails. No task branch or lease is issued.
+
+`run` executes the argument vector directly in the reserved directory.
+It forwards stdout, stderr and the command's exit status. One managed command
+can run per lease. The options are mutually exclusive.
+
+| Mode | Behavior |
+| --- | --- |
+| Default | Run the requested command without recording preparation. |
+| `--prepare` | Clear the old setup mark. Record successful complete setup only if recognized committed inputs remain unchanged. |
+| `--patch FILE` | Apply a source-only Git diff to a temporary clone of a clean managed task with matching `deps`. Copy private dependencies. Reject setup changes, links and submodules. Resolve `FILE` from the caller's directory. |
+| `--live` | Hold one of three live permits and provide the [runtime environment](architecture.md#live-runtime). |
+| `--reuse-live` | Start when idle. If busy, return `{"action":"reused","live":...}` only for a compatible, reachable preview on this lease. |
+
+## Cleanup
+
+```text
+gc [--apply | --remove ID]
+```
+
+Without flags this is a preview. `retire_reason` marks policy candidates;
+the actual removal also checks open files with `lsof`. `--apply` rechecks
+each candidate and reports `removed` and `skipped`. `--remove ID` selects
+one slot regardless of age, with the same ownership and safety checks.
+Run from outside that slot. See [retention rules](architecture.md#retention-and-recovery)
+and [recovery examples](use-cases.md).
