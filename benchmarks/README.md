@@ -9,6 +9,9 @@ constant and measures how much a shared PostgreSQL and Redis pair saves.
 queued live checks, seeded interruptions, idle expiry and recovery.
 [Phase 8: mixed monorepo](monorepo.md) measures inspection and targeted
 setup across independently locked npm, npm workspace and uv projects.
+[Phase 8.5: process lifecycle](lifecycle.md) rotates six writers while
+two managed previews and one independent Finch server stay online. It
+times listener checks, tests controller loss and verifies shutdown scope.
 
 How much work does Twiggle save when five agents share a clone and two need live
 previews? This runs real Git, npm, Node.js and SQLite processes against
@@ -220,7 +223,10 @@ Each repository handles three waves of five simultaneous reservations:
 **Fresh Git** runs `git worktree add`, `npm ci --ignore-scripts --no-audit
 --no-fund` where needed, the checks directly, and `git worktree remove`.
 **Twiggle** uses `acquire --base main`, `deps`, `run` or `run --live`, and
-`release`. Both use the same lockfile and npm cache. This is a comparison with
+`release`. Current runs also supervise pool previews and check visible TCP
+listeners before switching existing worktrees. Historical results below
+their phase headings predate those checks. Both approaches use the same
+lockfile and npm cache. This is a comparison with
 fresh worktrees, not a manually maintained pool.
 
 ## Reading the numbers

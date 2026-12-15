@@ -146,7 +146,15 @@ Check that the callbacks you need actually ran. `Stop`, `SessionEnd` and
 
 ## 4. Finish
 
-Stop the task's previews. Save the work on its task branch according to the
+Use `status --port PORT` to identify a listener and `check "$session"`
+to verify the task. For a managed `run --live` preview on this handle,
+use Ctrl+C in its terminal or `stop "$session"` from another terminal.
+Wait until `check` shows `running: false`. Stopping a preview does not
+close an agent, pause its session or confirm desktop closure. Servers
+started directly by a host can appear as unmanaged even in its own
+worktree. Confirm their owner before taking action.
+
+Save the work on its task branch according to the
 project's normal workflow. Exit the host, and confirm desktop closure if
 required. Then, from a stable checkout:
 
@@ -173,6 +181,8 @@ succeeds. Desktop and interactive sessions still need explicit release.
 | No verified conversation | Check `agent.events` and host trust. Reopen the workspace with `resume HANDLE --hooks` to establish a new association. |
 | Wrong branch, missing marker or `review` | Stop editing. Verify Git registration and preserve the files before manual recovery. `pause --closed` cannot repair Git state. |
 | Lost terminal | `status` shows the owner and path, not the ticket. The local owner can match `agent.ticket` in private `registry.json` to the known branch after confirming session ownership. Never paste the registry into chat. |
+| `orphaned`, `stopping` or `unattended` live command | Check the [preview recovery steps](use-cases.md#who-is-listening-on-port-4310). The guardian monitors the live CLI, independently of the host launcher. |
+| Release blocked by a TCP listener | Check `status --json` for the directory, port and control status. Never infer process ownership from the lease alone. |
 | Reservation flagged after 24 hours | Contact the owner. Age alone does not expire a lease. If work continues, keep the reservation. Otherwise check for outstanding edits and running processes before release. |
 | Expired ticket | The old path is off limits. Acquire a new branch from the preserved commit. |
 | Need automatic startup in an existing host | This version is an explicit launcher. A host that creates a worktree before the skill loads controls that worktree. |

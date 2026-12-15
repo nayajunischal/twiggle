@@ -25,6 +25,24 @@ Under `twiggle run --live`, Finch uses the assigned `TWIGGLE_DB_PATH` unless
 `FINCH_DB` is explicitly set, and reports its port to `TWIGGLE_PORT_FILE` so
 `twiggle inspect` can display the preview URL.
 
-The benchmark copies only source files, manifests and tests into disposable
-repositories. Each live task gets a separate SQLite file outside its worktree.
+From the Twiggle root, `./twiggle status --port 4310` can identify a
+standalone server in this checkout as unmanaged. Stop it in the terminal
+that launched it. To supervise a preview in a disposable Finch repo with
+the app at its root and a prepared managed lease:
+
+```sh
+./twiggle -C "$repo" run --live "$lease" -- node server.js
+# From another terminal with the same lease:
+./twiggle -C "$repo" status
+./twiggle -C "$repo" stop "$lease"
+./twiggle -C "$repo" check "$lease"
+```
+
+Leave `PORT` and `FINCH_DB` unset for a private port and database. See
+the [three-server test](../../benchmarks/lifecycle.md) for an example
+that also simulates a lost CLI.
+
+The benchmarks copy only source files, manifests and tests into disposable
+repositories. The full-stack driver uses separate SQLite files outside the
+worktrees; the process-lifecycle driver uses private in-memory databases.
 You can keep using the local café while the benchmark runs.

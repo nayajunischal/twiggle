@@ -24,6 +24,7 @@ Allocating those resources separately is the main design decision.
 | How much work does it save? | [Benchmark setup, historical results and raw measurements](../benchmarks/README.md) |
 | Can I test a multi-service stack in isolation? | [Relay application](../examples/relay/) and [three-way benchmark](../benchmarks/relay.md) |
 | Can concurrent previews share PostgreSQL and Redis? | [Two previews and a migration](use-cases.md#two-previews-and-a-migration), [service lifecycle](architecture.md#shared-postgresql-and-redis) and [measurements](../benchmarks/services.md) |
+| What is using a port and can I stop it? | [Identify a listener](use-cases.md#who-is-listening-on-port-4310), [read the process sample](cli.md#process-inventory) and [stop a managed launch](cli.md#stop-a-live-command) |
 
 ## Why a pool of ordinary Git worktrees?
 
@@ -50,6 +51,7 @@ every participating writer following the lease protocol.
 | Explicit host launch before editing | The host starts in a leased directory | Existing host-managed worktrees remain under host control. |
 | Script-free npm snapshots | Concurrent tasks can share install work | Unsupported setup needs project-specific commands. Changed caches can block cleanup. |
 | Cooperative per-launch runtime state | Live previews can have distinct URLs and databases | Apps must honor the variables. External services need their own isolation. |
+| One guardian per live pool command | Loss of the CLI can retire its own process group while leaving the lease intact | One extra Python process per launch. Standalone servers remain under their original owner's control. |
 | Explicit local Docker pools | Several previews use one PostgreSQL and one Redis engine | Apps must accept task URLs and prefix Redis keys and channels. Server-wide changes require separate engines. |
 | Pause on terminal exit | Preserves unfinished work and prevents silent reassignment | Release explicitly or opt in to a clean release after a successful one-shot turn. |
 
@@ -65,6 +67,9 @@ every participating writer following the lease protocol.
 | 6. Service reuse | Implemented and measured | Local PostgreSQL and Redis pools, private databases and ACLs, optional batch retention, on-demand Relay workers and [isolation checks](../benchmarks/services.md). |
 | 7. Orchestration | Implemented | Task hints, pressure-aware live queue, timed service holds, opt-in completion, dashboard counters and [six-writer stress test](../benchmarks/day.md). |
 | 8. Monorepo compatibility | Implemented for npm and uv | Locked nested roots, workspace member invalidation, path-aware hints, batched discovery and [mixed-repository benchmark](../benchmarks/monorepo.md). |
+| 8.5. Process lifecycle | Implemented | Listener and resource inventory, checkout guards, lease-scoped shutdown, orphan grace and [sustained rotation](../benchmarks/lifecycle.md). |
+| 9. Controlled project pilot | Planned | With explicit approval, compare an existing project's workflow and resource use against its current baseline. |
+| 10. Distribution | Planned | Package the portable skill and CLI, document installation and upgrades, and validate clean installs. |
 
 ### Remaining validation
 
@@ -76,9 +81,10 @@ every participating writer following the lease protocol.
 - Investigate native pnpm, Yarn, uv and Poetry preparation strategies. Today
   Twiggle discovers common inputs and supports explicit `run --prepare`
   commands. Only eligible npm trees have automatic snapshots.
-- Revisit a persistent daemon if measured startup and discovery time justify
-  it. The Phase 3 Mac run acquired all five warm slots in about 305 ms,
-  below the 500 ms target.
+- Investigate slow releases under pressure. The Phase 3 Mac run acquired
+  five warm slots in about 305 ms. The six-writer Phase 8.5 workload still
+  exceeds 500 ms. Measure the cost of repeated host scans and Git checks
+  before considering a persistent daemon.
 
 ### Phase 5 validation
 
@@ -128,6 +134,13 @@ after the first wave took 746 ms under host pressure. The [Phase 8 run](../bench
 inspected 259 npm manifests in 209 ms versus 3.50 s in Phase 6. Five warm
 writers reclaimed their worktrees in 494 ms, with all four requested setup
 matches. These use distinct workloads and concurrency levels.
+
+In [Phase 8.5](../benchmarks/lifecycle.md), six writers rotated through
+20 waves alongside three servers. All 120 branches survived. Overlapping
+listener checks with Git validation reduced median acquisition from
+1,133 to 846 ms under pressure. Median release increased from 545 to
+646 ms. The independent preview remained responsive during both managed
+shutdowns.
 
 The [tests](../tests/) cover repository protection, leases, concurrency,
 failed transitions, interrupted launches, isolated dependency copies and

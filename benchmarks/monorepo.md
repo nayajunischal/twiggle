@@ -51,6 +51,10 @@ The warm wave ran all checks without repeating setup. It acquired five
 worktrees just under 500 ms in this sample. One pair of waves cannot
 establish a latency guarantee. Reproduce with `--packages 256 --trials 3`
 and the baseline flag above. Both runs used populated offline caches.
+These Phase 8 acquisition samples predate the TCP listener check. The
+[process lifecycle comparison](lifecycle.md) measures that check during
+repeated rotation on a different fixture. Read-only `inspect` does not
+sample host processes.
 
 The [first Apple Silicon run](monorepo-macos.json) used explicit selectors
 in both waves and compared `702fffd` with batched Git reads. Across five

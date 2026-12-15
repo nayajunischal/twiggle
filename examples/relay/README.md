@@ -56,6 +56,14 @@ One worker serves subsequent jobs until shutdown. `full` requests both
 services and runs a test job before it reports readiness. Workers never
 run code from a different task. The API and Vite still bind independent ports.
 
+`./twiggle -C "$repo" status --json` reports the supervised process
+group, including local workers, and `services.pools` reports the separate
+Docker reservations. Use `./twiggle -C "$repo" stop "$lease"` in another
+terminal for this managed preview. Wait for `check "$lease"` to show
+`running: false` before release. [Shutdown and recovery](../../docs/cli.md#stop-a-live-command)
+apply to the live launch; directly started Compose projects still use the
+standalone procedure below.
+
 For an automated exercise, run `python3 benchmarks/relay_checks.py --shared`
 from the Twiggle root. The [CLI guide](../../docs/cli.md#shared-services)
 explains batch retention and recovery. The Compose cleanup instructions

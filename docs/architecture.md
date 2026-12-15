@@ -29,10 +29,14 @@ flowchart TB
         git --> pool
         git --> protected
         snapshot -->|"private clone or copy"| pool
+        runtime --> guardian["Pool launch guardian"]
+        guardian --> group["Private application process group"]
         runtime --> data
         runtime -->|"explicit --services"| engines["Optional local PostgreSQL and Redis pools"]
     end
     cli --> registry
+    cli --> observation["Read-only listener and resource scan"]
+    observation -.->|"report only"| group
     callbacks -->|"verify lease and record session"| registry
     cli --> discovery["Discovery and allocation policy"]
     discovery --> git
@@ -65,6 +69,7 @@ configuration is required.
 | Setup | Committed input fingerprint, optional npm compatibility key and slot-local files | Matching setup may stay in place. Concurrent users receive independent directories. |
 | Command | One exclusive command lock per slot | A host can supervise a task while that task runs a command. Two managed commands cannot overlap in one slot. |
 | Runtime | A live permit and a fresh temporary state directory | Only a compatible request on the same lease can reuse a live preview. No cross-writer mutable state. |
+| Live process group | One guardian, a controller pipe and a private session for one pool launch | The guardian can stop its group. Listener observations alone never grant control. |
 | Service engine | One verified local container per requested type and clone | Concurrent users share the engine. A foreground hold can retain it between waves. Each launch gets a fresh database or Redis namespace. |
 
 ## Code map
@@ -87,6 +92,8 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [snapshots.py](../skills/twiggle/scripts/snapshots.py) | Publication, copying, link validation and metadata stamps |
 | [verification.py](../skills/twiggle/scripts/verification.py) | Disposable clone, patch validation and private warm dependencies |
 | [runtime.py](../skills/twiggle/scripts/runtime.py) | Live permit allocation, port discovery and launch compatibility |
+| [guardian.py](../skills/twiggle/scripts/guardian.py) | One live process group, controller loss detection, shutdown and service teardown |
+| [processes.py](../skills/twiggle/scripts/processes.py) | Listener attribution, process and disk samples, pre-switch listener checks |
 | [services.py](../skills/twiggle/scripts/services.py) | Local Docker pools, isolated logins, batch holds and recovery |
 | [demo.py](../skills/twiggle/scripts/demo.py) | Disposable two-task demonstration with a Python virtual environment |
 
@@ -104,6 +111,7 @@ records its starting branch and commit, and restores them on release.
   worktrees/<git-name>/twiggle-id   marker for a manager-owned slot
   twiggle/
     registry.lock                  shared readers, exclusive writers
+    register.lock                  serialize new Git worktree registrations only
     registry.json                  version 1: slots, npm_demand, deps_totals, activity
     <nonce>.ticket                 mode 0600, private lease for a host session
     <slot-id>.host                 foreground launcher lock
@@ -118,6 +126,9 @@ records its starting branch and commit, and restores them on release.
     service-<kind>.lock, .json     service lock and private creation/user journal
     services.hold                  optional foreground batch lock
     run-<random>/                  cache/, optional app.sqlite and port
+      guardian.lock                held only by the live guardian
+      process.json                 public launch PIDs, state and grace period
+      stop                         optional request scoped to this launch
 ```
 
 Earlier clones with `patch-env/` continue to use that name for the registry,
@@ -138,7 +149,8 @@ sequenceDiagram
     T->>G: Resolve base and fingerprint committed inputs
     T->>R: Lock, check branch, choose slot, persist pending acquire
     R-->>T: Unlock
-    T->>G: Verify prior ownership and checkout, create or switch
+    T->>G: Register new checkout or validate idle slot alongside listener scan
+    T->>G: Populate or switch outside registry and registration locks
     T->>G: Verify new HEAD, branch and clean files
     T->>R: Lock, reload, compare pending entry, finalize lease
     T-->>A: Leased path and private handle
@@ -146,7 +158,7 @@ sequenceDiagram
     A->>T: Release after host and commands stop
     T->>R: Lock, reject busy slot, persist pending release
     R-->>T: Unlock
-    T->>G: Verify clean checkout, detach or restore
+    T->>G: Verify clean checkout and no visible listener, detach or restore
     T->>R: Reload and finalize only the matching entry
     T-->>A: Saved branch and commit, expired handle
 ```
@@ -170,6 +182,13 @@ sequenceDiagram
    the before/after inventory agrees. A changed checkout or interrupted
    operation remains blocked for review. Never assume a failed command left
    an empty directory.
+
+Git can encounter an empty `commondir` during another `worktree add`,
+even after creating a branch. A separate registration lock covers
+`git worktree add --no-checkout`. Git populates the new checkout and runs
+its hook after that lock closes. For a transient registration error from
+an outside writer, retry only if the requested branch and path are absent.
+The pending reservation remains exclusive throughout.
 
 ## Workspace and host states
 
@@ -364,6 +383,68 @@ launch verifies a real Celery job before reporting readiness. `preview`
 starts its worker on the first queued handoff. The live permit covers the
 supervisor's entire lifetime.
 
+### Process ownership and shutdown
+
+```mermaid
+flowchart TD
+    A["Managed pool launch admitted"] --> B["Start guardian with command and permit locks"]
+    B --> C["Prepare private state and requested service users"]
+    C --> D["Start foreground app in a new session"]
+    D --> E{"What happened?"}
+    E -->|"Normal exit"| Z["Reap app and retire launch state and service users"]
+    E -->|"Controller pipe closed"| F["Orphan grace period"]
+    F -->|"App exits"| Z
+    F -->|"Grace expires"| G["Guardian sends TERM to its own group"]
+    E -->|"Authorized stop or interrupt"| G
+    G -->|"App exits"| Z
+    E -->|"Guardian lost"| H["Inherited locks protect surviving app; review ownership"]
+    Z --> I["Release permit; lease normally stays reserved"]
+```
+
+For a pool launch the CLI passes its two locked descriptors and the read
+end of a pipe to one [guardian](../skills/twiggle/scripts/guardian.py).
+The CLI alone holds the write end. The guardian reads the launch request,
+rechecks the lease and Git registration, and provisions services. It then
+starts a new session for the application. The app inherits the locks but
+neither the pipe nor the guardian-only lock. Loss of the controller is
+therefore observable even if its PID is reused or the application is idle.
+Loss during provisioning cancels startup at the next check.
+
+`stop LEASE` validates the reservation, held permit and guardian lock, then
+creates a marker in that launch's random directory. The guardian watches for
+the marker, a foreground interrupt or the end of the orphan grace period.
+Only the guardian signals the group it created, before reaping its direct
+child. The kernel cannot recycle that leader's ID in the meantime. No signal
+target is taken from a status sample, saved PID or socket. A new launch
+gets a different directory. A cancellation cannot satisfy `--release-on-success`.
+
+The guardian waits for a cooperative foreground application after `SIGTERM`.
+A detached service can escape its group; a program ignoring shutdown can
+remain `stopping`. If the guardian itself dies, supervision is lost and
+`unattended` blocks preview reuse. A surviving child can still hold the
+permit and command lock. Inspect the original launch before recovery. Host
+launchers, borrowed checkouts and ordinary commands retain their separate
+lifecycles. See [CLI details](cli.md#stop-a-live-command).
+
+### What the dashboard measures
+
+After the registry snapshot, [process observation](../skills/twiggle/scripts/processes.py)
+uses `lsof` to find current-user TCP listeners and their working directories.
+It matches the closest checkout ancestor, including primary and external
+worktrees. `ps` supplies executable names, ancestry, elapsed time, CPU and RSS.
+A supervised group must match a held launch, its leader and guardian parent.
+A directory match alone is **unmanaged**, including a server an agent
+launched directly in its leased worktree. Unrelated process details are
+omitted. `--port` can still report that a number is occupied. `--disk`
+adds per-checkout allocation outside the registry lock.
+
+For existing checkouts a fresh listener scan overlaps Git validation before
+reuse, handoff, release or prewarm. The switch waits for both. An occupied
+slot is skipped or refused; `status` marks an otherwise available slot for
+review. There is no cross-command process cache. Without `lsof`, `doctor`
+reports missing coverage. A scan is a sample, not a lock on independent
+writers or an assurance that a port will stay free.
+
 ### Scheduled admission
 
 ```mermaid
@@ -448,9 +529,10 @@ launch requests Redis first so an API peer can start PostgreSQL concurrently.
    prefixed keys in DBs 0 and 1. When no users or foreground hold remain,
    removing the container discards the whole temporary store instead. A hold
    retains empty engines, never task data or workers.
-4. **Recover.** The child inherits the workspace command lock. A killed CLI
-   cannot cause `services gc` to discard a surviving foreground child's data.
-   After that lock closes, the next sweep of that engine or `services gc`
+4. **Recover.** The guardian and child inherit the workspace command lock.
+   `services gc` preserves a live child's data during the grace period.
+   A surviving guardian handles teardown after the app exits. If the
+   guardian also died, after the lock closes the next sweep or `services gc`
    reclaims stale reservations. If creation stopped before the ID was recorded,
    recovery requires the generated name, image and ownership label. Removal
    targets a verified full ID. A mismatched owner or endpoint stops cleanup.

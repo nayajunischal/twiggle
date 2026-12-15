@@ -30,7 +30,7 @@ while its reservation remains valid.
 | `demo` | Human-readable, offline tutorial. Creates and disposes of a temporary Git repo and Python environment. |
 | `inspect` | Worktrees, current checkout's setup profile, predicted npm slots and actual `deps` request counts, plus disk pressure. |
 | `plan TEXT [--base REF]` | Preview the `tier`, `cold` preference and `needs` list for a local commit (default `HEAD`). |
-| `status [--json]` | Owners, worktrees, live permits, queue order and wait time, pressure, service reservations, acquisition and dependency counters. |
+| `status [--json] [--port PORT] [--disk]` | Owners, worktrees, processes, listeners, usage, permits, queue, pressure, service reservations and reuse counters. |
 | `doctor` | JSON with Git and Python versions, root and registry paths, host and tool locations, profile and issues. A missing executable is `null`. |
 
 The reports after `demo` read local state without creating a pool, fetching,
@@ -49,6 +49,32 @@ pressure; `null` means unknown. `activity` counts completed acquisitions by
 action, releases, requested components and matches at acquisition since the
 upgrade. Matches are hints, not a count of skipped installs. `deps_totals`
 counts actual `deps` results. `queue` uses public slot IDs.
+
+### Process inventory
+
+```sh
+./twiggle -C "$repo" status --port 4310
+./twiggle -C "$repo" status --disk --json
+```
+
+`status` adds a point-in-time host sample to the registry report. `inspect`
+and `check` read launch metadata without running a host process scan.
+
+| JSON field | Meaning |
+| --- | --- |
+| `usage.processes` | Current user's supervised live groups and other TCP listeners with a working directory under a checkout of this clone. One row per PID, even with multiple sockets. |
+| `managed`, `owner`, `slot`, `branch`, `path`, `cwd` | Supervised group membership and lease label, public workspace ID, branch and checkout. An independent listener has `owner: null` even in a reserved directory. `cwd` is reported only for a listener inside its checkout. |
+| `pid`, `ppid`, `pgid`, `program`, `elapsed`, `listeners` | OS identifiers, executable name, elapsed time and a list of `{host, port}` bindings. No command arguments, service credentials or environment values are requested. |
+| `cpu_pct`, `rss_kib` | `ps` CPU percentage and resident memory per process. Totals under `usage` sum displayed rows. CPU averaging depends on the OS and totals can exceed 100%. RSS can count shared pages repeatedly. |
+| `usage.disk_used_kib`, `usage.disk_free_kib` | Used and free space on the checkout's volume. These include unrelated projects. |
+| `worktrees[].allocated_kib` | With `--disk`, `du -skx` per checkout, including ignored files and any local `.git` directory. May count shared blocks multiple times. `null` if skipped or unavailable. |
+| `usage.port.listening` | With `--port 1..65535`, `true` if a listener is visible on that TCP port, including outside this clone, `false` if none seen, `null` if unknown. Outside process details stay private. |
+
+`usage.scan` is `ok` or an explanation of an incomplete sample. The scan
+uses `lsof` and `ps`; check `doctor` for prerequisites. It can miss another
+user's process, a daemon running elsewhere, or a listener that changes during
+the scan. It does not reserve ports. Prefer `PORT=0` where supported.
+Use `--disk` only when needed: it walks each checkout and can be slow.
 
 ## Agent lifecycle
 
@@ -152,7 +178,11 @@ permission. A borrowed checkout never becomes a pool slot.
 managed command. An attached agent can be present even when it is false.
 
 `release` rejects a busy or dirty checkout and a host that has not paused.
-It detaches the pool worktree at the saved task commit or restores a borrowed
+When `lsof` is installed, a visible TCP listener rooted in the target
+checkout also blocks release, handoff and reuse, including prewarm. A
+failed scan blocks that switch. Without `lsof`, Git and lock checks still
+apply, but runtime detection is incomplete and `gc` cannot remove slots.
+A successful release detaches the pool worktree at the saved task commit or restores a borrowed
 checkout's original branch or detached commit. It returns the `id`, `branch`,
 `commit`, `action` and any opportunistic cleanup result. The handle expires.
 
@@ -161,7 +191,8 @@ checkout's original branch or detached commit. It returns the `id`, `branch`,
 ```text
 deps LEASE [--strategy auto|snapshot]
 prewarm [--base REF] [--count N]
-run [--prepare | --prepare-part PART | --live | --reuse-live | --patch FILE] [--services LIST] [--wait SECONDS] [--priority LEVEL] [--release-on-success] LEASE -- PROGRAM [ARG ...]
+run [--prepare | --prepare-part PART | --live | --reuse-live | --patch FILE] [--services LIST] [--wait SECONDS] [--priority LEVEL] [--orphan-grace SECONDS] [--release-on-success] LEASE -- PROGRAM [ARG ...]
+stop LEASE
 ```
 
 `deps` supports a single committed root npm package with a v2/v3 lockfile,
@@ -213,6 +244,32 @@ For a final plain or `--live` check, `--release-on-success` attempts normal
 release after exit 0 and teardown. It requires a managed lease with no
 attached host. Failures, edits or another active command keep the reservation.
 The child owns stdout; inspect `status` for the released slot.
+
+### Stop a live command
+
+`stop LEASE` requests shutdown of the current **managed pool** live launch.
+Use the same private token or `@` handle as `run`. The JSON response
+`{"action":"stop_requested","id":"…","slot":1}` acknowledges the request;
+`slot` here is the live permit number. Wait for `check LEASE` to report
+`running: false` before release. A cancelled launch returns nonzero even if
+the application handles the signal and exits cleanly.
+
+`run --live` and a new `--reuse-live` launch on a pool lease use a
+per-command guardian. `--orphan-grace SECONDS` sets how long it waits
+after losing the controlling CLI (1–3600, default 30). The clock does not
+run while the controller is connected. An explicit stop or a foreground
+interrupt asks for immediate shutdown. The guardian sends `SIGTERM` to the
+private process group it created and waits for the foreground application.
+It does not escalate to a forced kill. Programs must stay in the foreground.
+
+`check` and `status --json` expose `live.state` (`starting`, `running`,
+`orphaned`, `stopping` or `unattended`) and, while supervised, `pid`,
+`guardian_pid` and `grace_s`. A supervised preview must be `running` for reuse.
+An `unattended` launch has lost the guardian: check the original terminal
+and owner. An inherited lock can still protect the checkout and services.
+`stop` cannot target a PID, port, unrelated server, borrowed checkout,
+ordinary `run`, host session or queued command. It never releases a lease.
+See [process recovery](use-cases.md#who-is-listening-on-port-4310).
 
 ## Shared services
 

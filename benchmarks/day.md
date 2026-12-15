@@ -77,6 +77,9 @@ Host peak RSS samples descendants; it can count shared pages more than
 once. Dependency allocation covers the six worktrees' `node_modules` and
 `.venv` trees, excluding package caches. Instrumentation runs during the
 workload. This exercises bursts and expiry, not hours of continuous use.
+These Phase 7 samples predate live process guardians. The interrupted writer
+uses ordinary `run` and retains its command lock. For loss of a `run --live`
+controller while other previews remain active, see [Phase 8.5](lifecycle.md).
 
 ## Why the ranking rule changed
 

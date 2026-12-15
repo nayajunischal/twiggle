@@ -113,6 +113,37 @@ An npm workspace uses the root owning its lockfile. See the
 packages, median inspection fell from 3.50 s to 209 ms. All four
 dependency users found their prepared worktrees in the second wave.
 
+## Phase 8.5: find a server and stop your preview
+
+```sh
+./twiggle -C "$repo" status --port 4310
+./twiggle -C "$repo" status --disk --json
+```
+
+The dashboard shows listening ports, programs, uptime, CPU, resident
+memory and checkout paths. A supervised preview also shows its lease
+owner. A direct launch such as `node server.js` appears as **unmanaged**.
+Twiggle can flag it and block a branch switch without stopping it.
+Listener checks use `lsof`, process samples use `ps`, and `--disk` adds
+per-checkout `du` measurements. `doctor` reports missing coverage.
+
+For your own managed preview, use the original private handle from another
+terminal:
+
+```sh
+./twiggle -C "$repo" check "$session"
+./twiggle -C "$repo" stop "$session"
+./twiggle -C "$repo" check "$session"
+```
+
+Wait for `running: false` before release. A per-launch guardian requests
+shutdown of its own process group if the `run --live` CLI disappears.
+The default grace is 30 seconds, configurable with `--orphan-grace`.
+See [process recovery](docs/use-cases.md#who-is-listening-on-port-4310)
+and the [three-server benchmark](benchmarks/lifecycle.md). Six writers
+preserved all 120 branches across 20 waves. The independent server stayed
+online through both managed shutdowns.
+
 ## Launch an agent and resume its conversation
 
 From Twiggle's root, point `-C` at a trusted local project. For example:
@@ -195,7 +226,8 @@ work on the task branch, then release from a stable checkout:
 ./twiggle -C "$repo" gc
 ```
 
-`release` refuses dirty work or a running managed command. It detaches a pool
+`release` refuses dirty work, a running managed command or a detected TCP
+listener rooted in the checkout. It detaches a pool
 checkout at the task commit, keeping the branch. It also checks whether an
 older idle workspace can be retired. `gc` previews the [retention policy](#idle-cleanup).
 
@@ -296,7 +328,7 @@ Git and dependency state after the scan. A managed `node_modules` is eligible
 only if its directory identity and recorded tree metadata still match the
 original install or restore. Unknown ignored files, changed caches, custom
 setups with ignored files, missing `lsof`, or uncertain ownership block
-removal. Leases never expire automatically. Cleanup never forces removal,
+removal. Leases never expire automatically. Worktree `gc` never forces removal,
 deletes branches or stops processes. Run it from outside the selected checkout.
 
 ### Check a patch without changing the leased files
@@ -340,8 +372,9 @@ opt in by reading these environment variables:
 [Finch](examples/finch/server.js) demonstrates the port and database integration.
 `live.revision_matches` means the checkout was clean at startup and is clean
 at the same commit now. Verify what the app actually serves before relying on
-it. Discovery is limited to foreground Twiggle processes in this clone.
-Temporary state is removed when the foreground command finishes.
+it. `inspect` advertises cooperating foreground launches in this clone;
+`status` can also identify independent listeners. Temporary state is removed
+when the supervised foreground command finishes.
 
 For apps configured to use these URLs, add `--services postgres`,
 `--services redis` or `--services postgres,redis` before the lease. This
@@ -429,7 +462,8 @@ explicit `start` launcher when Twiggle should select the directory first.
 | Source | Up to eight managed slots per clone, created on demand beside the main checkout in `.twiggle-<hash>/`. One active reservation per slot. |
 | Dependencies | Match requested components to recorded setup, committed inputs, local tool context and directory identity. Keep recognized ignored cache directories in place. |
 | Environment profile | Discover common Node, Python, Go, Rust, Ruby, Java, PHP, Compose and Docker files; cache script names and a fingerprint of setup inputs on acquisition. |
-| Runtime | Up to three concurrent `run --live` commands per clone. Each gets a `TWIGGLE_SLOT` number (1–3). One foreground command at a time per checkout. |
+| Runtime | Up to three concurrent `run --live` commands per clone. Each gets a `TWIGGLE_SLOT` number (1–3). A guardian supervises each pool launch. |
+| Listeners | Report current-user TCP listeners by checkout. Stop only the private process group of a supervised launch; never claim an independently started server. |
 | State | Cooperating apps get per-run local database and cache paths, a namespace, and OS port allocation. |
 | Shared engines | Explicit `--services` requests use verified local containers with separate logins per launch. |
 
@@ -444,7 +478,8 @@ All linked worktrees in the same clone share `<git-common-dir>/twiggle/`. Each
 acquire or release records an exclusive pending entry, performs Git operations
 outside the registry lock, then reopens the registry and replaces only that
 entry after comparing its identity. Independent hooks and branch switches can
-run concurrently. Overlapping default-base requests share a successful fetch.
+run concurrently. New worktrees serialize only Git registration before
+checkout. Overlapping default-base requests share a successful fetch.
 Long commands hold separate locks.
 This is cooperative coordination on one machine. A separate clone, an editor or a
 process that ignores the protocol can still write files.

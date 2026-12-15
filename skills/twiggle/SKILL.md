@@ -1,7 +1,7 @@
 ---
 name: twiggle
-description: Manage Git workspaces and development environments for parallel coding tasks. Use before creating a worktree, starting another local app stack, switching a developer checkout, resuming work in a pooled directory, or cleaning up agent worktrees. Reuse prepared workspaces safely across coding tools and choose the smallest useful verification.
-compatibility: macOS or Linux, Git 2.35+, Python 3.9+. Cleanup of a specific slot also requires lsof. Shared services require a local Docker engine.
+description: Manage Git workspaces and development environments for parallel coding tasks. Use before creating a worktree, inspecting or stopping a development server, starting another local app stack, switching a developer checkout, resuming work in a pooled directory, or cleaning up agent worktrees. Reuse prepared workspaces safely across coding tools and choose the smallest useful verification.
+compatibility: macOS or Linux, Git 2.35+, Python 3.9+. Listener checks and slot removal use lsof; resource samples use ps and du. Shared services require a local Docker engine.
 ---
 
 # Twiggle
@@ -129,6 +129,9 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   preview for the same lease, command, environment and clean commit, or starts
   a foreground preview when idle. Never share another writer's live state.
   One command at a time per lease; use the project's foreground supervisor for a stack.
+  Keep previews under `run --live` so their lifetime is tied to the CLI.
+  Use `--orphan-grace SECONDS` (default 30) only when a different grace
+  period is needed after losing the live controller.
 - **Stateful changes:** `run --live` supplies temporary `TWIGGLE_DB_PATH`,
   `TWIGGLE_CACHE_DIR` and `TWIGGLE_NAMESPACE`. Confirm the app uses them.
   Run migrations only against a confirmed task-specific disposable database.
@@ -151,6 +154,26 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   data. End the hold when done; the last user then removes each engine.
   After interruption check `status --json` and use `services gc` to collect
   abandoned service reservations. Never stop a container by name or port.
+
+## Identify and stop a preview
+
+Use `twiggle status --json` for process ownership, elapsed time, CPU,
+RSS and TCP bindings. Add `--port 4310` for a specific local port or
+`--disk` when you need allocation per checkout. Read `usage.scan`; an
+incomplete sample or no visible listener does not guarantee a free port.
+Prefer OS-assigned ports. Never print credentials or private handles.
+
+Match the branch, checkout and owner with `check LEASE`. A direct launch
+can show `managed: false` in a leased directory. Report that listener
+to its owner; do not kill it or take over the directory. A matching PID,
+port, path, low CPU or long uptime alone never authorizes shutdown.
+
+When your supervised preview is finished, use Ctrl+C in its terminal or
+`twiggle stop LEASE`. Acknowledgment is asynchronous. Wait for `check`
+to show `running: false` before release. `orphaned` means the guardian
+lost the CLI and is waiting for its grace period. If shutdown stalls or
+the launch is `unattended`, retain the lease and investigate the original
+launch. `stop` does not close agent hosts or reclaim unrelated processes.
 
 ## Finish or resume
 

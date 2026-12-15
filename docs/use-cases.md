@@ -141,6 +141,47 @@ python3 benchmarks/fullstack.py --sessions --trials 1 --waves 2
 The driver checks branch contents, SQLite isolation, primary notes, ticket
 retirement and slot availability. See [benchmark methodology](../benchmarks/README.md).
 
+## Who is listening on port 4310?
+
+Suppose a terminal closed yesterday and a `node` process is still running.
+From a stable checkout, inspect the clone and the port:
+
+```sh
+./twiggle -C "$repo" status --port 4310
+./twiggle -C "$repo" doctor
+```
+
+Look at **CONTROL**, the directory, owner and TCP bindings. The process
+table includes CPU, resident memory and elapsed time. Add `--disk` to
+measure the checkouts. A port can be occupied with no matching row if
+the listener is outside the clone.
+
+- **Unmanaged:** a direct `node server.js` under `examples/finch` belongs
+  to whoever launched it. Check with that person or use the original
+  terminal if it's yours. A matching directory, old age or low CPU does
+  not establish ownership. A listener in a pool directory can explain a
+  refused release or a slot marked `review`.
+- **Managed by another task:** contact its owner. Use a different
+  OS-assigned port for your own preview.
+- **Your managed preview:** verify the handle and branch, then request
+  shutdown from another terminal when the preview is no longer needed:
+
+```sh
+./twiggle -C "$repo" check "$session"
+./twiggle -C "$repo" stop "$session"
+./twiggle -C "$repo" check "$session"
+```
+
+`stop_requested` is asynchronous. Wait for `running: false`, preserve
+your work, close any attached host and then release the lease. Losing
+the `run` CLI starts a 30-second grace period by default. A preview marked
+`orphaned` is awaiting shutdown. If it stays `stopping` or the guardian
+is gone (`unattended`), investigate the original launch before switching
+or releasing. Neither `pause --closed` nor `gc` stops an app.
+
+The [lifecycle benchmark](../benchmarks/lifecycle.md) reproduces this
+with two managed Finch servers and one independent preview.
+
 ## Two previews and a migration
 
 Suppose three agents have independent prepared Relay leases in the same

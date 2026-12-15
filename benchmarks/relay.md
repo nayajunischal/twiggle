@@ -171,6 +171,12 @@ supervisor, checks that the surviving process still owns its lock, preserves
 the unfinished draft, rejects a conflicting SQL migration and changes a
 locked npm input to force fresh preparation.
 
+The interrupted writer runs an ordinary foreground command. Managed
+`--live` commands now also have a guardian that can stop its private
+process group after losing the CLI. See the [shared-engine probe](services.md#isolation-and-recovery)
+and [standalone listener comparison](lifecycle.md). Historical Phase 5
+timings exclude the guardian and pre-switch scans.
+
 To add real signed-in terminal clients, run:
 
 ```sh

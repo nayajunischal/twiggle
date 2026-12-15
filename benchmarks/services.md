@@ -97,14 +97,21 @@ the correct branch's result and neither can retrieve the other's result.
 Changing the requested services blocks preview reuse. A fourth live
 command and release of a running stack are refused.
 
-A separate probe kills the Twiggle supervisor while its child still owns
-the command lock. Collection must leave that child running. The peer tries
+A separate probe kills the `run --live` CLI while the application still
+owns the command lock. In Phase 8.5 its guardian starts the default
+30-second grace period. Collection must leave that child running while
+it holds the lock. The peer tries
 to connect to its database, read and overwrite its key, publish on its
 channel and clear the Redis database. All must be denied. After the
 surviving child exits, collection must leave no task roles, databases, ACL
-users or keys in the held engines. Ending the hold must remove both
-containers. The suite also checks a conflicting migration, an interrupted
-writer, a changed npm lockfile and preserved commits.
+users or keys in the held engines. A second loss leaves stdin open beyond
+a two-second grace period. The guardian must reclaim all task data and
+release the command lock without a `services gc` call, keeping both held
+engine IDs. Ending the hold must remove both containers. The suite also
+checks a conflicting migration, an interrupted
+writer, a changed npm lockfile and preserved commits. The Phase 6 timings
+predate guardians. [Phase 8.5](lifecycle.md) measures shutdown when the
+application stays alive past its grace period.
 
 **Local result:** both `python3 benchmarks/relay_checks.py --offline` and
 `python3 benchmarks/relay_checks.py --offline --shared` passed. No test
