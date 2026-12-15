@@ -1,0 +1,209 @@
+"""Losing a tool response must not strand a chat or grant control of a later occupant."""
+
+import json
+import os
+import pty
+import select
+import shutil
+import subprocess
+import sys
+import time
+import unittest
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from test_twiggle import CLI, RepoCase
+
+
+class Recovery(RepoCase):
+    def setUp(self):
+        super().setUp()
+        for key in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID", "TWIGGLE_SESSION"):
+            self.env.pop(key, None)
+        self.cli("enable")
+        self.registry = self.repo / ".git/twiggle/registry.json"
+
+    def test_lost_work_output_followup_and_reuse(self):
+        session = self.env["CLAUDE_CODE_SESSION_ID"] = str(uuid.uuid4())
+        self.assertIsNone(self.cli("current")["lease"])
+        self.assertFalse(self.registry.exists())
+        # Discard the entire response, including the generated lease.
+        subprocess.run([CLI, "work", "claude", "task/first", "--cold"], cwd=self.repo,
+                       env=self.env, stdout=subprocess.DEVNULL, check=True, timeout=20)
+        receipt = self.cli("current")
+        handle = receipt["lease"]
+        self.assertTrue(handle.startswith("@chat-"))
+        slot = json.loads(self.registry.read_text())["slots"][receipt["id"]]
+        self.assertNotIn(session, self.registry.read_text())
+        self.assertNotIn(slot["lease"], json.dumps(receipt))
+        self.assertEqual(self.cli("current", cwd=receipt["path"]), receipt)
+        self.assertEqual(self.cli("check", handle)["branch"], "task/first")
+        self.cli("work", "claude", "task/duplicate", error="twiggle current")
+        self.assertFalse(self.git("branch", "--list", "task/duplicate"))
+        self.cli("release", receipt["id"], error="expired lease")
+        path = Path(receipt["path"])
+        self.cli("run", handle, "--", sys.executable, "-c", "open('README', 'w').write('edit')")
+        self.cli("release", handle, error="changes")
+        self.assertEqual(self.cli("current"), receipt)
+        self.assertEqual((self.repo / "README").read_text(), "base")
+        self.git("restore", "README", cwd=path)
+        self.cli("disable")
+        self.cli("release", handle)
+        self.assertIsNone(self.cli("current")["lease"])
+        self.assertNotIn(slot["chat"], self.registry.read_text())
+        self.cli("enable")
+        new = self.cli("work", "claude", "task/second", "--compact")
+        self.assertEqual(new["path"], receipt["path"])
+        self.assertNotEqual(new["lease"], handle)
+        self.cli("release", handle, error="expired or different")
+        self.assertEqual(self.cli("current")["lease"], new["lease"])
+        self.cli("release", new["lease"])
+
+    def test_host_binding_and_public_reports(self):
+        cases = [("claude", "CLAUDE_CODE_SESSION_ID"), ("codex", "CODEX_THREAD_ID"),
+                 ("codex-app", "CODEX_THREAD_ID"), ("opencode", "OPENCODE_SESSION_ID")]
+        entries = []
+        for host, var in cases:
+            value = "ses_" + uuid.uuid4().hex if host == "opencode" else str(uuid.uuid4())
+            self.env[var] = value
+            task = self.cli("work", host, f"task/{host}", "--compact")
+            self.assertTrue(task["lease"].startswith("@chat-"))
+            self.assertEqual(self.cli("current")["lease"], task["lease"])
+            entries.append((var, value, task))
+            del self.env[var]
+        reports = json.dumps([self.cli("status", "--json"), self.cli("inspect"), self.cli("gc")])
+        self.assertIsNone(self.cli("current")["lease"])
+        for i, (var, value, task) in enumerate(entries):
+            self.assertNotIn(value, reports)
+            self.assertNotIn(task["lease"], reports)
+            self.cli("release", task["lease"], error="expired or different")
+            self.env[var] = value
+            other = entries[i - 1][2]
+            self.cli("check", other["lease"], error="expired or different")
+            self.assertEqual(self.cli("current")["path"], task["path"])
+            self.cli("release", task["lease"])
+            del self.env[var]
+
+    def test_no_guessing_from_missing_malformed_or_conflicting_environment(self):
+        self.env["CLAUDE_CODE_SESSION_ID"] = "unknown"
+        task = self.cli("work", "claude", "task/no-session", "--compact")
+        self.assertRegex(task["lease"], "^[a-f0-9]{32}$")
+        self.assertFalse(self.cli("current")["session_available"])
+        self.env["CLAUDE_CODE_SESSION_ID"] = str(uuid.uuid4())
+        self.assertIsNone(self.cli("current")["lease"])
+        self.cli("release", task["lease"])
+        task = self.cli("work", "claude", "task/identified", "--compact")
+        self.env["CODEX_THREAD_ID"] = str(uuid.uuid4())
+        self.assertFalse(self.cli("current")["session_available"])
+        self.cli("release", task["lease"], error="expired or different")
+        del self.env["CODEX_THREAD_ID"]
+        self.git("switch", "-qc", "changed", cwd=task["path"])
+        self.cli("current", error="branch changed")
+        self.cli("release", task["lease"], error="branch changed")
+
+    def test_same_chat_concurrent_requests_reserve_once(self):
+        self.env["CODEX_THREAD_ID"] = str(uuid.uuid4())
+
+        def reserve(index):
+            return subprocess.run([CLI, "work", "codex", f"task/{index}", "--compact"],
+                                  env=self.env, cwd=self.repo, text=True, capture_output=True,
+                                  timeout=20, check=False)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(reserve, range(4)))
+        self.assertEqual(sum(r.returncode == 0 for r in results), 1)
+        for result in results:
+            if result.returncode:
+                self.assertIn("twiggle current", result.stderr)
+        self.assertEqual(self.cli("status", "--json")["pool"], 1)
+        self.cli("release", self.cli("current")["lease"])
+
+    def terminal(self, *args, reply=None, before_reply=None, success=False):
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        with subprocess.Popen([CLI, "recover", *args], env=self.env, cwd=self.repo, stdin=slave,
+                              stderr=slave, stdout=subprocess.PIPE, text=True) as proc:
+            output = b""
+            try:
+                if reply is not None:
+                    deadline = time.monotonic() + 8
+                    while b"Enter cancels" not in output:
+                        self.assertTrue(select.select([master], [], [], max(0, deadline - time.monotonic()))[0])
+                        output += os.read(master, 4096)
+                    if before_reply:
+                        before_reply()
+                    os.write(master, (reply + "\n").encode())
+                stdout, _ = proc.communicate(timeout=10)
+                while select.select([master], [], [], 0)[0]:
+                    output += os.read(master, 4096)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+        self.assertEqual(proc.returncode, 0 if success else 1, output)
+        return stdout + output.decode()
+
+    @unittest.skipUnless(shutil.which("lsof"), "terminal recovery requires lsof")
+    def test_legacy_terminal_recovery_requires_confirmation_and_clean_checkout(self):
+        task = self.cli("work", "claude", "task/legacy")
+        data = json.loads(self.registry.read_text())
+        slot = data["slots"][task["id"]]
+        slot.pop("source")  # Pre-upgrade registry, without host-session binding.
+        self.registry.write_text(json.dumps(data))
+        owner = slot["owner"]
+        result = subprocess.run([CLI, "recover"], input=owner + "\n", capture_output=True, text=True,
+                                env=self.env, cwd=self.repo, check=False, timeout=10)
+        self.assertIn("interactive terminal", result.stderr)
+        self.assertIn("cancelled", self.terminal(reply=""))
+        self.assertIn("cancelled", self.terminal(reply=task["id"]))
+        path = Path(task["path"])
+        (path / "README").write_text("unpreserved")
+        self.assertIn("changes", self.terminal(reply=owner))
+        self.assertEqual((path / "README").read_text(), "unpreserved")
+        self.git("restore", "README", cwd=path)
+        output = self.terminal("task/legacy", reply=owner, success=True)
+        self.assertIn("released", output)
+        self.assertNotIn(task["lease"], output)
+        self.assertEqual(self.cli("status", "--json")["available"], 1)
+        self.assertEqual(self.git("rev-parse", "task/legacy"), task["base"])
+
+    @unittest.skipUnless(shutil.which("lsof"), "terminal recovery requires lsof")
+    def test_recovery_refuses_host_sessions_and_active_commands(self):
+        host = self.cli("start", "claude", "task/host", "--reserve-only", "--base", "main")
+        self.assertIn("created by work", self.terminal("task/host"))
+        self.cli("release", host["session"])
+        task = self.cli("work", "codex", "task/active")
+        self.env["CODEX_THREAD_ID"] = str(uuid.uuid4())
+        self.assertIn("outside the agent", self.terminal())
+        del self.env["CODEX_THREAD_ID"]
+        command = "import sys; print('ready', flush=True); sys.stdin.read()"
+        with subprocess.Popen([CLI, "run", task["lease"], "--", sys.executable, "-c", command],
+                              env=self.env, cwd=self.repo, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) as proc:
+            try:
+                self.assertTrue(select.select([proc.stdout], [], [], 10)[0])
+                self.assertEqual(proc.stdout.readline().strip(), "ready")
+                self.assertIn("busy", self.terminal())
+            finally:
+                proc.communicate(timeout=10)
+        self.cli("release", task["lease"])
+
+    @unittest.skipUnless(shutil.which("lsof"), "terminal recovery requires lsof")
+    def test_terminal_cannot_target_ordinary_or_reassigned_leases(self):
+        task = self.cli("work", "claude", "task/old")
+        other = self.cli("acquire", "task/manual", "--owner", "claude:01234567")
+        self.assertIn("expected one reservation", self.terminal())
+        self.assertIn("created by work", self.terminal("task/manual"))
+        owner = json.loads(self.registry.read_text())["slots"][task["id"]]["owner"]
+        replacement = {}
+
+        def reassign():
+            self.cli("release", task["lease"])
+            replacement.update(self.cli("work", "codex", "task/new"))
+
+        self.assertIn("expired lease", self.terminal("task/old", reply=owner, before_reply=reassign))
+        self.assertEqual(replacement["id"], task["id"])
+        for item in (replacement, other):
+            self.assertEqual(self.cli("check", item["lease"])["branch"], item["branch"])
+            self.cli("release", item["lease"])

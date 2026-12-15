@@ -32,7 +32,13 @@ request like “Fix checkout validation and add a test”:
 2. For a new independent edit, `git config --local --bool --default false --get twiggle.enabled`
    must print `true`. Otherwise follow the project's usual workflow, unless
    the user specifically requests Twiggle. Do not enable it yourself.
-3. From the primary checkout run `twiggle work HOST task/checkout-validation --task "checkout validation tests"`.
+3. Before reserving, run `twiggle current` in this conversation. If it
+   returns a `lease`, verify the branch and path belong to this task and
+   use it instead of allocating again. If it belongs to a different task,
+   stop and clarify. For a **new** task with no reservation, run
+   `twiggle work HOST task/checkout-validation --compact --task "checkout validation tests"`
+   from the primary checkout. Keep the complete short receipt; never pipe
+   it through `head`, `grep` or a field filter that drops `lease`.
    Replace `HOST` with `claude`, `codex`, `codex-app` or `opencode`. Choose a
    unique, short branch and a non-sensitive hint. This uses local `HEAD`;
    uncommitted files stay in the original checkout. Use `--cold` for plain
@@ -49,6 +55,16 @@ request like “Fix checkout validation and add a test”:
    Report the branch, path and checks. Keep unfinished edits for follow-ups;
    when finished and preserved, release from the original checkout. A
    `work` lease has no launcher. The chat owns its cleanup.
+
+**If the receipt is lost or truncated:** run `twiggle current` again in
+the original chat. Use its private `lease` (including the `@chat-` prefix)
+for `check`, `run`, `stop` and `release` after verifying the task. No need
+to ask the user for a token. If the lease is null or the check fails for
+an existing task, stop. Never guess from a slot ID, repeat `work`, read
+the private registry, set host identity variables, or use `gc` to recover.
+For an abandoned task only, tell the user to close its writers and run
+`twiggle recover BRANCH` themselves in a separate terminal at the primary
+checkout. Never answer that confirmation for them.
 
 If the user asks about setup, `twiggle setup --check` verifies the personal
 skill links and rules. `twiggle setup` installs them; `twiggle enable` and

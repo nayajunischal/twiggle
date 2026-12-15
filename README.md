@@ -39,6 +39,12 @@ approve the requested Git and worktree access. Ask for the branch, path
 and test result. Uncommitted edits stay there for follow-ups. Questions
 need no checkout; a dedicated host worktree stays with its host.
 
+**Lost the reservation message?** Keep talking in the same chat. The
+skill uses `twiggle current` to find that conversation's workspace when
+the client supplies a session ID. If the chat is gone, close its writers
+and run `twiggle recover` in a separate terminal from the primary checkout.
+Verify the branch, directory and owner before confirming. [Recovery guide](docs/use-cases.md#lost-chat-receipt)
+
 [Tested with ordinary prompts](benchmarks/README.md#ordinary-chat-validation):
 Claude Code (interactive), Codex CLI and OpenCode each fixed and tested a
 typo outside the primary checkout. Codex App shares the Codex setup; its

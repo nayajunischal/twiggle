@@ -72,6 +72,9 @@ flowchart TD
     enabled -->|Yes| skill["Load skill in this conversation"]
     skill --> existing{"Already assigned?"}
     existing -->|Private lease| check["Check current owner, branch and path"]
+    existing -->|Lost receipt| current{"current: same chat and lease?"}
+    current -->|Yes| check
+    current -->|No| review["Stop. Operator can recover after writers close"]
     existing -->|Dedicated host checkout| host["Keep the host's lifecycle"]
     existing -->|New task on primary| work["work: reserve from committed HEAD"]
     work --> check
@@ -88,6 +91,29 @@ caller is in the primary checkout. The reservation transaction rejects
 a concurrent handoff of that checkout. The owner label names the host;
 the lease stays private to the chat. With no launcher watching the
 conversation, there is no automatic cleanup on chat exit.
+
+### Chat recovery and reuse
+
+`work` uses a single supported host session variable when present. It
+stores a lease-keyed HMAC of the variable name and session ID in the
+same journal entry as the reservation. The native ID isn't stored in
+this binding. The writer lock covers both duplicate detection and the
+pending reservation, so two calls from one identified chat cannot each
+claim a slot. Different chats in the same client can work concurrently.
+
+`current` matches the calling environment against active `work` entries
+in this clone and verifies the Git registration and branch. It returns
+`@chat-` plus a prefix of the per-lease digest. Using the handle requires
+both a matching environment and that generation of the lease. Release
+clears the binding. Reusing the same directory, even in the same chat,
+produces a different handle. This coordinates cooperating clients on one
+machine; the shell environment is not authentication against another
+process with the same user's access to the private registry.
+
+For lost chats, `recover` validates the exact reservation under a read
+lock, drops the lock before prompting, then passes the **original token**
+to normal release. Concurrent reassignment therefore invalidates the
+confirmation. No public report contains the binding or private handle.
 
 ## Resource model
 

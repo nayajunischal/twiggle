@@ -67,6 +67,32 @@ the remaining leases released. The [terminal tests](../tests/test_dashboard.py)
 cover keyboard controls, permission to change clone routing, private
 lease redaction, shell restoration and redirected output.
 
+## Lost receipt validation
+
+The [chat recovery tests](../tests/test_chat_recovery.py) use temporary Git
+repositories and synthetic host session IDs. They require no login. Run:
+
+```sh
+python3 -m unittest discover -s tests -p test_chat_recovery.py -v
+```
+
+In a separate local check of the installed CLI, five concurrent writers
+ran `work --compact` with stdout discarded. Each used `current` from a
+new process with the same synthetic session ID, verified the branch and
+path with `check`, then released its workspace. The second wave rotated
+host labels and generated new session IDs.
+
+| Wave | Receipts recovered | Distinct directories | Directories reused | Available at end |
+| --- | ---: | ---: | ---: | ---: |
+| First | 5/5 | 5 | 0 | 5 |
+| Second | 5/5 | 5 | 5 | 5 |
+
+The primary checkout's uncommitted note survived both waves. Four racing
+requests with **one** synthetic conversation ID produced only one
+reservation in the regression suite. These results exercise the CLI
+protocol; whether a particular client exports a session ID depends on
+its version and shell environment.
+
 ## Signed-in client validation
 
 The separate [agent session probe](agent_sessions.py) exercises installed

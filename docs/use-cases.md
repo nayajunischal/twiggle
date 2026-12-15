@@ -295,6 +295,29 @@ in place. It does not clone virtual environments or promise compatibility
 after a toolchain change. Use the same pattern with project-approved pnpm,
 Yarn or Poetry commands. Do not copy mutable dependencies between writers.
 
+## Lost chat receipt
+
+If a tool filtered the response or a conversation lost context, ask the
+**same chat**: “Run `twiggle current`, verify the branch and path, and
+continue using that reservation.” The returned `lease` works with `check`,
+`run` and `release`. The full token is not needed. If no matching receipt
+is available, don't reserve another branch to get back to the old one.
+
+If the original chat is no longer usable:
+
+1. Preserve any edits and close the chat and other writers using the task.
+2. In a separate terminal at the primary checkout, run `twiggle status`.
+3. Run `twiggle recover` for one reservation, or `twiggle recover task/example`
+   to select the exact branch when there are several.
+4. Check the directory, branch and owner. Type the displayed owner to
+   confirm the task is closed, or press Enter to cancel.
+5. Verify `twiggle status` shows the clean workspace as `available`.
+
+Recovery only returns a safe directory to the pool. It never discards
+edits, stops a process or attaches a new writer. If a check fails, review
+the original reservation. `gc` is for idle slots; it cannot release one.
+For a task created with `start`, use the [launcher guide](agent-launchers.md#recovery-and-troubleshooting).
+
 ## Interrupted work or a reused path
 
 Run `check` before editing. If a lease is still valid, follow the [host

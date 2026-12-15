@@ -39,7 +39,9 @@ static guide and exit. For scripts use `status --json` or `doctor --json`.
 | `setup --check` | Read-only. Prints `Ready` or `Absent` per destination; exits 1 if incomplete or conflicting. |
 | `setup --remove` | Unlink matching skill symlinks and remove intact rule blocks. Conflicting links or edited blocks require manual review. |
 | `enable` / `disable` | Set `twiggle.enabled` in local Git config for this clone and its worktrees. Returns `enabled`, `scope` and `root`. Existing reservations survive. |
-| `work HOST BRANCH [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, starting at **local HEAD** by default. Returns `acquire` JSON with a private `lease`. No host launch, fetch or dependency install. |
+| `work HOST BRANCH [--compact] [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, starting at **local HEAD** by default. Returns `acquire` JSON with a private `lease`, or a short receipt with `--compact`. No host launch, fetch or dependency install. |
+| `current` | Read-only lookup in the original chat. Returns a private chat handle in `lease`, plus `id`, `path`, `branch` and `running`. No match returns `lease: null` and `session_available`. |
+| `recover [BRANCH]` | Operator-only fallback to release a clean, abandoned chat workspace. Requires a separate interactive terminal, `lsof` and confirmation of the displayed owner. Specify the exact branch if several reservations exist. |
 
 `work` is for an already open conversation. It generates an owner label
 and refuses linked worktrees and inherited `TWIGGLE_SESSION` values. A
@@ -49,6 +51,30 @@ use the returned lease. Unlike `start`, there is no host ticket, automatic
 pause or `resume --conversation` binding. Resume in the same chat and check
 the lease before the next edit.
 
+### Chat receipts
+
+Use `work --compact` inside a chat. Its JSON contains `lease`, `id`,
+`branch`, `path` and `action`. With a supported session ID the lease is an
+`@chat-…` handle. Both forms of `work` record the binding, so `current`
+can replace even a completely discarded response. A second `work` in
+the same identified chat and clone is refused until release. The full
+`work` response still contains the original random token for compatibility.
+
+If the shell lacks a usable session ID, `--compact` includes a private
+random token instead. Keep it for later turns. `current` cannot infer
+ownership from an owner label, branch, directory, or there being only
+one reservation. `session_available: false` indicates missing, invalid
+or ambiguous session context. Disabling new chat routing still allows
+an existing reservation to be checked or released.
+
+`recover` releases through the normal checks and **never prints the lease**.
+It only works from the primary checkout, outside agent sessions, with
+interactive input and stderr. Enter cancels. It refuses borrowed checkouts,
+launcher sessions, busy commands, pending operations and newly recorded
+manual acquisitions. Legacy reservations have no command marker; only the
+old `HOST:xxxxxxxx` owner format is eligible. Verify ownership yourself.
+See [lost chat receipt](use-cases.md#lost-chat-receipt).
+
 ## Identifiers and output
 
 | Name | Meaning |
@@ -56,7 +82,7 @@ the lease before the next edit.
 | `BRANCH` | A new literal Git branch name, unique in the clone. The branch survives release. |
 | `REF` | A local revision that resolves to a commit. A full commit ID pins a batch to the same code. |
 | `ID` | A public slot identifier. Stable across uses of that directory. Only `gc --remove` selects by ID. |
-| `LEASE` | The private, random 32-hex-character token returned by `work` or `acquire`, or a local `@` session handle from `start`. One reservation only. |
+| `LEASE` | The private 32-hex token from `work` or `acquire`, a chat-bound `@chat-…` handle, or a local `@` launcher ticket from `start`. One reservation only. |
 | `HOST` | `claude`, `codex`, `codex-app` or `opencode`. |
 | `OWNER` | A label for `inspect` and `status`, typically `tool:session`. A label cannot authorize a command. |
 

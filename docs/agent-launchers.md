@@ -15,8 +15,9 @@ agent to check `git config --local --bool --default false --get twiggle.enabled`
 before editing. Only `true` activates the [skill](../skills/twiggle/SKILL.md)
 for ordinary requests.
 
-For an independent edit from the primary checkout, the **agent** calls
-`twiggle work HOST task/receipt-total`, checks the private lease and
+For an independent edit from the primary checkout, the **agent** checks
+`twiggle current` first. If no reservation exists for the new task it calls
+`twiggle work HOST task/receipt-total --compact`, checks the private lease and
 works at the returned path. `work` uses the current **committed** `HEAD`
 unless a different local base is requested. Shell `cd` doesn't move the
 editor or the next tool. The agent must use the new directory for each
@@ -41,10 +42,17 @@ is missing from the client's PATH, it can use
 Keep the conversation for follow-up edits. Ask the agent to check its
 existing lease before continuing and release it once the work is preserved.
 `work` has no attached launcher, so closing the chat won't clean up.
-The public slot ID cannot recover a lost lease. If the chat is lost,
-confirm the writer has stopped and match the task, branch and path in
-the private registry locally before recovering the reservation. A host
-that has already created a dedicated worktree keeps its own lifecycle.
+If a tool truncated the receipt, the agent can run `twiggle current` again
+in the same chat. A public slot ID is never a lease. If the chat is lost
+or the client supplies no session ID, use [interactive recovery](use-cases.md#lost-chat-receipt)
+after closing the writers. A host-created dedicated worktree keeps its
+own lifecycle.
+
+Session matching uses the shell's `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`
+(CLI or App), or `OPENCODE_SESSION_ID` when available. The desktop or a
+shared server may omit it. Don't set these variables yourself. A new
+conversation, a fork with a different ID or conflicting host variables
+cannot retrieve the original receipt. Reopen the original chat if possible.
 
 **Undo:** `twiggle disable` stops new chat routing in the current clone.
 `twiggle setup --remove` removes the matching personal skill links and

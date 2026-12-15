@@ -1,14 +1,21 @@
 """Personal skill discovery and clone-local opt-in for an already open agent."""
 
+import hmac
 import os
+import re
 import secrets
+import shutil
+import sys
 import tempfile
 from pathlib import Path
 
+from agents import HOSTS
 from discovery import Refused, git
 
 SKILL = Path(__file__).resolve().parents[1]
 KEY = "twiggle.enabled"
+SESSION_VARS = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID",
+                "codex-app": "CODEX_THREAD_ID", "opencode": "OPENCODE_SESSION_ID"}
 BEGIN = b"<!-- twiggle:begin -->"
 END = b"<!-- twiggle:end -->"
 RULE = b"""
@@ -36,6 +43,71 @@ def configure(reg, on):
     return {"enabled": enabled(reg), "scope": "clone", "root": str(reg.root)}
 
 
+def identity(host=None):
+    """Only use one unambiguous, host-supplied chat ID. Never infer from cwd or PID."""
+    sources = {name for name in SESSION_VARS.values() if os.getenv(name)}
+    if len(sources) != 1 or os.getenv("TWIGGLE_SESSION"):
+        return None
+    name = sources.pop()
+    if host and SESSION_VARS[host] != name:
+        return None
+    value = os.environ[name]
+    pattern = (r"ses_[a-zA-Z0-9_-]{16,128}" if name == "OPENCODE_SESSION_ID" else
+               r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+    if re.fullmatch(pattern, value):
+        return f"{name}:{value}".encode()
+    return None
+
+
+def binding(token, session):
+    # Including the private lease makes this unlinkable across reservations and
+    # invalidates the binding even if an older CLI reuses a slot with stale fields.
+    return hmac.digest(token.encode(), session, "sha256").hex()
+
+
+def bound_slot(reg, session):
+    """Called under the registry lock. Pending transitions also exclude a second work."""
+    matches = [(key, slot) for key, slot in reg.slots.items() if slot.get("lease") and slot.get("source") == "work"
+               and slot.get("chat") and not slot.get("agent") and not slot.get("borrowed")
+               and secrets.compare_digest(slot["chat"], binding(slot["lease"], session))]
+    if len(matches) > 1:
+        raise Refused("ambiguous chat reservations; review twiggle status")
+    return matches[0] if matches else None
+
+
+def handle(token, session):
+    return "@chat-" + binding(token, session)[:24]
+
+
+def verified_chat(reg, session):
+    match = bound_slot(reg, session) if session else None
+    if match and reg.find_lease(match[1]["lease"])[0] != match[0]:
+        raise Refused("chat reservation mismatch")
+    return match
+
+
+def current(reg):
+    session = identity()
+    with reg.locked(read_only=True):
+        match = verified_chat(reg, session)
+        if not match:
+            return {"lease": None, "session_available": bool(session)}
+        key, slot = match
+        return {"lease": handle(slot["lease"], session), "id": key, "branch": slot["branch"],
+                "path": slot["path"], "running": reg.busy(key)}
+
+
+def resolve_chat(reg, name):
+    session = identity()
+    with reg.locked(read_only=True):
+        match = verified_chat(reg, session)
+        if match:
+            token = match[1]["lease"]
+            if name == handle(token, session):
+                return token
+    raise Refused("expired or different chat handle; check twiggle current in the original chat")
+
+
 def work(reg, args, acquire):
     if not enabled(reg):
         raise Refused("chat workspaces are off for this clone; the user can run twiggle enable")
@@ -45,7 +117,53 @@ def work(reg, args, acquire):
         if reg.root != reg.primary:
             raise Refused("use the existing task checkout; work starts only from the primary checkout")
     args.owner = f"{args.host}:{secrets.token_hex(4)}"
-    return acquire(reg, args)
+    args.chat_identity = identity(args.host)
+    result = acquire(reg, args)
+    if not args.compact:
+        return result
+    token = result["lease"]
+    return {"lease": handle(token, args.chat_identity) if args.chat_identity else token,
+            "id": result["id"], "branch": result["branch"], "path": result["path"], "action": result["action"]}
+
+
+def recover(reg, branch, release):
+    """Human fallback for an abandoned work reservation, including pre-binding versions."""
+    if (not sys.stdin.isatty() or not sys.stderr.isatty() or os.getenv("TWIGGLE_SESSION")
+            or any(os.getenv(name) for name in SESSION_VARS.values())):
+        raise Refused("recovery requires a separate interactive terminal outside the agent")
+    if not shutil.which("lsof"):
+        raise Refused("recovery requires lsof for listener checks")
+    with reg.locked(read_only=True):
+        if reg.root != reg.primary:
+            raise Refused("run recovery from the primary checkout")
+        candidates = [(key, slot) for key, slot in reg.slots.items()
+                      if slot.get("lease") and (branch is None or slot.get("branch") == branch)]
+        if len(candidates) != 1:
+            raise Refused("expected one reservation; inspect status and specify twiggle recover BRANCH")
+        key, slot = candidates[0]
+        owner = slot.get("owner") or ""
+        host, _, suffix = owner.partition(":")
+        # Older work entries have no chat field. Only admit the original work
+        # owner format; a matching label alone is never release authorization.
+        if (slot.get("source", "work") != "work" or slot.get("agent") or slot.get("borrowed")
+                or host not in HOSTS or not re.fullmatch(r"[0-9a-f]{8}", suffix)):
+            raise Refused("recovery is only for chat reservations created by work")
+        token = slot["lease"]
+        if reg.find_lease(token)[0] != key or reg.host_busy(key) or reg.busy(key):
+            raise Refused("reservation mismatch or workspace still busy")
+        print(f"Checkout: {slot['path']!a}\nBranch:   {slot['branch']!a}\nOwner:    {owner}",
+              file=sys.stderr)
+    # Do not hold the registry lock across human input. Reuse only the exact
+    # token just validated, even if someone reassigns the slot while we wait.
+    print("After closing the chat and all writers, type the owner above to release (Enter cancels): ",
+          end="", file=sys.stderr, flush=True)
+    try:
+        confirmed = sys.stdin.readline().rstrip("\r\n")
+    except KeyboardInterrupt:
+        confirmed = ""
+    if confirmed != owner:
+        raise Refused("recovery cancelled")
+    return release(reg, token)
 
 
 def locations():

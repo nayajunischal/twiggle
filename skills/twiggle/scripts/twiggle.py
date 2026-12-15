@@ -269,15 +269,23 @@ def acquire(reg, args):
     token = secrets.token_hex(16)
     while True:
         with reg.locked():
-            if args.action == "work" and any(s["path"] == str(reg.root) for s in reg.slots.values()):
-                raise Refused("primary checkout already leased; check the existing reservation")
+            if args.action == "work":
+                from integration import binding, bound_slot
+
+                if any(s["path"] == str(reg.root) for s in reg.slots.values()):
+                    raise Refused("primary checkout already leased; check the existing reservation")
+                if args.chat_identity and bound_slot(reg, args.chat_identity):
+                    raise Refused("this chat already has a reservation; run twiggle current")
             if any(s.get("lease") and s["branch"] == branch for s in reg.slots.values()):
                 raise Refused("task branch is already reserved")
             key, candidate, action = choose(reg, summary, skipped, handoff=args.handoff,
                                             cold=args.cold, fresh=args.fresh, needs=needs)
             previous = reg.slots.get(key)
-            slot = dict(candidate, branch=branch, owner=args.owner, lease=token,
-                         updated=int(time.time()), base=base, setup=fingerprint, cold=args.cold, needs=needs)
+            slot = dict(candidate, branch=branch, owner=args.owner, lease=token, source=args.action,
+                          updated=int(time.time()), base=base, setup=fingerprint, cold=args.cold, needs=needs)
+            slot.pop("chat", None)
+            if args.action == "work" and args.chat_identity:
+                slot["chat"] = binding(token, args.chat_identity)
             if args.action == "start":
                 slot["agent"] = args.agent
             pending = reg.begin(key, slot, "acquire")
@@ -373,6 +381,8 @@ def release(reg, token):
     agent = slot.pop("agent", None)
     if not borrowed:
         slot.update(lease=None, owner=None, updated=int(time.time()), head=info["HEAD"])
+        slot.pop("source", None)
+        slot.pop("chat", None)
         slot.pop("needs", None)
         slot.pop("npm_used", None)
     reg.finish(key, pending, None if borrowed else slot, counts={"released": 1})
@@ -765,11 +775,15 @@ def main():
     setup_mode.add_argument("--remove", action="store_true", help="remove this installation's links and rules")
     commands.add_parser("enable", help="use Twiggle for coding chats in this clone")
     commands.add_parser("disable", help="turn off automatic chat routing in this clone")
+    commands.add_parser("current", help="find this chat's reservation without exposing its raw lease")
+    recovery = commands.add_parser("recover", help="interactively release a closed chat's lost reservation")
+    recovery.add_argument("branch", nargs="?", help="exact task branch; required for multiple reservations")
     work = commands.add_parser("work", help="reserve a workspace for an existing chat in an enabled clone")
     work.add_argument("host", choices=agents.HOSTS)
     work.add_argument("branch", help="new task branch")
     work.add_argument("--base", default="HEAD", help="local starting revision (default: HEAD)")
     work.add_argument("--task", help="short non-sensitive setup hint")
+    work.add_argument("--compact", action="store_true", help="short receipt with a chat-bound handle when available")
     allocation_options(work.add_mutually_exclusive_group())
     work.set_defaults(handoff=False)
     commands.add_parser("inspect", help="read-only inventory and environment discovery")
@@ -855,7 +869,12 @@ def main():
     base = "HEAD" if args.action == "inspect" else getattr(args, "base", None)
     reg = Registry(args.directory, base)
     if hasattr(args, "lease"):
-        args.lease = agents.resolve_ticket(reg, args.lease)
+        if args.lease.startswith("@chat-"):
+            from integration import resolve_chat
+
+            args.lease = resolve_chat(reg, args.lease)
+        else:
+            args.lease = agents.resolve_ticket(reg, args.lease)
     if args.action == "start":
         result = agents.start(reg, args, acquire, release)
         if isinstance(result, int):
@@ -892,6 +911,14 @@ def main():
         from integration import work
 
         output = work(reg, args, acquire)
+    elif args.action == "current":
+        from integration import current
+
+        output = current(reg)
+    elif args.action == "recover":
+        from integration import recover
+
+        output = recover(reg, args.branch, release)
     elif args.action == "stop":
         output = stop_live(reg, args.lease)
     elif args.action == "acquire":
