@@ -104,6 +104,16 @@ request and returns host JSON. Keep handles and host output private.
 
 ## Decide before allocating
 
+Use the smallest level: read in place, edit with `--cold`, test selected
+components, preview one app or run the full stack. For explicit checks use
+`preflight --level test|preview|full` with the same keys and services as the
+eventual `run --level` command. Use `--level test --prepare-part PART` only
+for authorized missing setup. A matching record skips the command. When
+`provisioning.headroom` is false, defer setup and new live commands. A
+prepared targeted test can still run. For `preview` or `full`, declare
+`--services none` only for service-free apps. Use `--isolated` with named
+engines only after verifying the app's routing. Never bypass a deferral.
+
 Before costly setup, run `twiggle preflight --json` with the relevant task
 hint or `--needs` keys. For previews add `--live`, for example
 `twiggle preflight "full stack preview" --live --json`. For a new reservation, review
