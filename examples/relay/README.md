@@ -1,7 +1,8 @@
 # Relay — a disposable support desk
 
 Relay is the multi-service fixture for [workspace allocation](../../benchmarks/relay.md)
-and [service reuse](../../benchmarks/services.md).
+and [service reuse](../../benchmarks/services.md). The [Phase 8.6 run](../../benchmarks/performance.md)
+compares all five allocation and service strategies on this app.
 Create an urgent ticket, generate a shift handoff, then resolve the ticket
 and generate another sheet. Each handoff is a real Celery job that queries
 PostgreSQL. Redis holds the queue and caches results for ten minutes.

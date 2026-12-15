@@ -94,6 +94,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [runtime.py](../skills/twiggle/scripts/runtime.py) | Live permit allocation, port discovery and launch compatibility |
 | [guardian.py](../skills/twiggle/scripts/guardian.py) | One live process group, controller loss detection, shutdown and service teardown |
 | [processes.py](../skills/twiggle/scripts/processes.py) | Listener attribution, process and disk samples, pre-switch listener checks |
+| [timings.py](../skills/twiggle/scripts/timings.py) | Opt-in, process-local child, lock and flush timings on stderr |
 | [services.py](../skills/twiggle/scripts/services.py) | Local Docker pools, isolated logins, batch holds and recovery |
 | [demo.py](../skills/twiggle/scripts/demo.py) | Disposable two-task demonstration with a Python virtual environment |
 
@@ -117,7 +118,9 @@ records its starting branch and commit, and restores them on release.
     <slot-id>.host                 foreground launcher lock
     <slot-id>.run                  setup, command or verification lock
     fetch.lock, fetch.json         coalesce overlapping origin fetches
+    inputs.json                    one versioned, checksummed commit profile
     profile.json                   last setup fingerprint and script names
+    scan-<uid>-<tool>.join          transient join point, unlinked before probing
     prewarm.lock                   one prewarming coordinator at a time
     npm-snapshot.lock              exclusive publisher or concurrent readers
     npm-snapshot/                  compatibility marker and node_modules/
@@ -163,15 +166,18 @@ sequenceDiagram
     T-->>A: Saved branch and commit, expired handle
 ```
 
-1. Resolve the base to a commit. Concurrent default-base requests can share a
+1. Resolve the base to a commit. A pinned local base can be resolved in
+   the same Git read that locates the clone. Concurrent default-base requests can share a
    successful `origin` fetch. A later request fetches again. A pinned `--base`
    needs no network access.
 2. Rank idle candidates. With `--needs`, maximize matching dependencies and
    minimize unused ones. Otherwise prefer compatible npm setup, then a
    matching general setup, then unprepared slots. Prefer recent returns on
    ties. Source-only tasks favor unprepared or new slots. `--fresh` skips reuse.
-3. Under the registry writer lock, reserve a slot before Git writes. Save
-   through a temporary file, flush, `fsync` and atomically replace JSON.
+3. Under the registry writer lock, reserve a slot before Git writes. Only
+   allocating a new path needs the primary checkout location at selection
+   time. Git's `switch -c` and `worktree add -b` reject existing branches.
+   Save through a temporary file, flush, `fsync` and atomically replace JSON.
    Expensive Git operations run outside this lock, so another agent can work
    while a checkout hook waits.
 4. Verify the registration, real path, marker, detached commit, preserving
@@ -260,6 +266,20 @@ Discovery hashes the names, modes and Git object IDs of committed setup
 inputs. Working edits to those inputs invalidate preparation hints.
 `run --prepare` clears prior success first and records only successful setup
 with unchanged recognized inputs. It does not snapshot arbitrary environments.
+
+The registry keeps one `inputs.json` entry indexed by format version and
+full commit ID. Acquisition and prewarming can publish it atomically.
+Reads verify the checksum before using the committed file list, component
+fingerprints and manifest object IDs. A cache miss, invalid entry or Git
+replacement ref falls back to `ls-tree`. Replacement refs also bypass the
+script-name cache. Neither file substitutes for verifying the checkout,
+uncommitted changes, lease, tool context or installed directory identity.
+
+`inspect` overlaps committed discovery, working-tree status and worktree
+inventory. The inventory reads one Git listing and validates up to four
+slots concurrently against the same locked journal. The [timings flag](cli.md#command-timings)
+can trace direct children, including concurrent invocations, without storing
+their arguments or output.
 
 [Component matching](../skills/twiggle/scripts/components.py) tracks root
 `node_modules` and `.venv` separately, plus explicitly scoped installation
@@ -444,6 +464,15 @@ slot is skipped or refused; `status` marks an otherwise available slot for
 review. There is no cross-command process cache. Without `lsof`, `doctor`
 reports missing coverage. A scan is a sample, not a lock on independent
 writers or an assurance that a port will stay free.
+
+Switches in one clone can share the same probe. Each joins a file scoped
+to the user and `lsof` path. One writer takes its exclusive lock, allows
+15 ms for peers to join and **unlinks the file before starting `lsof`**.
+Only open descriptors from before that cutoff can read its per-checkout
+decisions. A later writer opens a new file, even if the old probe is still
+running. A missing or partial decision blocks switching. After one second
+of contention a waiter can run its own probe. The registry lock is free
+during this work. Dashboard samples and `gc` open-file checks stay independent.
 
 ### Scheduled admission
 

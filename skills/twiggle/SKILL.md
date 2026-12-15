@@ -9,16 +9,19 @@ compatibility: macOS or Linux, Git 2.35+, Python 3.9+. Listener checks and slot 
 Treat the task branch, working directory and running services as separate resources.
 The bundled CLI coordinates cooperating sessions of the same Git clone.
 
-In examples, `twiggle` means `python3 "/absolute/path/to/this/skill/scripts/twiggle.py"`.
+In examples, `twiggle` means `python3 -S "/absolute/path/to/this/skill/scripts/twiggle.py"`.
 Resolve that path from the directory containing this SKILL.md before switching workspaces.
 Pass `-C "/absolute/path/to/repo"` **before** the command. Use `status --json`
 for a machine-readable summary and `doctor` for local prerequisites. `run`
 forwards program output or returns JSON when reusing an existing live preview.
+To diagnose latency, put `--timings` before the command. Compare the
+`twiggle-timing:` JSON on stderr with wall time. Child events can overlap.
+Keep the full stderr private; it may include a handle or host output.
 
 ## If Twiggle launched this session
 
 When `TWIGGLE_SESSION` and `TWIGGLE_CLI` are present, run
-`python3 "$TWIGGLE_CLI" check "$TWIGGLE_SESSION"` before editing. Match the
+`python3 -S "$TWIGGLE_CLI" check "$TWIGGLE_SESSION"` before editing. Match the
 returned branch and path to the current task. Use the private `@` handle
 in place of `LEASE` below. Do not request a second slot. If the check fails
 or the host cannot access the registry, stop and report the mismatch.

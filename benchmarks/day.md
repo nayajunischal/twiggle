@@ -11,6 +11,8 @@ python3 benchmarks/day.py --waves 10 --seed 713 --json local-day.json
 
 Add `--offline` with populated npm and uv caches. The local images must
 already exist. The fixture never uses a developer's database or checkout.
+The [Phase 8.6 report](performance.md) revisits this workload alongside
+a separate, paced three-server test.
 
 ## Results on Apple Silicon
 

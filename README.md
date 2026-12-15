@@ -144,6 +144,23 @@ and the [three-server benchmark](benchmarks/lifecycle.md). Six writers
 preserved all 120 branches across 20 waves. The independent server stayed
 online through both managed shutdowns.
 
+## Phase 8.6: measure coordination time
+
+```sh
+./twiggle -C "$repo" --timings inspect
+./twiggle -C "$repo" --timings status --json
+```
+
+`--timings` writes a separate [timing record](docs/cli.md#command-timings)
+to stderr. It shows how long Git, listener probes and file locks took.
+The CLI reuses committed setup metadata by commit ID, checks independent
+slots in parallel and lets simultaneous writers share a fresh listener scan.
+
+In [24 paired six-writer batches](benchmarks/performance.md), median warm
+acquisition fell from 1,072 to 774 ms and median release from 732 to 602 ms
+against Phase 8.5 with timing enabled. All 288 branches survived. Both
+versions ran under CPU and memory pressure on one Mac.
+
 ## Launch an agent and resume its conversation
 
 From Twiggle's root, point `-C` at a trusted local project. For example:
@@ -461,7 +478,7 @@ explicit `start` launcher when Twiggle should select the directory first.
 | --- | --- |
 | Source | Up to eight managed slots per clone, created on demand beside the main checkout in `.twiggle-<hash>/`. One active reservation per slot. |
 | Dependencies | Match requested components to recorded setup, committed inputs, local tool context and directory identity. Keep recognized ignored cache directories in place. |
-| Environment profile | Discover common Node, Python, Go, Rust, Ruby, Java, PHP, Compose and Docker files; cache script names and a fingerprint of setup inputs on acquisition. |
+| Environment profile | Discover Node, Python, Go, Rust, Ruby, Java, PHP, Compose and Docker files. Cache one commit's setup inputs and matching script names. Check working edits separately. |
 | Runtime | Up to three concurrent `run --live` commands per clone. Each gets a `TWIGGLE_SLOT` number (1–3). A guardian supervises each pool launch. |
 | Listeners | Report current-user TCP listeners by checkout. Stop only the private process group of a supervised launch; never claim an independently started server. |
 | State | Cooperating apps get per-run local database and cache paths, a namespace, and OS port allocation. |
@@ -475,7 +492,7 @@ copies `.env` files, starts Docker, or applies migrations.
 ### Coordination and recovery
 
 All linked worktrees in the same clone share `<git-common-dir>/twiggle/`. Each
-acquire or release records an exclusive pending entry, performs Git operations
+acquire or release records an exclusive pending entry, performs branch switches
 outside the registry lock, then reopens the registry and replaces only that
 entry after comparing its identity. Independent hooks and branch switches can
 run concurrently. New worktrees serialize only Git registration before

@@ -12,6 +12,9 @@ setup across independently locked npm, npm workspace and uv projects.
 [Phase 8.5: process lifecycle](lifecycle.md) rotates six writers while
 two managed previews and one independent Finch server stay online. It
 times listener checks, tests controller loss and verifies shutdown scope.
+[Phase 8.6: performance engineering](performance.md) compares batch and
+per-writer percentiles, counts child processes and revisits the earlier
+workloads with current safeguards enabled.
 
 How much work does Twiggle save when five agents share a clone and two need live
 previews? This runs real Git, npm, Node.js and SQLite processes against

@@ -40,7 +40,8 @@ the app at its root and a prepared managed lease:
 
 Leave `PORT` and `FINCH_DB` unset for a private port and database. See
 the [three-server test](../../benchmarks/lifecycle.md) for an example
-that also simulates a lost CLI.
+that also simulates a lost CLI. The [performance tests](../../benchmarks/performance.md)
+use the same fixture to profile the CLI and compare six-writer batches.
 
 The benchmarks copy only source files, manifests and tests into disposable
 repositories. The full-stack driver uses separate SQLite files outside the

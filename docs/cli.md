@@ -23,6 +23,29 @@ exit 1. Argument errors exit 2. A successful report can still contain
 `issues`, `review` or `skipped` entries. A host or test can exit nonzero
 while its reservation remains valid.
 
+### Command timings
+
+Add `--timings` **before** the command to emit one `twiggle-timing: ` line
+followed by JSON on stderr when the CLI exits normally. For example:
+
+```sh
+./twiggle -C "$repo" --timings inspect
+./twiggle -C "$repo" --timings check "$session"
+```
+
+The record has `action`, `elapsed_ms` and `events`. Each event is
+`[label, start_ms, duration_ms]`, relative to the end of argument parsing.
+Labels cover direct children (`git.status`, `lsof`, `npm`, `program`, etc.),
+`flock` calls and `fsync`. Overlapping durations do not add up to elapsed
+time. A managed live launch also emits a `guardian` record with its own clock.
+Use an external timer to include interpreter startup, parsing and exit.
+
+Timing records omit arguments, file paths, credentials, child output and
+prompt text. Ordinary stderr can still contain a session handle, messages
+from the host or output from the task. Keep it private. The option does
+not change stdout, launch a daemon or save reports in the registry.
+See [the measurement guide](../benchmarks/performance.md).
+
 ## Discovery
 
 | Command | Result |
@@ -42,6 +65,9 @@ executable. A Git discovery or registry error can stop the report itself.
 `profile` includes `fingerprint`, committed `inputs`, `detected` ecosystems,
 selected `scripts` by name, and `modified_inputs`. A matching
 `preparation_matches` describes recorded setup, not runtime health.
+The last acquired or prewarmed commit can supply cached input metadata.
+`inspect`, `check` and `plan` do not populate this cache. Git still resolves
+the revision for each request; edits are checked separately from the cache.
 
 `status --json` distinguishes the hard `live_limit` from
 `resources.scheduled_limit`. `resources.pressure` flags disk, CPU and memory

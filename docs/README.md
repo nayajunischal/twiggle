@@ -25,6 +25,7 @@ Allocating those resources separately is the main design decision.
 | Can I test a multi-service stack in isolation? | [Relay application](../examples/relay/) and [three-way benchmark](../benchmarks/relay.md) |
 | Can concurrent previews share PostgreSQL and Redis? | [Two previews and a migration](use-cases.md#two-previews-and-a-migration), [service lifecycle](architecture.md#shared-postgresql-and-redis) and [measurements](../benchmarks/services.md) |
 | What is using a port and can I stop it? | [Identify a listener](use-cases.md#who-is-listening-on-port-4310), [read the process sample](cli.md#process-inventory) and [stop a managed launch](cli.md#stop-a-live-command) |
+| Where did the time go? | [Trace a command](cli.md#command-timings), [diagnose a slow batch](use-cases.md#why-did-a-batch-take-so-long) and [compare latency distributions](../benchmarks/performance.md) |
 
 ## Why a pool of ordinary Git worktrees?
 
@@ -68,6 +69,7 @@ every participating writer following the lease protocol.
 | 7. Orchestration | Implemented | Task hints, pressure-aware live queue, timed service holds, opt-in completion, dashboard counters and [six-writer stress test](../benchmarks/day.md). |
 | 8. Monorepo compatibility | Implemented for npm and uv | Locked nested roots, workspace member invalidation, path-aware hints, batched discovery and [mixed-repository benchmark](../benchmarks/monorepo.md). |
 | 8.5. Process lifecycle | Implemented | Listener and resource inventory, checkout guards, lease-scoped shutdown, orphan grace and [sustained rotation](../benchmarks/lifecycle.md). |
+| 8.6. Performance engineering | Implemented | Redacted CLI timings, pinned setup metadata, parallel inspection, shared in-flight scans and [paired benchmarks](../benchmarks/performance.md). |
 | 9. Controlled project pilot | Planned | With explicit approval, compare an existing project's workflow and resource use against its current baseline. |
 | 10. Distribution | Planned | Package the portable skill and CLI, document installation and upgrades, and validate clean installs. |
 
@@ -81,10 +83,10 @@ every participating writer following the lease protocol.
 - Investigate native pnpm, Yarn, uv and Poetry preparation strategies. Today
   Twiggle discovers common inputs and supports explicit `run --prepare`
   commands. Only eligible npm trees have automatic snapshots.
-- Investigate slow releases under pressure. The Phase 3 Mac run acquired
-  five warm slots in about 305 ms. The six-writer Phase 8.5 workload still
-  exceeds 500 ms. Measure the cost of repeated host scans and Git checks
-  before considering a persistent daemon.
+- The six-writer batch still exceeds 500 ms under pressure. Investigate
+  interpreter startup, Git toolchain resolution and checkout latency on
+  different machines. Keep tracking high percentiles, including under
+  memory pressure, before considering a persistent daemon.
 
 ### Phase 5 validation
 
@@ -141,6 +143,12 @@ listener checks with Git validation reduced median acquisition from
 1,133 to 846 ms under pressure. Median release increased from 545 to
 646 ms. The independent preview remained responsive during both managed
 shutdowns.
+
+In [Phase 8.6](../benchmarks/performance.md), six writers preserved all
+288 branches across 24 pairs of waves. Against the instrumented Phase 8.5
+control, median acquisition went from 1,072 to 774 ms and median release
+from 732 to 602 ms. The 95th-percentile release fell from 1,658 to 820 ms.
+The two phases used different runs on a shared machine.
 
 The [tests](../tests/) cover repository protection, leases, concurrency,
 failed transitions, interrupted launches, isolated dependency copies and

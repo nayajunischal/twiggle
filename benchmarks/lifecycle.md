@@ -4,6 +4,9 @@ The [driver](lifecycle.py) keeps three real [Finch](../examples/finch/)
 servers online in a disposable clone. One starts directly in the protected
 primary checkout. Two start through `run --live` on separate pool leases.
 Six additional writers repeatedly fill the rest of the eight-slot pool.
+For the later comparison with command traces and high-percentile timings,
+see [Phase 8.6](performance.md). The historical control below lacks
+`--timings`, so run it without `--profile`.
 
 ## Results on Apple Silicon
 

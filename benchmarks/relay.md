@@ -91,6 +91,9 @@ and requires offline package installs during measurement. Add `--offline`
 to require populated caches from the outset. It requires the two local
 images, records their IDs and disables uv's automatic Python downloads.
 `--waves 1` is a cold-only smoke test. Use at least two waves for reuse.
+Use `--compare-all` to run all five strategies, including the two
+[shared engine lifetimes](services.md), in one rotation. The [Phase 8.6
+comparison](performance.md) uses this mode.
 
 The drivers copy an allowlist of Relay source files into temporary Git
 repositories. They create no worktrees in the Twiggle clone. Each trial

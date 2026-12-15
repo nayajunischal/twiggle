@@ -4,6 +4,8 @@ The [Phase 5 comparison](relay.md#dependency-matching-results) eliminated
 repeated installs but spent most of the warm wave starting and stopping
 services. This experiment keeps the worktree allocator fixed and changes
 how [Relay](../examples/relay/) obtains its databases and queues.
+For the five-strategy run with live supervision and checkout guards,
+see [Phase 8.6](performance.md).
 
 ## Results on Apple Silicon
 

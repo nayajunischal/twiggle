@@ -182,6 +182,23 @@ or releasing. Neither `pause --closed` nor `gc` stops an app.
 The [lifecycle benchmark](../benchmarks/lifecycle.md) reproduces this
 with two managed Finch servers and one independent preview.
 
+## Why did a batch take so long?
+
+Time a read-only request first, then instrument the next operation you
+actually need. For example, when an owner is ready to return a clean slot:
+
+```sh
+time ./twiggle -C "$repo" --timings inspect
+time ./twiggle -C "$repo" --timings release "$session"
+```
+
+Compare the shell's wall time with `elapsed_ms`. A large difference
+includes startup and exit. Long `flock` events indicate time in a lock
+call; `git.status` and `git.switch` include Git's own work. A peer may
+have done the `lsof` scan for this switch. Compare overlapping events by
+their start and end times. Check `status --json` for pressure, and keep
+the original stderr private. See [paired measurements](../benchmarks/performance.md).
+
 ## Two previews and a migration
 
 Suppose three agents have independent prepared Relay leases in the same

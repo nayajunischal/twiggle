@@ -39,6 +39,11 @@ Before launching, Twiggle prints the selected branch, path and a private
 `@` handle to stderr. Keep the handle for the next step. The host inherits
 the terminal, current directory and its existing permission model.
 
+To measure allocation separately from the model, use `--timings` before
+`start` and `--reserve-only` after the branch. This still creates a real
+reservation. Resume or release it normally. A [timed](cli.md#command-timings)
+interactive launch includes the whole foreground session.
+
 | Host | Invocation inside the leased directory | Lifecycle boundary |
 | --- | --- | --- |
 | Claude Code | `claude` with optional `-- PROMPT` | Opens in the process working directory. No additional `--worktree`. |
