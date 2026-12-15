@@ -1,60 +1,99 @@
 # Run a private Twiggle pilot
 
-Use an isolated, opted-in clone and your approved local clients. Keep code,
-logs, paths, credentials and receipts local. The linked fixture checks run
-in disposable repositories, without signing into an agent.
+**Use both Claude Code and Codex CLI.** Open them from the same opted-in
+project's primary checkout. Paste the quoted prompts into the named chats.
+The agents handle reservations. You watch what happens in a third terminal.
+Keep project details and receipts local.
 
-From the pilot's primary checkout, record the branch and existing changes
-with `git status --short --branch`. Run `twiggle status --disk`, then
-`twiggle ui` in a second terminal and press **w**. Note the initial pool
-size, reserved tasks, live count and any independent servers. Restart the
-dashboard after a CLI upgrade. An existing chat can keep its lease.
+| Where | What to do |
+| --- | --- |
+| Terminal 1 · Claude Code | Test the frontend, then run preview A. |
+| Terminal 2 · Codex CLI | Test the backend, then run preview B. |
+| Terminal 3 · You | Note `git status --short --branch` and `twiggle status --disk`. Open `twiggle ui` and press **w** to watch. Press **Enter** on a row for details. |
+
+Start all three in the **project you're testing**. Its branches are separate
+from the branch providing the installed Twiggle commands. Restart an old
+dashboard after changing Twiggle versions. Use the original chats for any
+unfinished reservations. For new tasks use fresh local chats, without a
+host-created worktree. See [chat setup and permissions](agent-launchers.md#use-an-existing-chat).
+
+**Already passed the frontend and backend checks?** Start at
+[release one at a time](#release-one-at-a-time). Skip any chat that has
+already released its slot. If both are already available, go to
+[9.6](#96--two-isolated-live-previews). The
+[Python benchmarks](#optional-fixture-checks) at the end are optional.
 
 ## 9.5 — Two independent development tasks
 
-**Resuming after a blocked release?** If both checks already passed, go
-straight to cleanup. Ask each original writer to recheck its own lease,
-preserve any work you want to keep, undo only its temporary pilot edits,
-and retry `twiggle --timings release LEASE`. Leave ignored dependencies
-and recognized build state in place. A refusal keeps the reservation;
-review the reported path rather than deleting it or forcing cleanup.
+**Question:** Can both agents edit and test at once using the two previously
+prepared environments? Send both prompts before releasing either workspace.
+Use new branch names on repeats. If you have known passing test commands,
+include them in the corresponding chat.
 
-For a fresh run, start two chats at the primary checkout. Give each its
-previously passing test command and a different new branch name.
+**Claude Code · frontend**
 
-| Chat | Allocation | Task |
-| --- | --- | --- |
-| API | `work codex task/pilot-api --compact --needs python` | Add one test for a boundary case in a pure function. Run that test with the prepared interpreter. |
-| UI | `work claude task/pilot-ui --compact` | Add one frontend utility test. Repeat the targeted test and relevant typecheck using the existing install. |
+> Run `twiggle current` first. For a new task with no reservation use
+> `twiggle work claude task/pilot-ui --compact` without task or component
+> flags. Use `twiggle check` with your private receipt to verify the branch,
+> path and `preparation_matches`. Confirm the existing Yarn install.
+> In that worktree only, add one temporary edge-case test for
+> a frontend utility. Run the targeted test and relevant typecheck.
+> Stop if setup is missing. Don't install, start services, commit or push.
+> Report the slot ID, branch, preparation match, results, elapsed time and
+> whether you installed anything. Keep the slot reserved and the lease private.
 
-Prefix commands with `twiggle --timings`. Replace the Python component
-with the recorded `python:DIR` when appropriate. For both chats:
+**Codex CLI · backend** — If the original setup used a scoped Python key,
+replace `python` after `--needs` with that exact key.
 
-> Check `twiggle current` first. Verify the reserved path and preparation
-> before editing. If setup is missing, stop and report the miss. Do not
-> install packages, start services, commit or push. Keep the reservation
-> for review. Report the test outcome and elapsed time without the lease.
+> Run `twiggle current` first. For a new task with no reservation use
+> `twiggle work codex task/pilot-api --compact --needs python`. Use
+> `twiggle check` with your private receipt to verify the branch, path and
+> `matching_components`. Confirm the prepared interpreter. In that worktree
+> only, add one temporary boundary test for a pure Python function. Run it
+> with that environment's own interpreter. Stop if setup is missing. Don't
+> install, start services, commit or push. Report the slot ID, branch,
+> matching components, result, elapsed time and whether you installed
+> anything. Keep the slot reserved and the lease private.
 
-Check `matching_components` for partial setup and `preparation_matches`
-for whole-project setup. Confirm both checks ran in different directories
-on different branches. Release one, verify the other is still reserved,
-then release the second. Pass when both tests passed without a reinstall,
-the initial primary state is intact and both slots are available.
+**What you check:**
 
-**Fixture check:** [Mixed monorepo](../benchmarks/monorepo.md) with
-96 packages and five scripted writers, including TypeScript and Python.
-The [run](../benchmarks/pilot-mixed-macos.json) took 6.949 s cold and
-2.146 s warm. All four dependency users matched on the second wave, all
-five paths were reused and both waves verified the saved commits. The
-regression suite ran concurrently; these are functional observations.
+- [ ] Two distinct slot IDs, paths and branches, one per chat. The primary
+      checkout is `protected`. No new live previews.
+- [ ] Claude reports `preparation_matches: true` and both checks pass.
+- [ ] Codex reports the Python key in `matching_components` and its test
+      passes. `preparation_matches: false` is fine for component-only setup.
+- [ ] Both explicitly confirm zero installs. A passing test alone doesn't
+      prove reuse. Compare IDs with your previous prepared slots if recorded.
 
-```sh
-python3 benchmarks/monorepo.py --offline --packages 96 --trials 3
-```
+### Release one at a time
+
+**Original Claude chat first.** After reviewing the temporary edits, paste:
+
+> Verify this chat's original reservation and branch. Undo only the
+> disposable edits you made for this pilot. Preserve other work and
+> all ignored setup, including Yarn state, `tsconfig.tsbuildinfo` and Python
+> metadata. If the workspace is clean, release it normally with timings.
+> If ownership is uncertain or release is blocked, stop and explain.
+> Don't allocate a new slot, force cleanup or print the lease.
+
+**You:** Check that Claude's slot becomes `available` while Codex's stays
+`reserved`. **Original Codex chat:** Paste this, then send the same release
+prompt once the test passes:
+
+> Confirm you're still on your original branch and slot. Rerun the same
+> backend test using the prepared interpreter. Did you run any install or
+> setup command during either check? Report pass or fail and hold the slot.
+
+**Pass:** Both slots are `available`, the primary branch and changes match
+your starting state, and neither chat needed a reinstall. If a chat lost
+its receipt, use [receipt recovery](use-cases.md#lost-chat-receipt).
 
 ## 9.6 — Two isolated live previews
 
-Start with a **read-only** question in an approved chat in the pilot clone:
+**Question:** Can two complete application copies serve different data,
+and can one stop without interrupting the other?
+
+**Claude Code · fresh chat.** Start with this read-only prompt:
 
 > From tracked instructions and example configuration only, identify the
 > smallest foreground command for one complete local preview. Which ports,
@@ -68,73 +107,85 @@ developer API as another UI isn't a second isolated environment. Use
 the project's supported disposable configuration. A live permit alone
 doesn't change an application's database or port settings.
 
-1. **Start A first.** In a fresh chat, ask for a reservation on
-   `task/preview-a` from the agreed commit. Verify its setup. After reviewing
-   the command, ask the chat to run `twiggle run --live LEASE -- PROGRAM ARGS...`
-   with the approved foreground supervisor. Use a terminal that can keep
-   that command alive. Leave the handle in the original chat.
-2. **Verify A.** Check readiness, local URL and revision. Prefer loopback
-   and `PORT=0` when supported. An app can write its chosen port to
-   `TWIGGLE_PORT_FILE` for the dashboard. Check `twiggle status`: one new
-   live permit. Mark one disposable test record **A**.
-3. **Start B in a second chat** on `task/preview-b` with its own reservation
-   and writable installation. If setup is missing, review the required
-   preparation first. Verify a different URL and a second live permit.
-   B must not see A's record. Create **B** and check A cannot see B's record.
-   For a read-only app, verify distinct responses and mark data isolation
-   untested.
-4. **Stop A only.** Use Ctrl+C in its foreground terminal or ask its
-   original chat to run `twiggle stop LEASE`. Wait for `check` to show
-   `running: false`, then release A. Confirm B still serves B's record
-   and any pre-existing developer service is healthy. Stop and release B
-   the same way. Verify the baseline live count and primary Git state.
+**Claude Code · same chat, after reviewing the plan**
+
+> Use a new Twiggle workspace on `task/preview-a` for preview A. Verify
+> setup, then run the approved foreground command with `twiggle run --live`
+> using only A's disposable state. Check readiness and tell me the local URL
+> and revision. Keep it running. Ask before installing anything. Stop if
+> isolation is uncertain. Keep the lease private.
+
+**You:** Open A in a browser, verify the expected revision and create a
+disposable record named `pilot-A`. Check for one new live permit.
+
+**Codex CLI · fresh chat.** Include the approved local plan for B. A new
+chat doesn't know Claude's plan.
+
+> Use a separate Twiggle workspace on `task/preview-b` at the same base
+> commit for preview B. Verify its own setup, ports and disposable data
+> stores. Run the approved foreground command with `twiggle run --live`.
+> Tell me the local URL and revision. Keep it running. Ask before installing
+> anything. Stop if isolation is uncertain. Keep the lease private.
+
+**What you check:**
+
+- [ ] Two new live permits, different URLs and the expected revisions.
+- [ ] Open B in a separate browser profile with equivalent test access.
+      B can't see `pilot-A`. Create `pilot-B` in B, reload A and confirm
+      A still shows `pilot-A` and can't see `pilot-B`. For a
+      read-only app, mark data isolation untested.
+- [ ] **Claude first:** send the shutdown prompt below. Reload B. It still
+      serves `pilot-B`, and any existing developer service is healthy.
+- [ ] **Codex second:** send the same prompt. Live count returns to baseline,
+      both slots are available and the primary checkout is intact.
+
+**Shutdown prompt for the owning chat:**
+
+> Stop only this chat's Twiggle preview. Verify `running: false`, then
+> release its clean reservation. Report any blocker without forcing cleanup.
+
+If the foreground command occupies the chat, interrupt it with Ctrl+C
+there first. Keep each handle in its original chat. Prefer loopback and
+`PORT=0` where supported. The app can write its port to `TWIGGLE_PORT_FILE`.
 
 If the app supports Twiggle's runtime variables, use the per-launch
 `TWIGGLE_DB_PATH` and `TWIGGLE_CACHE_DIR`. For PostgreSQL and Redis see
 [service isolation](cli.md#shared-services). Only opt into engines the
 project explicitly supports. Check worker routing as well as HTTP.
 
-**Fixture check:** [Two chat-bound previews](../benchmarks/chat_previews.py)
-passed on Finch with loopback HTTP and temporary SQLite. Two synthetic
-chats recovered discarded receipts. A cross-chat stop was refused. B
-kept its order through A's release, and a third chat reused A's directory
-with a fresh database. Both workspaces returned and no launch state remained.
-Run from the Twiggle root with Node 22.13+, npm and a populated Finch cache:
-
-```sh
-python3 benchmarks/chat_previews.py
-```
-
 ## 9.7 — Five writers and two previews
 
-Run the same workload once with your usual workflow and once with
-Twiggle. Pin the same committed base, checks and data fixtures. Start with
-the same package download caches and record any setup done before the
-clock starts. For a repeat, reverse the order. Keep all five reservations
-open until you've verified the assignments.
+**Question:** Can three more agents work while both previews stay usable?
+Open five independent chats in the project's primary checkout. You can use
+three Claude Code chats and two Codex CLI chats. Keep all five reservations
+open until you've checked the dashboard.
 
-| Chat | Work | Check |
+| Chat | Prompt to use | New branch |
 | --- | --- | --- |
-| 1 | Preview A | Exercise a disposable UI action in A. |
-| 2 | Preview B | Verify B's response and private state. |
-| 3 | Backend unit test | Request the recorded Python key and use its interpreter. |
-| 4 | Frontend unit test | Verify the installed dependencies and run the selected test. |
-| 5 | Documentation edit | Request `--cold` and check the affected references. |
+| Claude 1 | [9.6](#96--two-isolated-live-previews) preview A, leave running | `task/five-a` |
+| Codex 1 | 9.6 preview B, leave running | `task/five-b` |
+| Codex 2 | [9.5](#95--two-independent-development-tasks) backend test | `task/five-api` |
+| Claude 2 | 9.5 frontend test | `task/five-ui` |
+| Claude 3 | Documentation prompt below | `task/five-docs` |
 
-Use two new preview branches and repeat the 9.6 launch checks. The two
-servers count as two of the five writers. Open three independent chats in
-the primary checkout and assign the remaining roles, each on a new branch.
-Use this instruction with each:
+Replace the branch names in the earlier prompts with the ones above.
+Launch both previews first, verify the two records, then send the last
+three tasks without waiting for the others to finish.
 
-> Work only in your own Twiggle reservation. Check the receipt, run the
-> agreed task and smallest relevant check, then keep the lease for review.
-> Report setup, time to the first passing check and whether anything was
-> installed. Ask before new setup. Start no additional services.
+**Claude 3 · documentation**
 
-A held installation cannot be lent to another writer. If either test
-needs a separate installation, count that cost. At peak, check for five
-different IDs, paths and branches, two managed previews and no reassignment.
-The pool can grow beyond five to retain incompatible setups.
+> Use a new Twiggle workspace on `task/five-docs` with `--cold`. Make one
+> temporary wording edit to a tracked Markdown file and check the affected
+> links. Report your slot ID, branch and time to the first passing check.
+> Don't install, start services, commit or push. Hold the slot for review
+> and keep the lease private.
+
+**What you check:** Five distinct IDs, paths and branches, two new live
+previews and three completed checks. Refresh both previews while the
+tests run. A held installation cannot be lent to another writer. If a
+test stops for missing setup, review and approve a separate install in
+that slot before continuing. Count that cost. The pool can contain more
+than five directories; count the five **active assignments**.
 
 ```mermaid
 flowchart LR
@@ -151,8 +202,18 @@ flowchart LR
     stop --> finish["Stop B, reconcile slots"]
 ```
 
-Record these values locally. Distinguish initial setup from subsequent
-waves and compare the same number of completed tasks.
+**Cleanup:** Use the [release prompt](#release-one-at-a-time) in each of the
+three non-live chats first. Confirm both previews still respond. Ask Claude 1
+to stop and release A, recheck B, then ask Codex 1 to stop and release B.
+Compare the primary status with your starting state.
+
+### Measure the difference
+
+Run the same workload with your usual workflow and with Twiggle. Pin the
+same committed base, checks and data fixtures. Start with the same package
+download caches and record setup done before the clock starts. Time each
+chat's first passing check. Repeat on new branches in reverse order to
+measure reuse. Compare the same number of completed tasks.
 
 | Metric | Usual workflow | Twiggle |
 | --- | --- | --- |
@@ -170,10 +231,78 @@ checkout sizes and **point-in-time** CPU and RSS for visible listeners
 and managed live processes. Those samples exclude many short-lived checks
 and can double-count shared blocks or pages. See [process inventory](cli.md#process-inventory).
 
-Release the three non-live tasks first. Confirm both previews still
-respond. Stop and release A, recheck B, then stop and release B. Repeat
-the workload on new branches to measure reuse. Compare against the initial
-primary status and verify every retained commit by branch.
+## 9.8 — A development day
+
+**Question:** After a break and more work by other agents, can a chat
+continue its own unfinished work? Use the same isolated clone all day.
+Leave one draft reserved in Claude Code or Codex CLI. Note its slot ID,
+branch and one detail of the draft before your break.
+
+**After the break · return to the exact same conversation:**
+
+> Find this chat's original Twiggle reservation and verify it with `check`.
+> Don't request a new one. Tell me the slot ID, branch and what unfinished
+> change is present. If the reservation or draft is missing, stop. Otherwise
+> rerun the same targeted check without reinstalling. Keep the draft and
+> reservation for review. Don't print the lease.
+
+**What you check:** The same slot, branch and draft return, the test passes
+and no extra slot appears. If the lease is missing, follow
+[receipt recovery](use-cases.md#lost-chat-receipt). An idle chat still owns
+its unfinished work.
+
+| Checkpoint | Exercise | Record locally |
+| --- | --- | --- |
+| Start | Check `git status --short --branch` and `twiggle status --disk`. | Initial edits, slot counts, disk and existing services. |
+| First block | Run the two prepared tasks from 9.5. | Test outcomes, matching setup and time to first passing check. |
+| Busy block | Run two previews with three other tasks. | Distinct branches, data isolation, installs, CPU and peak memory. |
+| Break | Leave one unfinished draft reserved. Stop previews you no longer need. | Which resources remain in use and why. |
+| Resume | Send the prompt above to the original chat. | Whether the draft and prepared environment survived. |
+| Second block | Rotate finished tasks to new branches and repeat the five-writer workload. | Reuse, slowest check and changes in disk and memory. |
+| Finish | Close owned previews, preserve finished work on its branch, release clean workspaces and repeat the starting checks. | Preserved commits, intentionally held work, queues and remaining listeners. |
+
+Keep counts at each checkpoint rather than adding cumulative counters.
+Use `twiggle status` for lightweight checks and reserve `--disk` for
+boundaries. For disposable pilot edits use the [release prompt](#release-one-at-a-time).
+
+**Pass criteria:** no duplicate assignments, cross-preview writes, lost
+drafts or missing commits. The developer checkout and independent services
+must retain their initial state. Every remaining reservation must have a
+known owner and purpose. Reconcile live permits, visible listeners and the
+queue. An incomplete process scan is an unknown result. Retained, reusable
+dependency directories are expected; record them separately from active work.
+
+## Optional fixture checks
+
+The chat pilot ends above. These commands reproduce the measurements in
+temporary repositories. Run them only in a terminal at the **Twiggle source
+root** with the relevant offline caches. They don't launch Claude or Codex.
+
+### Mixed workspace results
+
+The [mixed monorepo](../benchmarks/monorepo.md) used 96 packages and five
+scripted writers, including TypeScript and Python. The
+[run](../benchmarks/pilot-mixed-macos.json) took 6.949 s cold and 2.146 s
+warm. All four dependency users matched on the second wave, all five paths
+were reused and both waves verified the saved commits. The regression suite
+ran concurrently; these are functional observations.
+
+```sh
+python3 benchmarks/monorepo.py --offline --packages 96 --trials 3
+```
+
+### Chat preview results
+
+[Two chat-bound previews](../benchmarks/chat_previews.py) passed on Finch
+with loopback HTTP and temporary SQLite. Two synthetic chats recovered
+discarded receipts. A cross-chat stop was refused. B kept its order through
+A's release, and a third chat reused A's directory with a fresh database.
+Both workspaces returned and no launch state remained. Requires Node 22.13+,
+npm and a populated Finch cache.
+
+```sh
+python3 benchmarks/chat_previews.py
+```
 
 ### Five-writer fixture results
 
@@ -210,35 +339,6 @@ not time to first passing check, model latency or project-specific speedups.
 ```sh
 python3 benchmarks/fullstack.py --offline --sessions --large --trials 3 --waves 3 --resources
 ```
-
-## 9.8 — A development day
-
-Use the same isolated clone for the whole day. Pick approved ordinary
-tasks. Keep any finished work on its named branch. Carry unfinished work
-forward under its original lease. Eligibility for reuse depends on a clean
-release, not how long the chat has been idle.
-
-| Checkpoint | Exercise | Record locally |
-| --- | --- | --- |
-| Start | Check `git status --short --branch` and `twiggle status --disk`. | Initial edits, slot counts, disk and existing services. |
-| First block | Run the two prepared tasks from 9.5. | Test outcomes, matching setup and time to first passing check. |
-| Busy block | Run two previews with three other tasks. | Distinct branches, data isolation, installs, CPU and peak memory. |
-| Break | Leave one unfinished draft reserved. Stop previews you no longer need. | Which resources remain in use and why. |
-| Resume | In the original chat, use `current` and `check` to verify its branch and draft before editing. | Whether the draft and prepared environment survived. |
-| Second block | Rotate finished tasks to new branches and repeat the five-writer workload. | Reuse, slowest check and changes in disk and memory. |
-| Finish | Close owned previews, release completed work and repeat the starting checks. | Preserved commits, intentionally held work, queues and remaining listeners. |
-
-Keep counts at each checkpoint rather than adding cumulative counters.
-Use `twiggle status` for lightweight checks and reserve `--disk` for
-boundaries. If a lease is missing, follow [receipt recovery](use-cases.md#lost-chat-receipt).
-Do not reclaim another writer's task based on age, low CPU or an idle terminal.
-
-**Pass criteria:** no duplicate assignments, cross-preview writes, lost
-drafts or missing commits. The developer checkout and independent services
-must retain their initial state. Every remaining reservation must have a
-known owner and purpose. Reconcile live permits, visible listeners and the
-queue. An incomplete process scan is an unknown result. Retained, reusable
-dependency directories are expected; record them separately from active work.
 
 ### Repeatable endurance check
 

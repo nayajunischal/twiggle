@@ -151,7 +151,8 @@ Run `python3 benchmarks/chat_previews.py` with a populated npm cache for
 Finch. This [offline probe](chat_previews.py) uses synthetic chat IDs with
 `work --compact` and `current`, real Git checkouts, two Node listeners
 and per-launch SQLite files. It tests replacing one writer while another
-preview stays online. See the [pilot protocol and result](../docs/pilot.md#96--two-isolated-live-previews).
+preview stays online. See the [pilot protocol](../docs/pilot.md#96--two-isolated-live-previews)
+and [fixture result](../docs/pilot.md#chat-preview-results).
 
 ## Signed-in client validation
 
