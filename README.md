@@ -56,6 +56,11 @@ in the project. It estimates workspace reuse, lists missing setup and
 checks resource pressure without reserving a slot or starting services.
 [How to read the report](docs/cli.md#environment-preflight)
 
+For Python reuse across chats, run `twiggle preflight --needs python --explain`.
+It shows which slot has matching Python evidence, which needs a recheck and
+why each alternative ranked lower. A project setup record alone doesn't verify Python.
+[Python compatibility](docs/cli.md#python-compatibility)
+
 ## Try it offline
 
 Run `twiggle` for the interactive menu, even outside a Git repo. Press

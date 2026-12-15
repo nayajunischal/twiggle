@@ -63,6 +63,7 @@ class Selection(RepoCase):
         self.assertEqual(result["matching_components"], [])
         choice = result["workspace"]
         self.assertEqual(choice["unmatched_components"], ["python"])
+        self.assertEqual(choice["unavailable_components"], ["python"])
         self.assertEqual(choice["id"], python["id"])
         rows = choice["candidates"]
         self.assertEqual(rows[python["id"]]["components"]["python"], "revalidation_required")
@@ -70,8 +71,10 @@ class Selection(RepoCase):
         self.assertTrue(rows[project["id"]]["preparation_matches"])
         self.assertEqual(rows[project["id"]]["components"]["python"], "unrecorded")
         text = subprocess.check_output([CLI, *flags, "--explain"], cwd=self.repo, env=self.env, text=True)
-        self.assertIn(f"not selected; {python['id']} won on", text)
+        self.assertIn(f"not selected; {python['id']} ranked higher:", text)
         self.assertIn("revalidation required (tool context changed)", text)
+        self.assertIn("uv settings", text)
+        self.assertIn("No eligible match for python", text)
         self.assertNotIn("private-python-setting", text + json.dumps(result))
         selected = self.acquire("inspect", "--needs", "python", "--explain")
         self.assertEqual(selected["selection"]["candidates"], rows)

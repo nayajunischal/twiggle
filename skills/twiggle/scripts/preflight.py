@@ -70,10 +70,18 @@ def predict(reg, summary, cold, fresh, needs, reusable):
     return choice, scan is False
 
 
-def setup(slot, summary, needs, cold):
-    keys = needs or ([] if cold else components.roots(summary))
-    context = components.contexts() if slot.get("components") else None
-    result = components.evidence(slot, summary, context, keys)
+def setup(slot, summary, needs, cold, ranked=None):
+    keys = [] if cold else needs or sorted(components.roots(summary))
+    if cold:
+        result = components.evidence({}, summary, None, [])
+    elif ranked:
+        # Use the same snapshot for the selected row and the recommendation.
+        result = {field: ranked[field] for field in
+                  ("matching_components", "invalidated", "python_checks", "preparation_matches")}
+        result["components"] = {key: ranked["components"][key] for key in keys}
+    else:
+        context = components.contexts() if slot.get("components") else None
+        result = components.evidence(slot, summary, context, keys)
     states = result["components"]
     result["setup_required"] = [k for k, state in states.items() if state in ("missing", "stale")]
     result["review_required"] = [k for k, state in states.items() if state in ("unrecorded", "revalidation_required")]
@@ -144,7 +152,7 @@ def report(reg, args, reusable):
         workspace, unknown = predict(reg, summary, cold, args.fresh, needs, reusable)
         if unknown:
             issues.append("listener scan unavailable")
-        dependencies = setup(reg.slots.get(workspace["id"], {}), summary, needs, cold)
+        dependencies = setup({}, summary, needs, cold, workspace["candidates"].get(workspace["id"]))
     if not cold and not dependencies["components"] and summary["detected"]:
         issues.append("no supported dependency roots; review project setup")
     decision, recommendation = advise(workspace, dependencies, resources, live, isolation, issues)
@@ -163,6 +171,8 @@ def component_label(result, key):
             label += " · " + check["status"].replace("_", " ")
         if check.get("changes"):
             label += ": " + ", ".join(check["changes"])
+        if check.get("reason"):
+            label += "; " + check["reason"]
     return label
 
 
@@ -174,19 +184,25 @@ def display(result, explain=False):
     if workspace.get("reason"):
         decision += " · " + workspace["reason"]
     print("Workspace       " + decision)
-    if explain:
-        for key, row in workspace.get("candidates", {}).items():
+    candidates = workspace.get("candidates", {}) if explain else {}
+    if workspace["id"] not in candidates:
+        for key in result["components"]:
+            print(f"{key:<15} {component_label(result, key)}")
+        if result["preparation_matches"]:
+            print("Project record  matches (does not verify individual dependencies)")
+    if candidates:
+        for key in sorted(candidates, key=lambda k: k != workspace["id"]):
+            row = candidates[key]
             print(f"  {key}  {row['reason']}")
             if row.get("preparation_matches"):
-                print("    Project record  matches")
+                print("    Project record  matches (check components separately)")
             for part in row.get("components", {}):
                 print(f"    {part:<15} {component_label(row, part)}")
-    for key in result["components"]:
-        print(f"{key:<15} {component_label(result, key)}")
-    if result["preparation_matches"]:
-        print("Project record  matches (does not verify individual dependencies)")
-    if workspace.get("unmatched_components"):
-        print("No match here   " + ", ".join(workspace["unmatched_components"]))
+    if workspace.get("unavailable_components"):
+        print("No eligible match for " + ", ".join(workspace["unavailable_components"]))
+    elsewhere = set(workspace.get("unmatched_components", [])) - set(workspace.get("unavailable_components", []))
+    if elsewhere:
+        print("Matched only in other slots: " + ", ".join(sorted(elsewhere)))
     for name, state in result["services"].items():
         print(f"{name:<16}isolation {state}")
     flags = {True: "pressure", False: "normal", None: "unknown"}

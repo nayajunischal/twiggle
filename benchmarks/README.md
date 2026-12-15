@@ -170,11 +170,54 @@ This is a deterministic selection comparison, not a project performance claim.
 
 The [preflight tests](../tests/test_preflight.py) also cover a split
 frontend/backend setup and a full pool. The [selection tests](../tests/test_selection.py)
-reproduce the age tie-break with lightweight fixture directories.
+reproduce the age tie-break with a local virtual environment.
 
 ```sh
 python3 -m unittest discover -s tests -p test_preflight.py
 python3 -m unittest discover -s tests -p test_selection.py
+```
+
+## Cross-agent Python revalidation
+
+The same disposable three-slot pool held a nested frontend install with
+only a project record, an empty checkout and a real Python environment
+created with `venv --without-pip`. The new CLI recorded the Python setup
+under a synthetic Claude chat. A synthetic Codex shell changed only
+`PYTHONUNBUFFERED`, `PIP_PROGRESS_BAR` and `UV_NO_PROGRESS`. Both CLIs
+read the same registry and ran `preflight --needs python --json`.
+
+| Measured on macOS | Pilot `591e2fa` | Combined 9.6.2.1 and 9.6.2.2 |
+| --- | ---: | ---: |
+| Python matches | 0 | 1 |
+| Predicted slot | Project record only | Existing Python environment |
+| Median wall time | 314.17 ms | 314.52 ms |
+| Median child CPU | 202.27 ms | 203.03 ms |
+| Maximum reported RSS | 28.08 MiB | 28.09 MiB |
+
+One warm-up and five measured calls per CLI, alternating order. Wall time
+includes process startup; CPU and peak RSS come from `wait4` for each CLI
+process, not a sum of simultaneous resident memory. The small sample
+illustrates selection behavior, not a latency improvement.
+
+Adding a different `UV_PYTHON` produced zero eligible matches and `review`,
+not an install recommendation. The registry remained byte-identical across
+preflights. Under the output-only changes the second chat then reserved
+the predicted slot and passed a targeted interpreter check without another
+setup. `du -sk` reported 32 KiB for the environment before and after;
+all three slots returned and the primary note survived. Older Python
+records have no per-group baseline, so an old mismatch still needs review.
+
+In a separate upgrade check, `591e2fa` created a real Python record.
+The combined build reported `legacy_exact` in the original context and
+`review` when only progress display changed, without rewriting the mark.
+A new `uv venv --offline --no-project --no-python-downloads` environment
+in the same fixture revalidated under that change and won selection.
+
+The [offline tests](../tests/test_python_env.py) also check scoped keys,
+damaged environments, changed tools and unknown settings:
+
+```sh
+python3 -m unittest discover -s tests -p test_python_env.py
 ```
 
 ## Chat preview isolation

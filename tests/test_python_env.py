@@ -141,3 +141,17 @@ class PythonReuse(RepoCase):
         self.assertEqual(report["decision"], "review")
         self.assertEqual(report["python_checks"]["python"]["changes"], ["legacy context unavailable"])
         self.assertEqual(self.registry.read_bytes(), before)
+
+    def test_incomplete_and_nonisolated_environments_do_not_get_automatic_revalidation(self):
+        lease = self.acquire("inspect", "--needs", "python")["lease"]
+        self.cli("run", "--prepare-part", "python", lease, "--", sys.executable, "-c",
+                 "from pathlib import Path; Path('.venv').mkdir(); Path('.venv/pyvenv.cfg').touch()",
+                 error="cannot verify the interpreter")
+        self.assertEqual(self.cli("check", lease)["matching_components"], [])
+        self.cli("run", "--prepare-part", "python", lease, "--", sys.executable,
+                 "-m", "venv", "--without-pip", "--system-site-packages", ".venv")
+        self.env["PYTHONUNBUFFERED"] = "1"
+        report = self.cli("preflight", "--lease", lease, "--json")
+        self.assertEqual(report["review_required"], ["python"])
+        self.assertEqual(report["matching_components"], [])
+        self.assertEqual(self.cli("preflight", "--lease", lease, "--cold", "--json")["python_checks"], {})

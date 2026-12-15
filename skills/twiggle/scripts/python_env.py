@@ -110,7 +110,9 @@ def check(directory, mark, context):
         return "tool context changed", {"status": "review", "changes": ["tool identity unavailable"]}
     if before == now and exact:
         return None, {"status": "exact"}
-    if (changes == [SHELL_GROUP] and before.keys() == now.keys() and not exact
-            and current["isolated"] and now["python3"]):
-        return None, {"status": "revalidated", "changes": changes}
+    if changes == [SHELL_GROUP] and before.keys() == now.keys() and not exact:
+        if current["isolated"] and now["python3"]:
+            return None, {"status": "revalidated", "changes": changes}
+        return "tool context changed", {"status": "review", "changes": changes,
+                                        "reason": "isolation or interpreter identity unverified"}
     return "tool context changed", {"status": "review", "changes": changes or ["unknown context"]}

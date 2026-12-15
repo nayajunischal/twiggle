@@ -289,7 +289,8 @@ they never run installers, reserve live permits or enable services. Only
 `--prompt` is sent to the host. Use `--needs` or `--cold` for exact choices.
 
 `--needs node`, `--needs python` or `--needs node,python` ranks candidates
-by matching components, breaking ties in favor of fewer unrequested components.
+by matching components. Ties favor an existing requested setup to recheck,
+then fewer unrequested components.
 The selected revision must contain recognized inputs for each request.
 This is a preference, not a guarantee or an install command. If the pool
 has no exact match, a partial or cold checkout can still be assigned.
@@ -322,15 +323,18 @@ Use `twiggle preflight --explain` for a read-only prediction. Add
   ID and the first criterion that differed in `comparison.winner` and
   `comparison.criterion`, including recency or an ID tie-break. Each
   ranked, non-cold row has its own `components` and `invalidated` reasons.
-  Only the winning checkout goes
-  through final Git and listener validation; a refusal triggers a retry.
-- `selection.unmatched_components` lists requested keys without a matching
-  preparation record at selection time. With no requested keys it is empty,
-  even on a new workspace. Verify actual setup with `check` before use.
+  During acquisition the winner goes through final Git and listener
+  validation; a refusal triggers a retry.
+- `selection.unmatched_components` lists requested keys without a match
+  **in the chosen slot**. `selection.unavailable_components` lists those
+  with no match **in any eligible slot**. A split setup can leave the
+  first list nonempty and the second empty. Neither combines two slots.
+  Without requested keys both lists are empty, even on a new workspace.
 
 With `--needs`, a project record never substitutes for a requested key
 or wins a tie. With equal matches, prefer rechecking an existing requested
-tree before creating another copy. Without a selector, a matching whole-project setup takes precedence, then
+tree before creating another copy. Without a selector, a matching
+whole-project setup takes precedence, then
 compatible partial setups win over empty directories. A stale component
 voids the whole-project match, not independent matches. `--cold` preserves
 warm slots where possible. `--fresh` bypasses every existing directory.

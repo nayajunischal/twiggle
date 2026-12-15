@@ -110,6 +110,9 @@ class Preflight(RepoCase):
         for task in (frontend, backend, empty):
             self.cli("release", task["lease"])
         self.age_slots(frontend["id"], backend["id"])
+        split = self.preview("--needs", "node,python")["workspace"]
+        self.assertEqual(len(split["unmatched_components"]), 1)
+        self.assertEqual(split["unavailable_components"], [])
         report = self.preview("--live", "--services", "postgres,redis")
         self.assertIn(report["workspace"]["id"], (frontend["id"], backend["id"]))
         self.assertEqual(len(report["setup_required"]), 1)

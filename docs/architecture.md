@@ -151,6 +151,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [registry.py](../skills/twiggle/scripts/registry.py) | Clone discovery, atomic state writes, locks, transition records and ownership checks |
 | [discovery.py](../skills/twiggle/scripts/discovery.py) | Git subprocesses, worktree inventory, manifest fingerprints and checkout validation |
 | [components.py](../skills/twiggle/scripts/components.py) | Per-ecosystem preparation records, directory identity and matching against the requested base |
+| [python_env.py](../skills/twiggle/scripts/python_env.py) | Static virtual environment checks and redacted comparisons across shells |
 | [policy.py](../skills/twiggle/scripts/policy.py) | Runtime hints, recent demand, prewarm prediction and idle retirement |
 | [orchestration.py](../skills/twiggle/scripts/orchestration.py) | Local task classification, pressure signals and adaptive retention budgets |
 | [npm_deps.py](../skills/twiggle/scripts/npm_deps.py) | npm eligibility, effective configuration, script-free install and setup records |
@@ -411,6 +412,20 @@ The old all-settings digest remains readable by older clients. Legacy
 marks are exact-only; an unexplained mismatch never gets an automatic
 upgrade. Reports expose [categories and outcomes](cli.md#python-compatibility),
 not configuration values, executable paths or hashes.
+
+```mermaid
+flowchart TD
+    request["Requested Python key"] --> record{"Component recorded?"}
+    record -->|No| unknown["Unrecorded or missing, even with a project stamp"]
+    record -->|Yes| inputs{"Inputs, directory and environment intact?"}
+    inputs -->|No| stale["Stale: no reuse credit"]
+    inputs -->|Yes| exact{"Tool context matches?"}
+    exact -->|Yes| hit["Match: verify with a targeted check after reservation"]
+    exact -->|No| shell{"New baseline, isolated environment and only allowed shell changes?"}
+    shell -->|Yes| validated["Revalidated match"]
+    validated --> hit
+    shell -->|No| review["Review locally before considering setup"]
+```
 
 Discovery reads committed npm manifest blobs by object ID with a single
 `git cat-file --batch --buffer`, parsing byte lengths independently of path

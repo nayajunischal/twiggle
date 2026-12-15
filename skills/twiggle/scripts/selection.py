@@ -39,7 +39,7 @@ def rank(slot, summary, context, cold, requested, npm, row, keys):
         # A project stamp says nothing about an explicitly requested component.
         # Prefer checking an intact requested tree to installing into an empty one.
         return {"more requested matches": len(requested & matches),
-                "more requested components to revalidate": sum(
+                "existing requested setup to recheck": sum(
                     invalid.get(k) == "tool context changed" for k in requested),
                 "fewer unrelated components": -len(recorded - requested),
                 "more existing requested records": len(recorded & requested),
@@ -89,7 +89,7 @@ def pick(slots, summary, skipped, *, cold=False, fresh=False, needs=(), npm=Fals
         else:
             criterion = next(k for k, value in score.items() if scores[best][k] != value)
             rows[key]["comparison"] = {"winner": best, "criterion": criterion}
-            rows[key]["reason"] = f"not selected; {best} won on {criterion}"
+            rows[key]["reason"] = f"not selected; {best} ranked higher: {criterion}"
 
     if best is not None:
         reason = rows[order[1]]["comparison"]["criterion"] if len(order) > 1 else "only eligible workspace"
@@ -97,5 +97,7 @@ def pick(slots, summary, skipped, *, cold=False, fresh=False, needs=(), npm=Fals
         reason = ("pool full" if full else "fresh workspace requested" if fresh else
                   "preserve prepared slots" if scores else "no eligible workspace")
     matched = rows[best].get("matching_components", []) if best is not None else []
+    available = {key for row in rows.values() for key in row.get("matching_components", [])}
     return {"action": action, "id": best, "reason": reason, "candidates": rows,
+            "unavailable_components": sorted(requested - available),
             "unmatched_components": sorted(requested.difference(matched))}

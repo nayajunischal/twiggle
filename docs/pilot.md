@@ -23,6 +23,35 @@ already released its slot. If both are already available, go to
 [9.6](#96--two-isolated-live-previews). The
 [Python benchmarks](#optional-fixture-checks) at the end are optional.
 
+### Read-only Python comparison
+
+This check can run on its own, with both chats in the same clone at the
+same commit. Use the same scoped key in both prompts if the environment
+was recorded under a nested root. Leave the pool idle between checks.
+
+**Claude Code**
+
+> Run `twiggle preflight --needs python --explain`. Which slot, if any,
+> has a Python match? Explain the selection and any revalidation or review.
+> Keep environment values private. Stop after this report. Do not reserve,
+> modify, install, run the interpreter or start services.
+
+**Codex CLI**
+
+> Run `twiggle preflight --needs python --json`. Compare the selected
+> slot's `matching_components` and `python_checks` with the alternatives.
+> If Python is in `workspace.unavailable_components`, say that no eligible
+> slot has a match. Do not infer Python readiness from `preparation_matches`.
+> Report only the public slot ID, outcome and setting categories. Do not
+> reserve, modify, install, run the interpreter or start services.
+
+**Pass:** Both reports distinguish a match from a slot worth rechecking.
+No reservation appears. Only `matched` counts as a hit. `revalidated`
+can explain a hit across different shells. `review` is a correct outcome
+for a meaningful change or an older, unexplained context mismatch; it is
+not a reuse pass. Stop there if setup or isolation is uncertain. See the
+[offline comparison](../benchmarks/README.md#cross-agent-python-revalidation).
+
 ## 9.5 — Two independent development tasks
 
 **Question:** Can both agents edit and test at once using the two previously
