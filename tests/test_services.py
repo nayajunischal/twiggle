@@ -65,7 +65,7 @@ class ServiceRecovery(RepoCase):
         status = self.cli("status", "--json")["services"]
         self.assertEqual(status["pools"]["postgres"]["users"], 1)
         self.assertNotIn(self.user, json.dumps(status))
-        self.assertIn("services gc", " ".join(self.cli("doctor")["issues"]))
+        self.assertIn("services gc", " ".join(self.cli("doctor", "--json")["issues"]))
         with patch.object(services, "endpoint", return_value="unix:///other"), patch.object(services, "docker") as docker:
             with self.assertRaisesRegex(Refused, "endpoint changed"):
                 services.collect(self.reg)

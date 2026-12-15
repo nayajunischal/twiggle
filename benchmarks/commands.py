@@ -51,7 +51,7 @@ def exercise(root, env):
     cli("demo")
     cli("inspect")
     cli("plan", "Test Node")
-    cli("doctor")
+    cli("doctor", "--json")
     cli("prewarm", "--base", "main", "--count", "1")
     task = cli("acquire", "check", "--base", "main", "--owner", "profile")
     if cli("deps", task["lease"])["action"] != "reused":

@@ -18,7 +18,9 @@ repo=/absolute/path/to/project
 ./twiggle -C "$repo" status
 ```
 
-Check `host_executables` and `issues`. For a host-created dedicated checkout,
+Check the agents listed and any issues under `Needs attention`. For paths
+and the full `host_executables` and `issues` fields, use `doctor --json`.
+For a host-created dedicated checkout,
 continue to use that host's lifecycle. For read-only review, use the agreed
 revision without allocating. For independent edits, proceed below.
 

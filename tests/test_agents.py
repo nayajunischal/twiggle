@@ -58,7 +58,7 @@ class Agents(RepoCase):
             self.assertEqual(len({row["cwd"] for row in records}), 5)
             report = self.cli("status", "--json")
             self.assertEqual((report["pool"], report["available"], report["live"]), (5, 0, 0))
-            listing = json.dumps([report, self.cli("inspect"), self.cli("doctor")])
+            listing = json.dumps([report, self.cli("inspect"), self.cli("doctor", "--json")])
             for i, (host, row) in enumerate(zip(hosts, records)):
                 path = row["cwd"]
                 expected = {"claude": [], "codex": ["--cd", path], "opencode": [path],
@@ -142,11 +142,18 @@ class Agents(RepoCase):
         self.assertEqual(self.cli("check", task["session"])["agent"]["state"], "paused")
         self.git("switch", "-qc", "other", cwd=task["path"])
         self.cli("resume", task["session"], error="branch changed")
-        self.assertTrue(self.cli("doctor")["issues"])
+        self.assertTrue(self.cli("doctor", "--json")["issues"])
+        summary = subprocess.check_output([CLI, "doctor"], cwd=self.repo, env=self.env, text=True)
+        self.assertIn("Needs attention:", summary)
+        self.assertIn("inspect blocked worktrees", summary)
 
     def test_reports_are_read_only_and_do_not_run_hosts(self):
         self.assertEqual(self.cli("status", "--json")["pool"], 0)
-        self.assertEqual(self.cli("doctor")["host_executables"]["codex-app"], str(self.bin / "codex"))
+        self.assertEqual(self.cli("doctor", "--json")["host_executables"]["codex-app"], str(self.bin / "codex"))
+        summary = subprocess.check_output([CLI, "doctor"], cwd=self.repo, env=self.env, text=True)
+        self.assertIn("Twiggle doctor", summary)
+        self.assertIn("Codex App", summary)
+        self.assertNotIn("fingerprint", summary)
         self.assertFalse((self.repo / ".git/twiggle").exists())
 
     def test_one_shot_completion_is_explicit_and_requires_preserved_work(self):

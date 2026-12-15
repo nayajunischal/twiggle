@@ -54,7 +54,11 @@ See [the measurement guide](../benchmarks/performance.md).
 | `inspect` | Worktrees, current checkout's setup profile, predicted npm slots and actual `deps` request counts, plus disk pressure. |
 | `plan TEXT [--base REF]` | Preview the `tier`, `cold` preference and `needs` list for a local commit (default `HEAD`). |
 | `status [--json] [--port PORT] [--disk]` | Owners, worktrees, processes, listeners, usage, permits, queue, pressure, service reservations and reuse counters. |
-| `doctor` | JSON with Git and Python versions, root and registry paths, host and tool locations, profile and issues. A missing executable is `null`. |
+| `doctor [--json]` | Readable prerequisite summary, detected project types, scoped installs and issues. `--json` returns the full profile, registry and executable paths; missing executables are `null`. |
+
+Scripts that previously parsed `doctor` should use `doctor --json`. The
+summary can show a lower limit for queued live commands under resource
+pressure even when all prerequisite checks pass.
 
 The reports after `demo` read local state without creating a pool, fetching,
 installing dependencies or starting a host. `doctor` finds executables on

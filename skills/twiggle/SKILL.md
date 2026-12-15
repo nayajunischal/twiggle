@@ -12,7 +12,8 @@ The bundled CLI coordinates cooperating sessions of the same Git clone.
 In examples, `twiggle` means `python3 -S "/absolute/path/to/this/skill/scripts/twiggle.py"`.
 Resolve that path from the directory containing this SKILL.md before switching workspaces.
 Pass `-C "/absolute/path/to/repo"` **before** the command. Use `status --json`
-for a machine-readable summary and `doctor` for local prerequisites. `run`
+for a machine-readable summary and `doctor --json` for prerequisite checks
+with tool paths. Plain `doctor` prints a short human-readable report. `run`
 forwards program output or returns JSON when reusing an existing live preview.
 To diagnose latency, put `--timings` before the command. Compare the
 `twiggle-timing:` JSON on stderr with wall time. Child events can overlap.

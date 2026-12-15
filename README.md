@@ -178,6 +178,9 @@ repo=/absolute/path/to/project
 ./twiggle -C "$repo" status
 ```
 
+`doctor` summarizes the local setup and any issues. Use `doctor --json`
+for scripts that need executable paths or setup fingerprints.
+
 Keep the private `@` handle printed on stderr. Normal terminal exit pauses
 the task. After `check` shows `paused` and `agent.conversation_verified: true`,
 reopen that exact conversation in its original workspace:

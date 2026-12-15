@@ -707,6 +707,36 @@ def doctor(reg, report):
             "tools": tools, "profile": env, "issues": issues}
 
 
+def print_doctor(result, resources):
+    issues = result["issues"]
+    verdict = f"{len(issues)} issue{'s' if len(issues) != 1 else ''}" if issues else "No issues found"
+    names = {"claude": "Claude Code", "codex": "Codex CLI", "codex-app": "Codex App", "opencode": "OpenCode"}
+    hosts = [names[key] for key, path in result["host_executables"].items() if path]
+    tools = [key for key, path in result["tools"].items() if path]
+    profile = result["profile"]
+    scopes = [key for key in profile["component_fingerprints"] if ":" in key]
+    pressure = [name for name, active in resources["pressure"].items() if active]
+
+    print(f"Twiggle doctor   {verdict}")
+    print(f"Repository   {result['root']}")
+    print(f"Runtime      Git {result['git'].removeprefix('git version ')}  ·  Python {result['python']}")
+    print(f"Agents       {', '.join(hosts) or 'None found'}")
+    print(f"Tools        {', '.join(tools) or 'None found'}")
+    print(f"Detected     {', '.join(profile['detected']) or 'No recognized setup files'}")
+    if scopes:
+        extra = f" (+{len(scopes) - 4} more)" if len(scopes) > 4 else ""
+        print(f"Scopes       {', '.join(scopes[:4])}{extra}")
+    if profile["modified_inputs"]:
+        print(f"Setup        Uncommitted setup files: {len(profile['modified_inputs'])}")
+    if pressure:
+        print(f"Scheduling   {resources['scheduled_limit']}/{LIVE_LIMIT} live slots for queued commands"
+              f" ({', '.join(pressure)} pressure)")
+    if issues:
+        print("\nNeeds attention:")
+        for issue in issues:
+            print(f"  - {issue}")
+
+
 def main():
     parser = argparse.ArgumentParser(prog="twiggle", description=__doc__)
     parser.add_argument("-C", dest="directory", default=".", help="target Git checkout")
@@ -722,7 +752,8 @@ def main():
     dashboard.add_argument("--json", action="store_true", help="return a machine-readable report")
     dashboard.add_argument("--disk", action="store_true", help="also measure disk allocation per checkout")
     dashboard.add_argument("--port", type=int, help="check for a visible TCP listener on this local port")
-    commands.add_parser("doctor", help="check repository, host executables and cleanup prerequisites")
+    diagnostics = commands.add_parser("doctor", help="check repository, host executables and cleanup prerequisites")
+    diagnostics.add_argument("--json", action="store_true", help="include executable paths and the full setup profile")
     claim = commands.add_parser("acquire", help="reserve a checkout on a new task branch")
     claim.add_argument("branch")
     claim.add_argument("--owner", required=True, help="tool:session identifier")
@@ -830,6 +861,9 @@ def main():
         processes.observe(report, reg.root, disk=getattr(args, "disk", False), port=port)
         if args.action == "doctor":
             output = doctor(reg, report)
+            if not args.json:
+                print_doctor(output, report["resources"])
+                return 0
         elif args.json:
             output = report
         else:
