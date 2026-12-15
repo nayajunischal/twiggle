@@ -1,4 +1,4 @@
-<img src="skills/twiggle/assets/twiggle.svg" alt="" width="88" height="88" align="right">
+<img src="skills/twiggle/assets/twiggle.svg" alt="Twiggle waving" width="112" height="112" align="right">
 
 # Twiggle
 
