@@ -20,6 +20,9 @@ workloads with process safeguards enabled. The [reproduction commands](performan
 use Git archives so the checkout stays on its current branch.
 [Phase 8.7](#ordinary-chat-validation) tests a different question: can a
 normal coding prompt use the pool from a chat that started on `main`?
+[Phase 9](../docs/pilot.md) covers mixed setup, chat-bound previews and a
+[five-writer comparison](../docs/pilot.md#five-writer-fixture-results)
+using the large Finch fixture with session tickets.
 
 How much work does Twiggle save when five agents share a clone and two need live
 previews? This runs real Git, npm, Node.js and SQLite processes against

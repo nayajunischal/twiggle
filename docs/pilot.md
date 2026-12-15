@@ -104,3 +104,109 @@ Run from the Twiggle root with Node 22.13+, npm and a populated Finch cache:
 ```sh
 python3 benchmarks/chat_previews.py
 ```
+
+## 9.7 — Five writers and two previews
+
+Run the same workload once with your usual workflow and once with
+Twiggle. Pin the same committed base, checks and data fixtures. Start with
+the same package download caches and record any setup done before the
+clock starts. For a repeat, reverse the order. Keep all five reservations
+open until you've verified the assignments.
+
+| Chat | Work | Check |
+| --- | --- | --- |
+| 1 | Preview A | Exercise a disposable UI action in A. |
+| 2 | Preview B | Verify B's response and private state. |
+| 3 | Backend unit test | Request the recorded Python key and use its interpreter. |
+| 4 | Frontend unit test | Verify the installed dependencies and run the selected test. |
+| 5 | Documentation edit | Request `--cold` and check the affected references. |
+
+Use two new preview branches and repeat the 9.6 launch checks. The two
+servers count as two of the five writers. Open three independent chats in
+the primary checkout and assign the remaining roles, each on a new branch.
+Use this instruction with each:
+
+> Work only in your own Twiggle reservation. Check the receipt, run the
+> agreed task and smallest relevant check, then keep the lease for review.
+> Report setup, time to the first passing check and whether anything was
+> installed. Ask before new setup. Start no additional services.
+
+A held installation cannot be lent to another writer. If either test
+needs a separate installation, count that cost. At peak, check for five
+different IDs, paths and branches, two managed previews and no reassignment.
+The pool can grow beyond five to retain incompatible setups.
+
+```mermaid
+flowchart LR
+    base["One committed base"] --> a["A: live UI + API"]
+    base --> b["B: live UI + API"]
+    base --> cpu["Three more worktrees<br/>API test, UI test, docs"]
+    a --> dbA[("A only")]
+    b --> dbB[("B only")]
+    dbA --> verify["Check both markers<br/>and all three tasks"]
+    dbB --> verify
+    cpu --> verify
+    verify --> clear["Release three tasks"]
+    clear --> stop["Stop A, recheck B"]
+    stop --> finish["Stop B, reconcile slots"]
+```
+
+Record these values locally. Distinguish initial setup from subsequent
+waves and compare the same number of completed tasks.
+
+| Metric | Usual workflow | Twiggle |
+| --- | --- | --- |
+| Wall time to first passing check / all five complete | | |
+| Reservation / setup / check / release, seconds | | |
+| Installs / restores / verified in-place reuses | | |
+| CPU seconds / peak resident memory, MiB | | |
+| Checkout disk before / peak / after, MiB | | |
+| Successful tasks / stranded reservations / surviving services | | |
+
+Measure wall time from dispatch; record prompt and approval delays
+separately from [`--timings`](cli.md#command-timings). Use the same OS
+process sampler for both workflows. `twiggle status --disk` provides
+checkout sizes and **point-in-time** CPU and RSS for visible listeners
+and managed live processes. Those samples exclude many short-lived checks
+and can double-count shared blocks or pages. See [process inventory](cli.md#process-inventory).
+
+Release the three non-live tasks first. Confirm both previews still
+respond. Stop and release A, recheck B, then stop and release B. Repeat
+the workload on new branches to measure reuse. Compare against the initial
+primary status and verify every retained commit by branch.
+
+### Five-writer fixture results
+
+On this Apple Silicon Mac, three alternating pairs of trials used the
+[417-package Finch fixture](../benchmarks/large/package-lock.json) with
+offline package caches. Each trial started with an empty pool and ran three
+waves of five scripted tasks. Each wave exercised two live previews with
+independent orders. Twiggle used `start --reserve-only` session tickets.
+[Raw results](../benchmarks/pilot-five-macos.json) ·
+[Benchmark driver](../benchmarks/fullstack.py)
+
+| Measurement | Fresh Git | Twiggle |
+| --- | ---: | ---: |
+| Median elapsed for 15 tasks | 25.374 s | 9.958 s |
+| Median acquisition total | 0.240 s | 1.031 s |
+| Median dependency setup total | 14.040 s | 4.451 s |
+| Median release or removal total | 9.016 s | 0.871 s |
+| Median warm wave, five tasks | 8.366 s | 2.205 s |
+| Median child CPU for 15 tasks | 77.005 s | 21.873 s |
+| Peak sampled child RSS | 1,265 MiB | 450 MiB |
+| Peak APFS dependency allocation | 468 MiB | 116 MiB |
+| Worktrees created / npm installs | 15 / 12 | 5 / 1 |
+
+Twiggle took **61% less elapsed time** and **72% less child CPU** here.
+Acquisition took longer. Savings came from fewer installs and returning
+workspaces instead of removing them. Each Twiggle trial restored three
+private copies and reused eight installs in place. The warm median covers
+waves two and three across all trials. Resource peaks come from a separate
+pass; APFS figures deduplicate fully shared files. See the
+[measurement method](../benchmarks/usage.py). Fresh Git removed the trees
+after each wave, whereas Twiggle kept them. The trial measures whole waves,
+not time to first passing check, model latency or project-specific speedups.
+
+```sh
+python3 benchmarks/fullstack.py --offline --sessions --large --trials 3 --waves 3 --resources
+```

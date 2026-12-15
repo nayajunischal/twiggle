@@ -1,0 +1,415 @@
+{
+  "fixture": "large",
+  "packages": 417,
+  "system": [
+    "Darwin",
+    "arm64"
+  ],
+  "node": "v26.14.0",
+  "npm": "11.21.3",
+  "git": "git version 2.54.0 (Apple Git-157)",
+  "python": "3.14.7",
+  "tasks_per_wave": 5,
+  "live_per_wave": 2,
+  "runs": [
+    {
+      "mode": "git",
+      "worktrees": 15,
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 8.129677916993387,
+          "child_cpu_s": 25.995576,
+          "acquire_s": 0.06600099999923259,
+          "deps_s": 4.562650624895468,
+          "deps_cpu_s": 18.606741999999997,
+          "edit_verify_s": 0.5060988330515102,
+          "release_s": 2.994927459047176,
+          "installed": 4,
+          "restored": 0,
+          "reused": 0,
+          "cloned": 0,
+          "copied": 0
+        },
+        {
+          "wave": 2,
+          "total_s": 7.96049599989783,
+          "child_cpu_s": 25.401462000000002,
+          "acquire_s": 0.07750241691246629,
+          "deps_s": 4.233164333039895,
+          "deps_cpu_s": 17.85965,
+          "edit_verify_s": 0.6290752500062808,
+          "release_s": 3.0207539999391884,
+          "installed": 4,
+          "restored": 0,
+          "reused": 0,
+          "cloned": 0,
+          "copied": 0
+        },
+        {
+          "wave": 3,
+          "total_s": 7.65070912509691,
+          "child_cpu_s": 25.20322300000001,
+          "acquire_s": 0.07811841706279665,
+          "deps_s": 4.122748874942772,
+          "deps_cpu_s": 17.855861000000004,
+          "edit_verify_s": 0.5120138750644401,
+          "release_s": 2.937827958026901,
+          "installed": 4,
+          "restored": 0,
+          "reused": 0,
+          "cloned": 0,
+          "copied": 0
+        }
+      ]
+    },
+    {
+      "mode": "twiggle",
+      "worktrees": 5,
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 5.410995166981593,
+          "child_cpu_s": 10.955872999999997,
+          "acquire_s": 0.3577694169944152,
+          "deps_s": 3.5771569159114733,
+          "deps_cpu_s": 7.274585999999999,
+          "edit_verify_s": 1.1833967090351507,
+          "release_s": 0.2926721250405535,
+          "installed": 1,
+          "restored": 3,
+          "reused": 0,
+          "cloned": 38336,
+          "copied": 0
+        },
+        {
+          "wave": 2,
+          "total_s": 2.20533525000792,
+          "child_cpu_s": 5.445220999999989,
+          "acquire_s": 0.4090624169912189,
+          "deps_s": 0.47911170800216496,
+          "deps_cpu_s": 1.7473650000000163,
+          "edit_verify_s": 1.0624386670533568,
+          "release_s": 0.2547224579611793,
+          "installed": 0,
+          "restored": 0,
+          "reused": 4,
+          "cloned": 0,
+          "copied": 0
+        },
+        {
+          "wave": 3,
+          "total_s": 2.3415491249179468,
+          "child_cpu_s": 5.472291000000013,
+          "acquire_s": 0.3294688749592751,
+          "deps_s": 0.6036315000383183,
+          "deps_cpu_s": 1.8089360000000028,
+          "edit_verify_s": 1.153080707998015,
+          "release_s": 0.2553680419223383,
+          "installed": 0,
+          "restored": 0,
+          "reused": 4,
+          "cloned": 0,
+          "copied": 0
+        }
+      ]
+    },
+    {
+      "mode": "twiggle",
+      "worktrees": 5,
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 5.451216166955419,
+          "child_cpu_s": 11.01742800000001,
+          "acquire_s": 0.3528160839341581,
+          "deps_s": 3.6327027500374243,
+          "deps_cpu_s": 7.14927800000001,
+          "edit_verify_s": 1.0959764160215855,
+          "release_s": 0.36972091696225107,
+          "installed": 1,
+          "restored": 3,
+          "reused": 0,
+          "cloned": 38336,
+          "copied": 0
+        },
+        {
+          "wave": 2,
+          "total_s": 2.006742583005689,
+          "child_cpu_s": 4.928873999999993,
+          "acquire_s": 0.2921838330803439,
+          "deps_s": 0.4118772499496117,
+          "deps_cpu_s": 1.5795280000000105,
+          "edit_verify_s": 1.0606283750385046,
+          "release_s": 0.24205312493722886,
+          "installed": 0,
+          "restored": 0,
+          "reused": 4,
+          "cloned": 0,
+          "copied": 0
+        },
+        {
+          "wave": 3,
+          "total_s": 2.1313632499659434,
+          "child_cpu_s": 4.969706000000002,
+          "acquire_s": 0.28796250000596046,
+          "deps_s": 0.388539458042942,
+          "deps_cpu_s": 1.5285909999999916,
+          "edit_verify_s": 1.1960401249816641,
+          "release_s": 0.2588211669353768,
+          "installed": 0,
+          "restored": 0,
+          "reused": 4,
+          "cloned": 0,
+          "copied": 0
+        }
+      ]
+    },
+    {
+      "mode": "git",
+      "worktrees": 15,
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 9.047476375009865,
+          "child_cpu_s": 26.61949299999999,
+          "acquire_s": 0.0635010419646278,
+          "deps_s": 4.643095458042808,
+          "deps_cpu_s": 18.359482999999997,
+          "edit_verify_s": 0.6330308340257034,
+          "release_s": 3.7078490409767255,
+          "installed": 4,
+          "restored": 0,
+          "reused": 0,
+          "cloned": 0,
+          "copied": 0
+        },
+        {
+          "wave": 2,
+          "total_s": 11.02419995807577,
+          "child_cpu_s": 28.70914399999998,
+          "acquire_s": 0.3756342080887407,
+          "deps_s": 5.953114666976035,
+          "deps_cpu_s": 20.226050000000015,
+          "edit_verify_s": 0.8067092909477651,
+          "release_s": 3.888741792063229,
+          "installed": 4,
+          "restored": 0,
+          "reused": 0,
+          "cloned": 0,
+          "copied": 0
+        },
+        {
+          "wave": 3,
+          "total_s": 9.158908582990989,
+          "child_cpu_s": 28.366066000000018,
+          "acquire_s": 0.09826283296570182,
+          "deps_s": 5.057010333053768,
+          "deps_cpu_s": 20.45697500000003,
+          "edit_verify_s": 0.7900019589578733,
+          "release_s": 3.2136334580136463,
+          "installed": 4,
+          "restored": 0,
+          "reused": 0,
+          "cloned": 0,
+          "copied": 0
+        }
+      ]
+    },
+    {
+      "mode": "git",
+      "worktrees": 15,
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 8.640878499951214,
+          "child_cpu_s": 26.164172000000008,
+          "acquire_s": 0.07641504099592566,
+          "deps_s": 4.501295374939218,
+          "deps_cpu_s": 18.298493000000008,
+          "edit_verify_s": 1.006922416971065,
+          "release_s": 3.0562456670450047,
+          "installed": 4,
+          "restored": 0,
+          "reused": 0,
+          "cloned": 0,
+          "copied": 0
+        },
+        {
+          "wave": 2,
+          "total_s": 8.444755582953803,
+          "child_cpu_s": 25.889610000000033,
+          "acquire_s": 0.08072383294347674,
+          "deps_s": 4.879999083001167,
+          "deps_cpu_s": 18.576194000000015,
+          "edit_verify_s": 0.4761266669956967,
+          "release_s": 3.007906000013463,
+          "installed": 4,
+          "restored": 0,
+          "reused": 0,
+          "cloned": 0,
+          "copied": 0
+        },
+        {
+          "wave": 3,
+          "total_s": 8.288115083007142,
+          "child_cpu_s": 24.950937000000067,
+          "acquire_s": 0.0830980830360204,
+          "deps_s": 4.658460750011727,
+          "deps_cpu_s": 17.53922799999998,
+          "edit_verify_s": 0.594600124983117,
+          "release_s": 2.9519561249762774,
+          "installed": 4,
+          "restored": 0,
+          "reused": 0,
+          "cloned": 0,
+          "copied": 0
+        }
+      ]
+    },
+    {
+      "mode": "twiggle",
+      "worktrees": 5,
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 5.505052083055489,
+          "child_cpu_s": 10.996595999999954,
+          "acquire_s": 0.41172000009100884,
+          "deps_s": 3.6259034170070663,
+          "deps_cpu_s": 7.316554999999994,
+          "edit_verify_s": 1.2010060829343274,
+          "release_s": 0.2664225830230862,
+          "installed": 1,
+          "restored": 3,
+          "reused": 0,
+          "cloned": 38336,
+          "copied": 0
+        },
+        {
+          "wave": 2,
+          "total_s": 2.3384192080702633,
+          "child_cpu_s": 5.578674999999976,
+          "acquire_s": 0.31236287497449666,
+          "deps_s": 0.42872804205399007,
+          "deps_cpu_s": 1.6829050000000052,
+          "edit_verify_s": 1.2142116660252213,
+          "release_s": 0.3831166250165552,
+          "installed": 0,
+          "restored": 0,
+          "reused": 4,
+          "cloned": 0,
+          "copied": 0
+        },
+        {
+          "wave": 3,
+          "total_s": 2.2042357500176877,
+          "child_cpu_s": 5.355925000000013,
+          "acquire_s": 0.30677116697188467,
+          "deps_s": 0.3966200409922749,
+          "deps_cpu_s": 1.5866880000000378,
+          "edit_verify_s": 1.1806873750174418,
+          "release_s": 0.3201571670360863,
+          "installed": 0,
+          "restored": 0,
+          "reused": 4,
+          "cloned": 0,
+          "copied": 0
+        }
+      ]
+    }
+  ],
+  "sessions": true,
+  "resources": [
+    {
+      "mode": "git",
+      "waves": [
+        {
+          "wave": 1,
+          "dependency_files": 38336,
+          "allocated_mib_counting_clones": 466.92,
+          "unique_apfs_mib": 466.92,
+          "peak_child_rss_mib": 1216.06,
+          "rss_samples": 103
+        },
+        {
+          "wave": 2,
+          "dependency_files": 38336,
+          "allocated_mib_counting_clones": 467.41,
+          "unique_apfs_mib": 467.41,
+          "peak_child_rss_mib": 1236.55,
+          "rss_samples": 98
+        },
+        {
+          "wave": 3,
+          "dependency_files": 38336,
+          "allocated_mib_counting_clones": 467.86,
+          "unique_apfs_mib": 467.86,
+          "peak_child_rss_mib": 1265.36,
+          "rss_samples": 101
+        }
+      ]
+    },
+    {
+      "mode": "twiggle",
+      "waves": [
+        {
+          "wave": 1,
+          "dependency_files": 47920,
+          "allocated_mib_counting_clones": 580.45,
+          "unique_apfs_mib": 116.09,
+          "peak_child_rss_mib": 450.2,
+          "rss_samples": 110
+        },
+        {
+          "wave": 2,
+          "dependency_files": 47920,
+          "allocated_mib_counting_clones": 580.45,
+          "unique_apfs_mib": 116.09,
+          "peak_child_rss_mib": 357.3,
+          "rss_samples": 57
+        },
+        {
+          "wave": 3,
+          "dependency_files": 47920,
+          "allocated_mib_counting_clones": 580.45,
+          "unique_apfs_mib": 116.09,
+          "peak_child_rss_mib": 353.12,
+          "rss_samples": 61
+        }
+      ]
+    }
+  ],
+  "median_totals": {
+    "git": {
+      "total_s": 25.374,
+      "child_cpu_s": 77.005,
+      "acquire_s": 0.24,
+      "deps_s": 14.04,
+      "deps_cpu_s": 54.414,
+      "edit_verify_s": 2.078,
+      "release_s": 9.016,
+      "installed": 12,
+      "restored": 0,
+      "reused": 0,
+      "cloned": 0,
+      "copied": 0,
+      "worktrees": 15
+    },
+    "twiggle": {
+      "total_s": 9.958,
+      "child_cpu_s": 21.873,
+      "acquire_s": 1.031,
+      "deps_s": 4.451,
+      "deps_cpu_s": 10.586,
+      "edit_verify_s": 3.399,
+      "release_s": 0.871,
+      "installed": 1,
+      "restored": 3,
+      "reused": 8,
+      "cloned": 38336,
+      "copied": 0,
+      "worktrees": 5
+    }
+  }
+}
