@@ -118,7 +118,7 @@ def provision(home, slot, running, before, digest, share, before_install):
         slot.update(npm_key=digest, npm_inode=modules.stat().st_ino, npm_stamp=directory_stamp(modules))
     slot.update(npm_context=npm_context(), npm_fingerprint=fingerprint)
     components.record(slot, before, "node")
-    if set(before["detected"]) <= {"node", "toolchain"}:
+    if set(before["detected"]) <= {"node", "toolchain"} and set(before["component_fingerprints"]) == {"node"}:
         slot["prepared"] = fingerprint
     if result["action"] == "installed":
         result["published"] = share

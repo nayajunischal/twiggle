@@ -122,6 +122,15 @@ The selected revision must contain recognized inputs for each request.
 This is a preference, not a guarantee or an install command. If the pool
 has no exact match, a partial or cold checkout can still be assigned.
 
+For a monorepo, use install directories listed in
+`profile.component_fingerprints`, for example
+`--needs node:apps/desk,python:services/api`. A nested Node root needs
+committed `package.json` and `package-lock.json` files; Python needs
+`pyproject.toml` and `uv.lock`. The selector uses the exact relative
+directory with no leading `./`, traversal, comma, colon or backslash.
+Choose the directory containing the shared lock for workspace members.
+Bare `node` and `python` still refer to root dependency directories.
+
 `acquire`, `start --reserve-only` and `check` report `requested_components`
 and `matching_components` as lists. Match results describe recorded setup
 at the time of the check. Run `check` again after preparation. `status --json`
@@ -174,6 +183,7 @@ can run per lease. Choose one mode; the two live modes also accept `--services`.
 | Default | Run the requested command without recording preparation. |
 | `--prepare` | Clear the old setup marks. Record successful complete setup and identifiable Node and Python directories only if recognized committed inputs remain unchanged. |
 | `--prepare-part node` or `--prepare-part python` | Clear the selected mark and whole-project success before running. Record that component on success. Requires a real root `node_modules/` or `.venv/` with `pyvenv.cfg`, respectively. |
+| `--prepare-part node:DIR` or `--prepare-part python:DIR` | Track the install under `DIR`. The command still starts at the checkout root. Use `npm ci --prefix DIR` or `uv sync --project DIR --locked` as appropriate. |
 | `--patch FILE` | Apply a source-only Git diff to a temporary clone of a clean managed task with matching `deps`. Copy private dependencies. Reject setup changes, links and submodules. Resolve `FILE` from the caller's directory. |
 | `--live` | Hold one of three live permits and provide the [runtime environment](architecture.md#live-runtime). |
 | `--reuse-live` | Start when idle. If busy, return `{"action":"reused","live":...}` only for a compatible, reachable preview on this lease. |

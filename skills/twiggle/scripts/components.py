@@ -7,15 +7,19 @@ import os
 import shutil
 from pathlib import Path
 
-from discovery import COMPONENTS, Refused, kind_of
+from discovery import COMPONENTS, Refused, affects, valid_scope
 from policy import npm_context
 
 
+def component(text):
+    kind, separator, directory = text.partition(":")
+    if kind not in COMPONENTS or (separator and not valid_scope(directory)):
+        raise argparse.ArgumentTypeError("expected node or python, optionally followed by :relative/path")
+    return text
+
+
 def needs(text):
-    parts = set(text.split(","))
-    if not parts.issubset(COMPONENTS):
-        raise argparse.ArgumentTypeError("expected node, python or node,python")
-    return sorted(parts)
+    return sorted({component(part) for part in text.split(",")})
 
 
 def contexts():
@@ -28,18 +32,27 @@ def contexts():
     return {"node": npm_context(), "python": digest}
 
 
-def identity(path, kind):
-    directory = path / COMPONENTS[kind]
+def dependency_path(path, part):
+    kind, _, scope = part.partition(":")
+    directory = path / scope / COMPONENTS[kind]
     try:
-        if directory.is_symlink() or not directory.is_dir():
+        if directory.resolve() == directory and not (kind == "python" and (directory / "pyvenv.cfg").is_symlink()):
+            return directory
+    except (OSError, RuntimeError):
+        pass
+    raise Refused(f"cannot verify an unlinked dependency path for {part}")
+
+
+def identity(path, part):
+    try:
+        directory = dependency_path(path, part)
+        if not directory.is_dir():
             return None
-        if kind == "python":
-            config = directory / "pyvenv.cfg"
-            if config.is_symlink() or not config.is_file():
-                return None
+        if part.partition(":")[0] == "python" and not (directory / "pyvenv.cfg").is_file():
+            return None
         stat = directory.stat()
         return [stat.st_dev, stat.st_ino]
-    except OSError:
+    except (OSError, Refused):
         return None
 
 
@@ -47,26 +60,27 @@ def record(slot, profile, part=None):
     """Only called after a successful setup, under the workspace command lock."""
     fingerprints = profile["component_fingerprints"]
     context = contexts()
-    for kind in ([part] if part else fingerprints):
-        directory = identity(Path(slot["path"]), kind)
+    for key in ([part] if part else fingerprints):
+        kind = key.partition(":")[0]
+        directory = identity(Path(slot["path"]), key)
         if not directory:
             if part:
-                raise Refused(f"cannot verify a local {COMPONENTS[kind]} after {kind} setup")
+                raise Refused(f"cannot verify a local {COMPONENTS[kind]} after {key} setup")
             continue
         mark = {
-            "fingerprint": fingerprints[kind], "context": context[kind], "directory": directory,
+            "fingerprint": fingerprints[key], "context": context[kind], "directory": directory,
         }
         # A prewarm journal can still reference the previous marks.
-        slot["components"] = {**slot.get("components", {}), kind: mark}
+        slot["components"] = {**slot.get("components", {}), key: mark}
 
 
 def matching(slot, profile, context):
-    modified = {kind_of(name) for name in profile.get("modified_inputs", ())}
-    return {kind for kind, mark in slot.get("components", {}).items()
-            if kind in COMPONENTS and kind not in modified and "toolchain" not in modified
-            and profile["component_fingerprints"].get(kind) == mark["fingerprint"]
-            and context[kind] == mark["context"]
-            and identity(Path(slot["path"]), kind) == mark["directory"]}
+    return {key for key, mark in slot.get("components", {}).items()
+            if key in profile["component_fingerprints"]
+            and profile["component_fingerprints"][key] == mark["fingerprint"]
+            and not any(affects(key, name) for name in profile.get("modified_inputs", ()))
+            and context[key.partition(":")[0]] == mark["context"]
+            and identity(Path(slot["path"]), key) == mark["directory"]}
 
 
 def report(slot, profile):

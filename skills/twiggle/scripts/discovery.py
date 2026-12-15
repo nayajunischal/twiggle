@@ -1,6 +1,7 @@
 """Read-only Git inventory and environment hints. Never execute project scripts here."""
 
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -62,6 +63,7 @@ MANIFESTS = {
 }
 KIND = {name: kind for kind, files in MANIFESTS.items() for name in files}
 COMPONENTS = {"node": "node_modules", "python": ".venv"}
+NESTED_ROOTS = {"package-lock.json": ("node", "package.json"), "uv.lock": ("python", "pyproject.toml")}
 
 
 def kind_of(path):
@@ -75,6 +77,60 @@ def kind_of(path):
     return KIND.get(name)
 
 
+def valid_scope(directory):
+    """A component selector has one canonical repository-relative spelling."""
+    return (directory.isprintable() and not any(c in directory for c in ",:\\")
+            and all(part.lower() not in ("", ".", "..", ".git", "node_modules", ".venv")
+                    for part in directory.split("/")))
+
+
+def overlaps(left, right):
+    """Root, parent and child scopes may share setup; siblings are independent."""
+    return (not left or not right or left == right
+            or left.startswith(right + "/") or right.startswith(left + "/"))
+
+
+def affects(component, path):
+    kind, _, directory = component.partition(":")
+    return kind_of(path) in (kind, "toolchain") and overlaps(directory, path.rpartition("/")[0])
+
+
+def digest(inputs):
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+
+
+def fingerprints(inputs):
+    # Bare names retain the original repository-wide compatibility keys.
+    groups = {kind: {} for kind in COMPONENTS if any(kind_of(p) == kind for p in inputs)}
+    by_dir = {}
+    for path, meta in inputs.items():
+        directory, _, name = path.rpartition("/")
+        by_dir.setdefault(directory, {})[path] = meta
+        if name in NESTED_ROOTS and valid_scope(directory):
+            kind, manifest = NESTED_ROOTS[name]
+            if meta.startswith("100") and inputs.get(f"{directory}/{manifest}", "").startswith("100"):
+                groups[f"{kind}:{directory}"] = {}
+
+    # Visit ancestor directories rather than comparing every package with
+    # every other package. A workspace's member manifests affect its root.
+    for directory, entries in by_dir.items():
+        parent = directory
+        while True:
+            for kind in COMPONENTS:
+                key = f"{kind}:{parent}" if parent else kind
+                if key in groups:
+                    groups[key].update((p, meta) for p, meta in entries.items() if affects(key, p))
+            if not parent:
+                break
+            parent = parent.rpartition("/")[0]
+    for key, group in groups.items():
+        parent = key.partition(":")[2]
+        while parent:
+            parent = parent.rpartition("/")[0]
+            group.update((p, meta) for p, meta in by_dir.get(parent, {}).items() if affects(key, p))
+    return {key: digest(group) for key, group in groups.items()}
+
+
 def profile(root, revision):
     """Use committed blob IDs so even a cold checkout can be matched before creation."""
     inputs = {}
@@ -83,34 +139,44 @@ def profile(root, revision):
             meta, path = entry.split("\t", 1)
             if kind_of(path):
                 inputs[path] = meta
-    fingerprint = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
-    detected = {kind_of(path) for path in inputs}
-    components = {}
-    for kind in COMPONENTS.keys() & detected:
-        subset = {name: meta for name, meta in inputs.items() if kind_of(name) in (kind, "toolchain")}
-        components[kind] = hashlib.sha256(json.dumps(subset, sort_keys=True).encode()).hexdigest()
     return {
-        "fingerprint": fingerprint,
-        "component_fingerprints": components,
+        "fingerprint": digest(inputs),
+        "component_fingerprints": fingerprints(inputs),
         "inputs": sorted(inputs),
-        "detected": sorted(detected),
+        "detected": sorted({kind_of(path) for path in inputs}),
+        "_packages": {p: meta.split()[-1] for p, meta in inputs.items()
+                      if p.rsplit("/", 1)[-1] == "package.json" and meta.startswith("100")},
     }
 
 
 def describe(root, summary):
     """Only expose script names, never commands, credentials or environment values."""
-    scripts = {}
-    for path in summary["inputs"]:
-        if path.rsplit("/", 1)[-1] != "package.json":
-            continue
+    result = summary.copy()
+    packages = result.pop("_packages")
+    scripts = result["scripts"] = {path: [] for path in packages}
+    if not packages:
+        return result
+    # Send object IDs, not revision:path lines: filenames may contain newlines.
+    # Read lengths in bytes so non-ASCII and malformed JSON cannot desync the batch.
+    batch = subprocess.run([git_program(), "--no-optional-locks", "-C", str(root), "cat-file", "--batch"],
+                           input="".join(f"{oid}\n" for oid in packages.values()).encode(),
+                           capture_output=True, check=False)
+    stream = io.BytesIO(batch.stdout)
+    for path, oid in packages.items():
+        header = stream.readline().split()
+        if len(header) != 3 or header[:2] != [oid.encode(), b"blob"]:
+            break
+        content = stream.read(int(header[2]))
+        if stream.read(1) != b"\n":
+            break
         try:
-            package = json.loads(git(root, "show", f"HEAD:{path}"))
+            package = json.loads(content)
             commands = package.get("scripts", {})
             scripts[path] = sorted(name for name in commands if name.split(":")[0] in
                                    {"lint", "test", "typecheck", "check", "dev", "build", "start"})
-        except (ValueError, AttributeError, TypeError, Refused):
-            scripts[path] = []
-    return {**summary, "scripts": scripts}
+        except (ValueError, AttributeError, TypeError, RecursionError):
+            continue
+    return result
 
 
 OPERATIONS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD",

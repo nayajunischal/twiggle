@@ -7,7 +7,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from discovery import Refused, git, worktrees
+from discovery import Refused, git, overlaps, worktrees
 
 NPM_FIELDS = ("npm_key", "npm_inode", "npm_stamp", "npm_fingerprint", "npm_context", "npm_used")
 SETUP_FIELDS = ("prepared", "components", *NPM_FIELDS)
@@ -111,7 +111,12 @@ class Registry:
         if part is None:
             slot.pop("components", None)
         else:
-            slot.get("components", {}).pop(part, None)
+            kind, _, scope = part.partition(":")
+            marks = slot.get("components", {})
+            for key in list(marks):
+                other, _, directory = key.partition(":")
+                if kind == other and overlaps(scope, directory):
+                    del marks[key]
         if part in (None, "node"):
             for field in NPM_FIELDS:
                 slot.pop(field, None)

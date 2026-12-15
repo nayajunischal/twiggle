@@ -55,6 +55,9 @@ request and returns host JSON. Keep handles and host output private.
    for backend tasks or `--needs node,python` for both. These preferences also
    work with `start`. Use `--cold` for source-only work. Base the choice on
    the checks you will run, not on which agent is writing.
+   For independently locked npm or uv subprojects, use exact keys from
+   `profile.component_fingerprints`, e.g. `--needs node:apps/web,python:services/api`.
+   Choose the lockfile owner for a workspace, not each linked member.
    Choose a fresh branch and a unique session label. The default base is the fetched
    default branch of origin, or local main/master for repositories without origin.
    Use `--base REF` for an explicitly selected local commit, stacked work, or offline use.
@@ -87,7 +90,10 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   relying on it. For required setup use `twiggle run --prepare LEASE -- PROGRAM ARGS...`.
    Only mark complete setup with `--prepare`. Use `run --prepare-part node` for
    setup limited to root `node_modules/`, or `run --prepare-part python` for
-   root `.venv/`. For other partial layouts use plain `run`. Compare `check`'s
+   root `.venv/`. For nested roots, use e.g. `run --prepare-part node:apps/web
+   LEASE -- npm ci --prefix apps/web` or `run --prepare-part python:services/api
+   LEASE -- uv sync --project services/api --locked`. The command runs from
+   the checkout root. For other partial layouts use plain `run`. Compare `check`'s
    `matching_components` with `requested_components`. Revalidate even on a hit.
   Use the project's locked install and package cache; never link writable dependency
   directories between agents. A changed lockfile or toolchain requires revalidation.

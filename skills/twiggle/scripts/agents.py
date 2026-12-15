@@ -75,7 +75,7 @@ def add_commands(commands):
         if parser is start:
             setup.add_argument("--task", help="classify an allocation hint without sending it to the host")
             setup.add_argument("--cold", action="store_true", help="prefer a source-only worktree")
-            setup.add_argument("--needs", type=needs, help="prefer prepared node, python or node,python")
+            setup.add_argument("--needs", type=needs, help="prefer components, e.g. node:apps/web,python:api")
     pause = commands.add_parser("pause", help="confirm an external or interrupted host has stopped")
     pause.add_argument("lease")
     pause.add_argument("--closed", action="store_true", required=True,

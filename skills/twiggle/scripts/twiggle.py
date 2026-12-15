@@ -18,7 +18,6 @@ import agents
 import components
 import services
 from discovery import (
-    COMPONENTS,
     Refused,
     changes,
     describe,
@@ -63,7 +62,8 @@ def environment(reg, root, clean_base=None):
     summary = clean_base or profile(root, "HEAD")
     cache = reg.home / "profile.json"
     saved = json.loads(cache.read_text()) if cache.exists() else {}
-    if saved.get("fingerprint") != summary["fingerprint"] or "component_fingerprints" not in saved:
+    if (saved.get("fingerprint") != summary["fingerprint"]
+            or saved.get("component_fingerprints") != summary["component_fingerprints"]):
         saved = describe(root, summary)
         if clean_base:
             write_json(cache, saved)
@@ -393,8 +393,10 @@ def run(reg, args):
                 before = environment(reg, path)
                 if before["modified_inputs"] or not before["inputs"]:
                     raise Refused("preparation requires committed, recognized setup inputs")
-                if args.prepare_part and args.prepare_part not in before["component_fingerprints"]:
-                    raise Refused("no recognized setup inputs for this component")
+                if args.prepare_part:
+                    if args.prepare_part not in before["component_fingerprints"]:
+                        raise Refused("no recognized setup inputs for this component")
+                    components.dependency_path(path, args.prepare_part)
                 reg.begin_setup(slot, args.prepare_part)
         # Keep only the workspace and optional live permit locked while the child runs.
         if args.live or args.reuse_live:
@@ -654,7 +656,7 @@ def main():
     allocation = claim.add_mutually_exclusive_group()
     allocation.add_argument("--task", help="infer setup preferences from a short task description")
     allocation.add_argument("--cold", action="store_true", help="prefer unprepared slots for source-only work")
-    allocation.add_argument("--needs", type=components.needs, help="prefer prepared node, python or node,python")
+    allocation.add_argument("--needs", type=components.needs, help="prefer components, e.g. node:apps/web,python:api")
     allocation.add_argument("--fresh", action="store_true", help="allocate a new slot without reusing files")
     allocation.add_argument("--handoff", action="store_true", help="explicitly lend the current checkout")
     commands.add_parser("check", help="validate a reservation before editing").add_argument("lease")
@@ -668,7 +670,8 @@ def main():
     task = commands.add_parser("run", help="run one foreground command in a reserved checkout")
     flags = task.add_mutually_exclusive_group()
     flags.add_argument("--prepare", action="store_true", help="record successful dependency setup")
-    flags.add_argument("--prepare-part", choices=COMPONENTS, help="record just one prepared dependency tree")
+    flags.add_argument("--prepare-part", type=components.component, metavar="PART",
+                       help="record a node or python tree, optionally scoped to :relative/path")
     flags.add_argument("--live", action="store_true", help="reserve one of three local runtime slots")
     flags.add_argument("--reuse-live", action="store_true",
                        help="reuse a matching preview on this lease, or start it in the foreground")

@@ -243,12 +243,22 @@ inputs. Working edits to those inputs invalidate preparation hints.
 with unchanged recognized inputs. It does not snapshot arbitrary environments.
 
 [Component matching](../skills/twiggle/scripts/components.py) tracks root
-`node_modules` and `.venv` separately. Each record ties a successful setup
+`node_modules` and `.venv` separately, plus explicitly scoped installation
+directories in [mixed monorepos](../benchmarks/monorepo.md). Each record ties a successful setup
 to the component's Git inputs plus shared toolchain pins, a digest of local
 tool paths and environment settings, and the physical directory's device and
 inode. A Python virtual environment also needs a regular `pyvenv.cfg`. No
 installer runs during selection. These are hints: a dependency can be edited
 in place or a tool upgraded at the same path.
+
+Discovery reads committed npm manifest blobs by object ID with a single
+`git cat-file --batch`, parsing byte lengths independently of path names.
+For `node:platform`, the fingerprint covers Node inputs and toolchain pins
+in `platform/` and its descendants plus direct ancestor inputs. An unrelated
+app's lockfile is excluded. The same rule applies to working changes.
+Targeted setup clears overlapping parent and child marks of that ecosystem
+before execution. Independent sibling marks survive. Cross-directory path
+dependencies outside the chosen tree require project-specific verification.
 
 `run --prepare-part` invalidates the selected record and complete setup
 before executing. Failures cannot retain the previous success. A changed
