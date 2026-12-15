@@ -1,0 +1,1751 @@
+{
+  "system": [
+    "Darwin",
+    "arm64"
+  ],
+  "writers": 6,
+  "saved_branches": 144,
+  "available": 8,
+  "pool_allocated_kib": 26368,
+  "orphan_s": 2.127,
+  "elapsed_s": 33.512,
+  "interval_s": 0,
+  "extra_branches": 2048,
+  "median": {
+    "current": {
+      "acquire_ms": 422.425,
+      "release_ms": 390.23,
+      "wave_s": 0.942,
+      "child_cpu_s": 3.607,
+      "acquire_writers_ms": 412.69,
+      "release_writers_ms": 379.775
+    },
+    "baseline": {
+      "acquire_ms": 399.185,
+      "release_ms": 403.2,
+      "wave_s": 0.96,
+      "child_cpu_s": 3.647,
+      "acquire_writers_ms": 389.985,
+      "release_writers_ms": 390.075
+    }
+  },
+  "latency": {
+    "current": {
+      "acquire_ms": {
+        "n": 12,
+        "p50": 422.425,
+        "p95": 622.56,
+        "p99": 622.56,
+        "max": 622.56
+      },
+      "release_ms": {
+        "n": 12,
+        "p50": 390.23,
+        "p95": 550.83,
+        "p99": 550.83,
+        "max": 550.83
+      },
+      "wave_s": {
+        "n": 12,
+        "p50": 0.942,
+        "p95": 3.623,
+        "p99": 3.623,
+        "max": 3.623
+      },
+      "child_cpu_s": {
+        "n": 12,
+        "p50": 3.607,
+        "p95": 5.695,
+        "p99": 5.695,
+        "max": 5.695
+      },
+      "acquire_writers_ms": {
+        "n": 72,
+        "p50": 412.69,
+        "p95": 613.89,
+        "p99": 622.35,
+        "max": 622.35
+      },
+      "release_writers_ms": {
+        "n": 72,
+        "p50": 379.775,
+        "p95": 519.91,
+        "p99": 550.59,
+        "max": 550.59
+      }
+    },
+    "baseline": {
+      "acquire_ms": {
+        "n": 12,
+        "p50": 399.185,
+        "p95": 788.86,
+        "p99": 788.86,
+        "max": 788.86
+      },
+      "release_ms": {
+        "n": 12,
+        "p50": 403.2,
+        "p95": 454.36,
+        "p99": 454.36,
+        "max": 454.36
+      },
+      "wave_s": {
+        "n": 12,
+        "p50": 0.96,
+        "p95": 1.325,
+        "p99": 1.325,
+        "max": 1.325
+      },
+      "child_cpu_s": {
+        "n": 12,
+        "p50": 3.647,
+        "p95": 3.824,
+        "p99": 3.824,
+        "max": 3.824
+      },
+      "acquire_writers_ms": {
+        "n": 72,
+        "p50": 389.985,
+        "p95": 776.03,
+        "p99": 788.64,
+        "max": 788.64
+      },
+      "release_writers_ms": {
+        "n": 72,
+        "p50": 390.075,
+        "p95": 444.48,
+        "p99": 448.42,
+        "max": 448.42
+      }
+    }
+  },
+  "slowest": {
+    "current": {
+      "acquire": {
+        "wall_ms": 622.35,
+        "action": "start",
+        "elapsed_ms": 497.038,
+        "events": [
+          [
+            "xcrun",
+            0.17,
+            13.123
+          ],
+          [
+            "git.rev-parse",
+            13.353,
+            278.716
+          ],
+          [
+            "git.check-ref-format",
+            292.489,
+            9.892
+          ],
+          [
+            "flock",
+            303.015,
+            2.925
+          ],
+          [
+            "fsync",
+            307.441,
+            0.071
+          ],
+          [
+            "git.worktree",
+            308.151,
+            22.024
+          ],
+          [
+            "flock",
+            309.334,
+            0.025
+          ],
+          [
+            "flock",
+            315.679,
+            0.03
+          ],
+          [
+            "flock",
+            321.245,
+            0.024
+          ],
+          [
+            "flock",
+            327.582,
+            0.024
+          ],
+          [
+            "git.rev-parse",
+            330.424,
+            11.711
+          ],
+          [
+            "flock",
+            333.042,
+            0.023
+          ],
+          [
+            "flock",
+            338.801,
+            0.017
+          ],
+          [
+            "git.status",
+            342.791,
+            18.15
+          ],
+          [
+            "flock",
+            345.0,
+            0.037
+          ],
+          [
+            "flock",
+            350.482,
+            0.01
+          ],
+          [
+            "flock",
+            356.666,
+            0.018
+          ],
+          [
+            "git.ls-files",
+            360.983,
+            10.578
+          ],
+          [
+            "flock",
+            363.185,
+            0.157
+          ],
+          [
+            "flock",
+            369.37,
+            0.016
+          ],
+          [
+            "flock",
+            375.659,
+            0.018
+          ],
+          [
+            "flock",
+            381.944,
+            0.017
+          ],
+          [
+            "flock",
+            388.236,
+            0.012
+          ],
+          [
+            "flock",
+            394.514,
+            0.008
+          ],
+          [
+            "flock",
+            400.784,
+            0.009
+          ],
+          [
+            "flock",
+            407.06,
+            0.011
+          ],
+          [
+            "flock",
+            412.998,
+            0.032
+          ],
+          [
+            "git.switch",
+            413.381,
+            26.768
+          ],
+          [
+            "git.status",
+            440.212,
+            18.852
+          ],
+          [
+            "git.worktree",
+            459.149,
+            22.363
+          ],
+          [
+            "git.rev-parse",
+            481.827,
+            11.928
+          ],
+          [
+            "flock",
+            494.564,
+            0.005
+          ],
+          [
+            "fsync",
+            495.42,
+            0.068
+          ]
+        ],
+        "wave": 1
+      },
+      "release": {
+        "wall_ms": 550.59,
+        "action": "release",
+        "elapsed_ms": 388.375,
+        "events": [
+          [
+            "xcrun",
+            0.141,
+            92.309
+          ],
+          [
+            "git.rev-parse",
+            92.506,
+            100.016
+          ],
+          [
+            "flock",
+            193.511,
+            0.007
+          ],
+          [
+            "flock",
+            194.165,
+            0.005
+          ],
+          [
+            "fsync",
+            195.866,
+            0.082
+          ],
+          [
+            "git.worktree",
+            196.9,
+            35.855
+          ],
+          [
+            "flock",
+            200.936,
+            0.036
+          ],
+          [
+            "flock",
+            206.681,
+            0.03
+          ],
+          [
+            "flock",
+            213.032,
+            0.02
+          ],
+          [
+            "flock",
+            219.338,
+            0.017
+          ],
+          [
+            "flock",
+            225.684,
+            0.019
+          ],
+          [
+            "flock",
+            231.263,
+            0.021
+          ],
+          [
+            "git.rev-parse",
+            233.041,
+            18.756
+          ],
+          [
+            "flock",
+            237.591,
+            0.055
+          ],
+          [
+            "flock",
+            244.143,
+            0.013
+          ],
+          [
+            "flock",
+            250.433,
+            0.025
+          ],
+          [
+            "git.status",
+            252.457,
+            30.117
+          ],
+          [
+            "flock",
+            256.942,
+            0.079
+          ],
+          [
+            "flock",
+            263.21,
+            0.014
+          ],
+          [
+            "flock",
+            269.531,
+            0.043
+          ],
+          [
+            "flock",
+            275.907,
+            0.035
+          ],
+          [
+            "flock",
+            282.338,
+            0.04
+          ],
+          [
+            "git.ls-files",
+            282.691,
+            17.378
+          ],
+          [
+            "flock",
+            288.714,
+            0.041
+          ],
+          [
+            "flock",
+            295.029,
+            0.015
+          ],
+          [
+            "flock",
+            301.334,
+            0.013
+          ],
+          [
+            "flock",
+            307.616,
+            0.03
+          ],
+          [
+            "flock",
+            313.809,
+            0.028
+          ],
+          [
+            "flock",
+            319.854,
+            0.022
+          ],
+          [
+            "flock",
+            326.154,
+            0.016
+          ],
+          [
+            "flock",
+            332.006,
+            0.039
+          ],
+          [
+            "flock",
+            338.354,
+            0.011
+          ],
+          [
+            "git.switch",
+            338.649,
+            30.417
+          ],
+          [
+            "git.status",
+            369.135,
+            15.651
+          ],
+          [
+            "flock",
+            385.223,
+            1.144
+          ],
+          [
+            "fsync",
+            387.309,
+            0.063
+          ]
+        ],
+        "wave": 12
+      }
+    },
+    "baseline": {
+      "acquire": {
+        "wall_ms": 788.64,
+        "action": "start",
+        "elapsed_ms": 256.384,
+        "events": [
+          [
+            "xcrun",
+            0.134,
+            20.817
+          ],
+          [
+            "git.rev-parse",
+            21.01,
+            18.049
+          ],
+          [
+            "git.check-ref-format",
+            39.508,
+            9.897
+          ],
+          [
+            "flock",
+            50.14,
+            0.006
+          ],
+          [
+            "fsync",
+            51.274,
+            0.077
+          ],
+          [
+            "git.worktree",
+            52.111,
+            23.103
+          ],
+          [
+            "flock",
+            53.555,
+            0.018
+          ],
+          [
+            "lsof",
+            72.993,
+            46.18
+          ],
+          [
+            "git.rev-parse",
+            75.493,
+            15.271
+          ],
+          [
+            "git.status",
+            91.904,
+            18.591
+          ],
+          [
+            "git.ls-files",
+            110.586,
+            13.595
+          ],
+          [
+            "lsof",
+            119.597,
+            32.399
+          ],
+          [
+            "git.switch",
+            153.427,
+            43.84
+          ],
+          [
+            "git.status",
+            197.349,
+            19.745
+          ],
+          [
+            "git.worktree",
+            217.204,
+            22.968
+          ],
+          [
+            "git.rev-parse",
+            240.467,
+            11.916
+          ],
+          [
+            "flock",
+            253.049,
+            0.892
+          ],
+          [
+            "fsync",
+            254.662,
+            0.041
+          ]
+        ],
+        "wave": 1
+      },
+      "release": {
+        "wall_ms": 448.42,
+        "action": "release",
+        "elapsed_ms": 291.791,
+        "events": [
+          [
+            "xcrun",
+            0.157,
+            82.613
+          ],
+          [
+            "git.rev-parse",
+            82.866,
+            21.209
+          ],
+          [
+            "flock",
+            105.12,
+            0.198
+          ],
+          [
+            "flock",
+            105.828,
+            0.009
+          ],
+          [
+            "fsync",
+            107.304,
+            0.096
+          ],
+          [
+            "git.worktree",
+            108.561,
+            31.715
+          ],
+          [
+            "flock",
+            110.653,
+            0.05
+          ],
+          [
+            "flock",
+            117.0,
+            0.01
+          ],
+          [
+            "flock",
+            123.294,
+            0.012
+          ],
+          [
+            "flock",
+            129.579,
+            0.018
+          ],
+          [
+            "flock",
+            135.696,
+            0.046
+          ],
+          [
+            "git.rev-parse",
+            140.696,
+            17.818
+          ],
+          [
+            "flock",
+            142.491,
+            0.044
+          ],
+          [
+            "flock",
+            148.324,
+            0.011
+          ],
+          [
+            "flock",
+            154.813,
+            0.018
+          ],
+          [
+            "git.status",
+            159.087,
+            23.717
+          ],
+          [
+            "flock",
+            162.28,
+            0.028
+          ],
+          [
+            "flock",
+            168.062,
+            0.013
+          ],
+          [
+            "flock",
+            174.377,
+            0.011
+          ],
+          [
+            "flock",
+            180.652,
+            0.022
+          ],
+          [
+            "git.ls-files",
+            182.872,
+            22.057
+          ],
+          [
+            "flock",
+            186.988,
+            0.023
+          ],
+          [
+            "flock",
+            193.535,
+            0.014
+          ],
+          [
+            "flock",
+            199.79,
+            0.015
+          ],
+          [
+            "flock",
+            206.074,
+            0.013
+          ],
+          [
+            "flock",
+            212.357,
+            0.016
+          ],
+          [
+            "flock",
+            218.22,
+            0.024
+          ],
+          [
+            "flock",
+            224.514,
+            0.039
+          ],
+          [
+            "flock",
+            230.824,
+            0.02
+          ],
+          [
+            "flock",
+            237.114,
+            0.029
+          ],
+          [
+            "git.switch",
+            237.479,
+            26.394
+          ],
+          [
+            "git.status",
+            263.937,
+            24.361
+          ],
+          [
+            "flock",
+            288.789,
+            0.007
+          ],
+          [
+            "fsync",
+            290.133,
+            0.059
+          ]
+        ],
+        "wave": 3
+      }
+    }
+  },
+  "samples": [
+    {
+      "client": "current",
+      "wave": 1,
+      "acquire_ms": 622.56,
+      "release_ms": 339.46,
+      "wave_s": 3.623,
+      "child_cpu_s": 5.695,
+      "acquire_writers_ms": [
+        610.42,
+        619.54,
+        622.35,
+        613.89,
+        609.11,
+        617.25
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        330.36,
+        339.23,
+        333.53,
+        332.08,
+        324.78,
+        322.46
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 139536,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 1,
+      "acquire_ms": 788.86,
+      "release_ms": 406.21,
+      "wave_s": 1.325,
+      "child_cpu_s": 3.71,
+      "acquire_writers_ms": [
+        782.94,
+        788.64,
+        774.28,
+        785.26,
+        776.03,
+        769.3
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        405.98,
+        392.44,
+        399.63,
+        393.51,
+        399.46,
+        385.15
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 153600,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 2,
+      "acquire_ms": 461.82,
+      "release_ms": 403.15,
+      "wave_s": 0.995,
+      "child_cpu_s": 3.773,
+      "acquire_writers_ms": [
+        435.57,
+        451.29,
+        457.39,
+        435.66,
+        435.27,
+        438.57
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        385.58,
+        385.14,
+        387.65,
+        390.83,
+        397.0,
+        403.03
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 153728,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 2,
+      "acquire_ms": 374.02,
+      "release_ms": 419.95,
+      "wave_s": 0.951,
+      "child_cpu_s": 3.574,
+      "acquire_writers_ms": [
+        355.2,
+        365.07,
+        369.69,
+        373.77,
+        358.09,
+        372.09
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        404.07,
+        415.23,
+        405.99,
+        409.39,
+        405.59,
+        417.15
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 4,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 154304,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 3,
+      "acquire_ms": 375.5,
+      "release_ms": 404.27,
+      "wave_s": 0.897,
+      "child_cpu_s": 3.503,
+      "acquire_writers_ms": [
+        372.57,
+        375.3,
+        367.09,
+        365.64,
+        358.96,
+        364.62
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        394.05,
+        400.6,
+        389.61,
+        401.18,
+        395.7,
+        403.93
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 154608,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 3,
+      "acquire_ms": 372.12,
+      "release_ms": 454.36,
+      "wave_s": 0.959,
+      "child_cpu_s": 3.656,
+      "acquire_writers_ms": [
+        365.81,
+        371.92,
+        358.54,
+        369.26,
+        365.13,
+        365.47
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        444.48,
+        433.43,
+        440.71,
+        446.21,
+        445.7,
+        448.42
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 4,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 155024,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 4,
+      "acquire_ms": 393.33,
+      "release_ms": 421.8,
+      "wave_s": 0.961,
+      "child_cpu_s": 3.719,
+      "acquire_writers_ms": [
+        377.11,
+        380.68,
+        378.94,
+        389.31,
+        387.72,
+        374.33
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        414.36,
+        403.8,
+        410.61,
+        417.8,
+        416.7,
+        418.14
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 4,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 155024,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 4,
+      "acquire_ms": 478.27,
+      "release_ms": 382.88,
+      "wave_s": 1.011,
+      "child_cpu_s": 3.717,
+      "acquire_writers_ms": [
+        467.07,
+        470.36,
+        455.72,
+        476.66,
+        455.52,
+        465.94
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        380.51,
+        367.59,
+        379.89,
+        365.87,
+        378.88,
+        373.27
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 141104,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 5,
+      "acquire_ms": 425.83,
+      "release_ms": 365.67,
+      "wave_s": 0.917,
+      "child_cpu_s": 3.529,
+      "acquire_writers_ms": [
+        411.55,
+        417.06,
+        415.52,
+        422.28,
+        418.63,
+        425.57
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        365.42,
+        355.81,
+        351.79,
+        357.21,
+        356.19,
+        351.86
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 143120,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 5,
+      "acquire_ms": 427.53,
+      "release_ms": 376.6,
+      "wave_s": 0.961,
+      "child_cpu_s": 3.643,
+      "acquire_writers_ms": [
+        424.15,
+        416.96,
+        421.26,
+        427.3,
+        414.84,
+        416.97
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        359.2,
+        363.85,
+        373.98,
+        363.91,
+        369.17,
+        361.86
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 143664,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 6,
+      "acquire_ms": 388.74,
+      "release_ms": 383.95,
+      "wave_s": 0.888,
+      "child_cpu_s": 3.557,
+      "acquire_writers_ms": [
+        384.22,
+        381.63,
+        370.26,
+        388.37,
+        376.16,
+        377.65
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        376.35,
+        375.51,
+        371.17,
+        378.91,
+        366.91,
+        370.14
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 143472,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 6,
+      "acquire_ms": 419.02,
+      "release_ms": 397.58,
+      "wave_s": 0.933,
+      "child_cpu_s": 3.64,
+      "acquire_writers_ms": [
+        409.58,
+        411.92,
+        403.12,
+        405.43,
+        415.95,
+        417.77
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        394.25,
+        385.86,
+        395.77,
+        387.02,
+        378.52,
+        379.66
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 143264,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 7,
+      "acquire_ms": 403.8,
+      "release_ms": 373.78,
+      "wave_s": 0.894,
+      "child_cpu_s": 3.535,
+      "acquire_writers_ms": [
+        395.11,
+        391.15,
+        395.98,
+        397.39,
+        398.62,
+        384.6
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        365.68,
+        361.65,
+        363.8,
+        369.22,
+        366.08,
+        369.31
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 143424,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 7,
+      "acquire_ms": 483.55,
+      "release_ms": 369.94,
+      "wave_s": 0.97,
+      "child_cpu_s": 3.577,
+      "acquire_writers_ms": [
+        462.18,
+        467.32,
+        452.61,
+        466.66,
+        474.09,
+        483.29
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        366.5,
+        366.56,
+        358.49,
+        364.71,
+        366.56,
+        367.25
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 144016,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 8,
+      "acquire_ms": 484.34,
+      "release_ms": 410.93,
+      "wave_s": 1.026,
+      "child_cpu_s": 3.824,
+      "acquire_writers_ms": [
+        478.5,
+        462.31,
+        461.78,
+        476.85,
+        466.37,
+        484.04
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 4,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        395.45,
+        392.16,
+        389.46,
+        390.69,
+        392.97,
+        410.67
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 143360,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 8,
+      "acquire_ms": 454.05,
+      "release_ms": 490.78,
+      "wave_s": 1.077,
+      "child_cpu_s": 3.676,
+      "acquire_writers_ms": [
+        441.72,
+        437.93,
+        441.78,
+        453.8,
+        443.77,
+        433.54
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        468.36,
+        462.31,
+        473.54,
+        486.14,
+        471.93,
+        470.15
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 4,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 144000,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 9,
+      "acquire_ms": 426.84,
+      "release_ms": 405.13,
+      "wave_s": 0.99,
+      "child_cpu_s": 3.75,
+      "acquire_writers_ms": [
+        411.05,
+        416.16,
+        420.58,
+        418.6,
+        413.46,
+        426.56
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        399.89,
+        402.11,
+        397.69,
+        381.41,
+        386.9,
+        402.39
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 143968,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 9,
+      "acquire_ms": 371.78,
+      "release_ms": 353.64,
+      "wave_s": 0.838,
+      "child_cpu_s": 3.404,
+      "acquire_writers_ms": [
+        361.96,
+        357.25,
+        358.46,
+        366.73,
+        371.35,
+        370.55
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        349.01,
+        341.24,
+        338.86,
+        337.67,
+        349.64,
+        338.33
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 155584,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 10,
+      "acquire_ms": 383.92,
+      "release_ms": 353.33,
+      "wave_s": 0.899,
+      "child_cpu_s": 3.507,
+      "acquire_writers_ms": [
+        379.13,
+        383.67,
+        377.21,
+        369.07,
+        372.89,
+        369.62
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        353.17,
+        345.56,
+        347.07,
+        347.88,
+        349.12,
+        343.38
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 155872,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 10,
+      "acquire_ms": 376.45,
+      "release_ms": 380.89,
+      "wave_s": 0.913,
+      "child_cpu_s": 3.479,
+      "acquire_writers_ms": [
+        368.6,
+        363.32,
+        365.29,
+        371.76,
+        372.67,
+        376.08
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        363.25,
+        375.48,
+        365.28,
+        361.43,
+        361.38,
+        378.54
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 165088,
+      "cpu_pct": 3.2
+    },
+    {
+      "client": "current",
+      "wave": 11,
+      "acquire_ms": 373.06,
+      "release_ms": 376.66,
+      "wave_s": 0.868,
+      "child_cpu_s": 3.432,
+      "acquire_writers_ms": [
+        366.91,
+        361.69,
+        368.39,
+        363.65,
+        363.64,
+        369.07
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        360.73,
+        354.85,
+        357.67,
+        366.27,
+        375.07,
+        356.68
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 165168,
+      "cpu_pct": 3.3
+    },
+    {
+      "client": "baseline",
+      "wave": 11,
+      "acquire_ms": 405.04,
+      "release_ms": 403.25,
+      "wave_s": 0.933,
+      "child_cpu_s": 3.651,
+      "acquire_writers_ms": [
+        394.89,
+        404.82,
+        386.16,
+        395.02,
+        395.94,
+        396.73
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        400.6,
+        392.49,
+        402.93,
+        397.5,
+        400.89,
+        390.69
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 165376,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 12,
+      "acquire_ms": 392.49,
+      "release_ms": 405.73,
+      "wave_s": 0.925,
+      "child_cpu_s": 3.496,
+      "acquire_writers_ms": [
+        377.76,
+        362.25,
+        365.57,
+        378.41,
+        390.66,
+        375.72
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        397.71,
+        403.94,
+        394.48,
+        403.98,
+        388.87,
+        397.68
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 165312,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 12,
+      "acquire_ms": 440.66,
+      "release_ms": 550.83,
+      "wave_s": 1.117,
+      "child_cpu_s": 3.871,
+      "acquire_writers_ms": [
+        430.1,
+        425.22,
+        434.03,
+        434.13,
+        439.06,
+        437.35
+      ],
+      "acquire_calls": {
+        "git.": 60,
+        "lsof": 2,
+        "xcrun": 6
+      },
+      "release_writers_ms": [
+        550.59,
+        513.67,
+        545.43,
+        519.91,
+        547.27,
+        514.78
+      ],
+      "release_calls": {
+        "git.": 42,
+        "lsof": 6,
+        "xcrun": 6
+      },
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 154432,
+      "cpu_pct": 0.0
+    }
+  ]
+}

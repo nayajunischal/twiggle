@@ -160,10 +160,12 @@ to stderr. It shows how long Git, listener probes and file locks took.
 The CLI reuses committed setup metadata by commit ID, checks independent
 slots in parallel and lets simultaneous writers share a fresh listener scan.
 
-In [24 paired six-writer batches](benchmarks/performance.md), median warm
-acquisition fell from 1,072 to 774 ms and median release from 732 to 602 ms
-against Phase 8.5 with timing enabled. All 288 branches survived. Both
-versions ran under CPU and memory pressure on one Mac.
+In [24 paired six-writer batches](benchmarks/performance.md#final-comparison),
+median warm acquisition fell from 559 to 431 ms, release from 376 to
+331 ms and child CPU per wave from 5.06 to 3.53 s versus Phase 8.5.
+Both versions ran without tracing on one Mac. The [two-hour endurance
+run](benchmarks/performance.md#two-hours-of-paced-activity) on the first
+optimized build preserved all 726 branches and returned all eight slots.
 
 In [full-stack tests](benchmarks/performance.md#does-the-coordination-cost-pay-off),
 the 417-package project took 10.93 s for 15 tasks versus 29.79 s with

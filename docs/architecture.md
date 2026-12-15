@@ -149,12 +149,26 @@ sequenceDiagram
     participant T as Twiggle
     participant R as Registry
     participant G as Git
+    participant S as Listener check
     A->>T: Request a new task branch
-    T->>G: Resolve base and fingerprint committed inputs
-    T->>R: Lock, check branch, choose slot, persist pending acquire
+    T->>G: Resolve base to a commit
+    T->>R: Read eligible cached inputs for that commit
+    opt Missing, invalid or bypassed cache
+        T->>G: Fingerprint committed setup inputs
+    end
+    T->>R: Lock, check reservations, choose slot, persist pending acquire
     R-->>T: Unlock
-    T->>G: Register new checkout or validate idle slot alongside listener scan
-    T->>G: Populate or switch outside registry and registration locks
+    alt New checkout
+        T->>G: Register worktree under registration lock
+    else Existing checkout
+        par Require both checks before switching
+            T->>G: Verify registration, saved work and checkout state
+        and Fresh listener check when available
+            T->>S: Start or join a probe before it runs
+            S-->>T: Decision for this checkout
+        end
+    end
+    T->>G: Populate or switch outside both locks
     T->>G: Verify new HEAD, branch and clean files
     T->>R: Lock, reload, compare pending entry, finalize lease
     T-->>A: Leased path and private handle
@@ -162,15 +176,21 @@ sequenceDiagram
     A->>T: Release after host and commands stop
     T->>R: Lock, reject busy slot, persist pending release
     R-->>T: Unlock
-    T->>G: Verify clean checkout and no visible listener, detach or restore
+    par Revalidate before release
+        T->>G: Verify branch, registration and clean checkout
+    and Fresh listener check when available
+        T->>S: Check this checkout again
+        S-->>T: Decision for this checkout
+    end
+    T->>G: Detach or restore the original branch
     T->>R: Reload and finalize only the matching entry
     T-->>A: Saved branch and commit, expired handle
 ```
 
 1. Resolve the base to a commit. A pinned local base can be resolved in
-   the same Git read that locates the clone. Concurrent default-base requests can share a
-   successful `origin` fetch. A later request fetches again. A pinned `--base`
-   needs no network access.
+   the same Git read that locates the clone. Concurrent default-base requests
+   can share a successful `origin` fetch. A later request fetches again.
+   A pinned `--base` needs no network access.
 2. Rank idle candidates. With `--needs`, maximize matching dependencies and
    minimize unused ones. Otherwise prefer compatible npm setup, then a
    matching general setup, then unprepared slots. Prefer recent returns on
@@ -277,9 +297,13 @@ The registry keeps one `inputs.json` entry indexed by format version and
 full commit ID. Acquisition and prewarming can publish it atomically.
 Reads verify the checksum before using the committed file list, component
 fingerprints and manifest object IDs. A cache miss, invalid entry or Git
-replacement ref falls back to `ls-tree`. Replacement refs also bypass the
-script-name cache. Neither file substitutes for verifying the checkout,
-uncommitted changes, lease, tool context or installed directory identity.
+replacement ref falls back to `ls-tree`. A separate `profile.json` holds
+script names for matching setup and component fingerprints. Before using
+either cache, Twiggle queries `refs/replace/` for a match. An explicit
+`GIT_REPLACE_REF_BASE` also bypasses both caches. Release needs neither
+cache, so it does not scan replacement refs. Neither file substitutes for
+verifying the checkout, uncommitted changes, lease, tool context or
+installed directory identity.
 
 `inspect` overlaps committed discovery, working-tree status and worktree
 inventory. The inventory reads one Git listing and validates up to four

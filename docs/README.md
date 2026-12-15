@@ -69,7 +69,7 @@ every participating writer following the lease protocol.
 | 7. Orchestration | Implemented | Task hints, pressure-aware live queue, timed service holds, opt-in completion, dashboard counters and [six-writer stress test](../benchmarks/day.md). |
 | 8. Monorepo compatibility | Implemented for npm and uv | Locked nested roots, workspace member invalidation, path-aware hints, batched discovery and [mixed-repository benchmark](../benchmarks/monorepo.md). |
 | 8.5. Process lifecycle | Implemented | Listener and resource inventory, checkout guards, lease-scoped shutdown, orphan grace and [sustained rotation](../benchmarks/lifecycle.md). |
-| 8.6. Performance engineering | Implemented | Redacted CLI timings, pinned setup metadata, parallel inspection, shared in-flight scans and [paired benchmarks](../benchmarks/performance.md). |
+| 8.6. Performance engineering | Implemented and measured | Redacted timings, pinned setup metadata, concurrent inspection, shared listener scans, targeted ref lookups, [paired results](../benchmarks/performance.md#final-comparison) and [two-hour validation](../benchmarks/performance.md#two-hours-of-paced-activity). |
 | 9. Controlled project pilot | Planned | With explicit approval, compare an existing project's workflow and resource use against its current baseline. |
 | 10. Distribution | Planned | Package the portable skill and CLI, document installation and upgrades, and validate clean installs. |
 
@@ -83,10 +83,12 @@ every participating writer following the lease protocol.
 - Investigate native pnpm, Yarn, uv and Poetry preparation strategies. Today
   Twiggle discovers common inputs and supports explicit `run --prepare`
   commands. Only eligible npm trees have automatic snapshots.
-- The six-writer batch still exceeds 500 ms under pressure. Investigate
-  interpreter startup, Git toolchain resolution and checkout latency on
-  different machines. Keep tracking high percentiles, including under
-  memory pressure, before considering a persistent daemon.
+- The [Phase 8.6 targets](../benchmarks/performance.md) are median
+  six-writer acquisition below 300 ms, release below 250 ms and mixed
+  repository inspection below 100 ms. Investigate interpreter startup,
+  Git toolchain resolution and checkout latency on different machines.
+  Keep tracking high percentiles under memory pressure before considering
+  a persistent daemon.
 
 ### Phase 5 validation
 
@@ -144,11 +146,13 @@ listener checks with Git validation reduced median acquisition from
 646 ms. The independent preview remained responsive during both managed
 shutdowns.
 
-In [Phase 8.6](../benchmarks/performance.md), six writers preserved all
-288 branches across 24 pairs of waves. Against the instrumented Phase 8.5
-control, median acquisition went from 1,072 to 774 ms and median release
-from 732 to 602 ms. The 95th-percentile release fell from 1,658 to 820 ms.
-The two phases used different runs on a shared machine.
+In the [final Phase 8.6 comparison](../benchmarks/performance.md#final-comparison),
+six writers preserved 288/288 branches across 24 pairs of waves. With
+tracing off, median acquisition fell from 559 to 431 ms and release from
+376 to 331 ms against Phase 8.5. Child CPU fell 30%. The two versions
+alternated in one clone. The [two-hour run](../benchmarks/performance.md#two-hours-of-paced-activity)
+on the earlier 8.6 build preserved 726/726 branches; all three previews
+answered after every wave.
 
 The [Phase 8.6 full-stack reruns](../benchmarks/performance.md#does-the-coordination-cost-pay-off)
 took 10.93 s versus 29.79 s for fresh Git on the large npm fixture.

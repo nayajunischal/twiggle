@@ -13,8 +13,11 @@ setup across independently locked npm, npm workspace and uv projects.
 two managed previews and one independent Finch server stay online. It
 times listener checks, tests controller loss and verifies shutdown scope.
 [Phase 8.6: performance engineering](performance.md) compares batch and
-per-writer percentiles, counts child processes and revisits the earlier
-workloads with current safeguards enabled.
+per-writer percentiles, counts child processes, checks [large branch
+namespaces](performance.md#long-lived-clones), measures [two hours of
+activity](performance.md#two-hours-of-paced-activity) and revisits the earlier
+workloads with process safeguards enabled. The [reproduction commands](performance.md#reproduce)
+use Git archives so the checkout stays on its current branch.
 
 How much work does Twiggle save when five agents share a clone and two need live
 previews? This runs real Git, npm, Node.js and SQLite processes against

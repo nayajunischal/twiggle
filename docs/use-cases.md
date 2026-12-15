@@ -199,6 +199,13 @@ have done the `lsof` scan for this switch. Compare overlapping events by
 their start and end times. Check `status --json` for pressure, and keep
 the original stderr private. See [paired measurements](../benchmarks/performance.md).
 
+`git.for-each-ref` can be a short check for replacement refs before a
+cache read. During reuse it can also mean the original branch no longer
+points to the released commit. Twiggle checks whether another branch or a
+later commit still preserves it. If that check fails, inspect the worktree
+and save the work on a branch before attempting cleanup. See the
+[branch-count experiment](../benchmarks/performance.md#long-lived-clones).
+
 ## Two previews and a migration
 
 Suppose three agents have independent prepared Relay leases in the same

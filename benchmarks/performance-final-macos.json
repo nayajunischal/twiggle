@@ -1,0 +1,1613 @@
+{
+  "system": [
+    "Darwin",
+    "arm64"
+  ],
+  "writers": 6,
+  "saved_branches": 288,
+  "available": 8,
+  "pool_allocated_kib": 26368,
+  "orphan_s": 2.165,
+  "elapsed_s": 64.715,
+  "interval_s": 0,
+  "extra_branches": 0,
+  "median": {
+    "current": {
+      "acquire_ms": 430.58,
+      "release_ms": 330.625,
+      "wave_s": 0.897,
+      "child_cpu_s": 3.527,
+      "acquire_writers_ms": 420.745,
+      "release_writers_ms": 321.17
+    },
+    "baseline": {
+      "acquire_ms": 559.325,
+      "release_ms": 376.48,
+      "wave_s": 1.082,
+      "child_cpu_s": 5.059,
+      "acquire_writers_ms": 546.64,
+      "release_writers_ms": 365.87
+    }
+  },
+  "latency": {
+    "current": {
+      "acquire_ms": {
+        "n": 24,
+        "p50": 430.58,
+        "p95": 594.94,
+        "p99": 730.74,
+        "max": 730.74
+      },
+      "release_ms": {
+        "n": 24,
+        "p50": 330.625,
+        "p95": 456.93,
+        "p99": 470.23,
+        "max": 470.23
+      },
+      "wave_s": {
+        "n": 24,
+        "p50": 0.897,
+        "p95": 1.136,
+        "p99": 1.476,
+        "max": 1.476
+      },
+      "child_cpu_s": {
+        "n": 24,
+        "p50": 3.527,
+        "p95": 3.919,
+        "p99": 4.168,
+        "max": 4.168
+      },
+      "acquire_writers_ms": {
+        "n": 144,
+        "p50": 420.745,
+        "p95": 590.33,
+        "p99": 684.74,
+        "max": 719.57
+      },
+      "release_writers_ms": {
+        "n": 144,
+        "p50": 321.17,
+        "p95": 452.94,
+        "p99": 467.11,
+        "max": 468.21
+      }
+    },
+    "baseline": {
+      "acquire_ms": {
+        "n": 24,
+        "p50": 559.325,
+        "p95": 868.05,
+        "p99": 877.33,
+        "max": 877.33
+      },
+      "release_ms": {
+        "n": 24,
+        "p50": 376.48,
+        "p95": 462.41,
+        "p99": 500.0,
+        "max": 500.0
+      },
+      "wave_s": {
+        "n": 24,
+        "p50": 1.082,
+        "p95": 1.445,
+        "p99": 1.582,
+        "max": 1.582
+      },
+      "child_cpu_s": {
+        "n": 24,
+        "p50": 5.059,
+        "p95": 5.41,
+        "p99": 5.442,
+        "max": 5.442
+      },
+      "acquire_writers_ms": {
+        "n": 144,
+        "p50": 546.64,
+        "p95": 859.86,
+        "p99": 867.85,
+        "max": 877.13
+      },
+      "release_writers_ms": {
+        "n": 144,
+        "p50": 365.87,
+        "p95": 452.14,
+        "p99": 494.8,
+        "max": 498.31
+      }
+    }
+  },
+  "slowest": {},
+  "samples": [
+    {
+      "client": "current",
+      "wave": 1,
+      "acquire_ms": 363.72,
+      "release_ms": 334.04,
+      "wave_s": 0.829,
+      "child_cpu_s": 3.263,
+      "acquire_writers_ms": [
+        351.15,
+        349.57,
+        356.07,
+        351.66,
+        353.28,
+        360.97
+      ],
+      "release_writers_ms": [
+        331.26,
+        329.4,
+        321.33,
+        322.84,
+        333.85,
+        311.94
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 205472,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 1,
+      "acquire_ms": 868.05,
+      "release_ms": 443.34,
+      "wave_s": 1.445,
+      "child_cpu_s": 4.962,
+      "acquire_writers_ms": [
+        864.35,
+        852.56,
+        852.09,
+        866.39,
+        864.76,
+        859.86
+      ],
+      "release_writers_ms": [
+        439.92,
+        443.16,
+        409.58,
+        424.77,
+        431.49,
+        405.57
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 205536,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 2,
+      "acquire_ms": 452.23,
+      "release_ms": 337.6,
+      "wave_s": 0.905,
+      "child_cpu_s": 4.545,
+      "acquire_writers_ms": [
+        449.26,
+        444.66,
+        435.25,
+        447.11,
+        452.02,
+        431.27
+      ],
+      "release_writers_ms": [
+        327.15,
+        331.9,
+        321.32,
+        326.51,
+        335.99,
+        327.15
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 205696,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 2,
+      "acquire_ms": 365.27,
+      "release_ms": 297.31,
+      "wave_s": 0.775,
+      "child_cpu_s": 3.084,
+      "acquire_writers_ms": [
+        352.41,
+        347.31,
+        338.33,
+        356.73,
+        362.15,
+        359.49
+      ],
+      "release_writers_ms": [
+        297.17,
+        279.95,
+        275.11,
+        285.79,
+        289.35,
+        289.22
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 197152,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 3,
+      "acquire_ms": 441.83,
+      "release_ms": 308.68,
+      "wave_s": 0.882,
+      "child_cpu_s": 3.511,
+      "acquire_writers_ms": [
+        431.72,
+        427.37,
+        430.35,
+        424.86,
+        423.94,
+        438.61
+      ],
+      "release_writers_ms": [
+        292.86,
+        295.19,
+        307.33,
+        298.24,
+        304.24,
+        304.93
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 156560,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 3,
+      "acquire_ms": 629.85,
+      "release_ms": 347.05,
+      "wave_s": 1.09,
+      "child_cpu_s": 4.797,
+      "acquire_writers_ms": [
+        617.59,
+        629.45,
+        627.89,
+        622.56,
+        615.62,
+        585.86
+      ],
+      "release_writers_ms": [
+        338.62,
+        337.92,
+        342.37,
+        326.2,
+        338.41,
+        344.62
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 157152,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 4,
+      "acquire_ms": 521.11,
+      "release_ms": 354.6,
+      "wave_s": 0.998,
+      "child_cpu_s": 4.819,
+      "acquire_writers_ms": [
+        502.09,
+        520.92,
+        507.32,
+        499.07,
+        509.06,
+        503.95
+      ],
+      "release_writers_ms": [
+        352.31,
+        334.75,
+        328.2,
+        330.92,
+        343.49,
+        349.78
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 157312,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 4,
+      "acquire_ms": 386.74,
+      "release_ms": 302.09,
+      "wave_s": 0.808,
+      "child_cpu_s": 3.25,
+      "acquire_writers_ms": [
+        375.12,
+        364.67,
+        367.59,
+        386.51,
+        360.29,
+        358.83
+      ],
+      "release_writers_ms": [
+        301.97,
+        292.22,
+        299.24,
+        296.32,
+        288.29,
+        292.55
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 157584,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 5,
+      "acquire_ms": 389.57,
+      "release_ms": 309.55,
+      "wave_s": 0.832,
+      "child_cpu_s": 3.272,
+      "acquire_writers_ms": [
+        379.25,
+        385.5,
+        377.14,
+        379.78,
+        389.27,
+        381.02
+      ],
+      "release_writers_ms": [
+        309.4,
+        292.03,
+        303.38,
+        295.22,
+        302.05,
+        298.47
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 159024,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 5,
+      "acquire_ms": 525.62,
+      "release_ms": 361.0,
+      "wave_s": 1.011,
+      "child_cpu_s": 4.987,
+      "acquire_writers_ms": [
+        519.1,
+        514.98,
+        518.47,
+        511.55,
+        512.53,
+        525.29
+      ],
+      "release_writers_ms": [
+        346.84,
+        340.64,
+        354.1,
+        358.02,
+        354.8,
+        349.21
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 159248,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 6,
+      "acquire_ms": 589.39,
+      "release_ms": 367.58,
+      "wave_s": 1.099,
+      "child_cpu_s": 5.206,
+      "acquire_writers_ms": [
+        574.31,
+        589.19,
+        582.34,
+        574.86,
+        579.63,
+        577.4
+      ],
+      "release_writers_ms": [
+        352.67,
+        367.41,
+        346.53,
+        353.9,
+        349.83,
+        362.19
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 159328,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 6,
+      "acquire_ms": 450.83,
+      "release_ms": 338.35,
+      "wave_s": 0.908,
+      "child_cpu_s": 3.552,
+      "acquire_writers_ms": [
+        450.66,
+        438.77,
+        437.79,
+        438.52,
+        441.67,
+        445.98
+      ],
+      "release_writers_ms": [
+        317.93,
+        332.7,
+        328.46,
+        323.45,
+        332.89,
+        326.0
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 159296,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 7,
+      "acquire_ms": 400.63,
+      "release_ms": 377.18,
+      "wave_s": 0.891,
+      "child_cpu_s": 3.521,
+      "acquire_writers_ms": [
+        398.26,
+        392.67,
+        390.93,
+        400.4,
+        396.31,
+        398.69
+      ],
+      "release_writers_ms": [
+        374.86,
+        361.21,
+        359.39,
+        367.59,
+        366.57,
+        372.19
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 159104,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 7,
+      "acquire_ms": 683.3,
+      "release_ms": 404.61,
+      "wave_s": 1.247,
+      "child_cpu_s": 5.241,
+      "acquire_writers_ms": [
+        671.47,
+        681.61,
+        671.78,
+        653.36,
+        674.39,
+        682.88
+      ],
+      "release_writers_ms": [
+        390.01,
+        400.08,
+        392.94,
+        396.15,
+        395.75,
+        400.62
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 162368,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 8,
+      "acquire_ms": 629.26,
+      "release_ms": 389.11,
+      "wave_s": 1.155,
+      "child_cpu_s": 5.302,
+      "acquire_writers_ms": [
+        622.4,
+        616.47,
+        619.88,
+        626.43,
+        624.77,
+        625.89
+      ],
+      "release_writers_ms": [
+        382.89,
+        385.14,
+        384.5,
+        385.35,
+        383.36,
+        376.93
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 162448,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 8,
+      "acquire_ms": 454.13,
+      "release_ms": 435.78,
+      "wave_s": 1.027,
+      "child_cpu_s": 3.848,
+      "acquire_writers_ms": [
+        434.32,
+        453.92,
+        439.96,
+        428.6,
+        443.76,
+        437.37
+      ],
+      "release_writers_ms": [
+        423.0,
+        417.35,
+        431.41,
+        434.18,
+        424.44,
+        430.18
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 162592,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 9,
+      "acquire_ms": 493.27,
+      "release_ms": 349.27,
+      "wave_s": 0.972,
+      "child_cpu_s": 3.831,
+      "acquire_writers_ms": [
+        491.21,
+        481.49,
+        484.47,
+        493.03,
+        481.43,
+        478.62
+      ],
+      "release_writers_ms": [
+        349.08,
+        346.34,
+        340.75,
+        329.89,
+        333.02,
+        336.08
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 160288,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 9,
+      "acquire_ms": 529.99,
+      "release_ms": 385.35,
+      "wave_s": 1.052,
+      "child_cpu_s": 5.015,
+      "acquire_writers_ms": [
+        510.28,
+        529.81,
+        524.35,
+        518.62,
+        526.69,
+        512.3
+      ],
+      "release_writers_ms": [
+        385.2,
+        378.09,
+        378.06,
+        375.33,
+        376.25,
+        380.22
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 160400,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 10,
+      "acquire_ms": 877.33,
+      "release_ms": 500.0,
+      "wave_s": 1.582,
+      "child_cpu_s": 5.271,
+      "acquire_writers_ms": [
+        867.6,
+        867.74,
+        841.48,
+        842.18,
+        867.85,
+        877.13
+      ],
+      "release_writers_ms": [
+        483.31,
+        498.31,
+        486.94,
+        473.5,
+        494.8,
+        492.63
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 116192,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 10,
+      "acquire_ms": 523.91,
+      "release_ms": 403.62,
+      "wave_s": 1.074,
+      "child_cpu_s": 3.816,
+      "acquire_writers_ms": [
+        515.81,
+        514.38,
+        511.27,
+        520.62,
+        521.86,
+        518.29
+      ],
+      "release_writers_ms": [
+        392.21,
+        399.52,
+        397.79,
+        392.11,
+        398.97,
+        397.02
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 132016,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 11,
+      "acquire_ms": 427.74,
+      "release_ms": 456.93,
+      "wave_s": 1.014,
+      "child_cpu_s": 3.488,
+      "acquire_writers_ms": [
+        415.07,
+        424.6,
+        412.82,
+        417.38,
+        423.88,
+        420.71
+      ],
+      "release_writers_ms": [
+        444.88,
+        441.47,
+        456.65,
+        448.93,
+        452.94,
+        442.79
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 142384,
+      "cpu_pct": 5.0
+    },
+    {
+      "client": "baseline",
+      "wave": 11,
+      "acquire_ms": 567.91,
+      "release_ms": 389.33,
+      "wave_s": 1.09,
+      "child_cpu_s": 5.154,
+      "acquire_writers_ms": [
+        561.87,
+        554.11,
+        553.47,
+        552.41,
+        541.63,
+        563.59
+      ],
+      "release_writers_ms": [
+        360.31,
+        383.92,
+        378.88,
+        367.19,
+        355.86,
+        376.66
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 162496,
+      "cpu_pct": 1.2
+    },
+    {
+      "client": "baseline",
+      "wave": 12,
+      "acquire_ms": 498.68,
+      "release_ms": 374.15,
+      "wave_s": 0.987,
+      "child_cpu_s": 4.835,
+      "acquire_writers_ms": [
+        497.35,
+        495.15,
+        489.35,
+        479.79,
+        498.37,
+        492.83
+      ],
+      "release_writers_ms": [
+        372.84,
+        365.75,
+        354.39,
+        371.06,
+        360.07,
+        363.55
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 162320,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 12,
+      "acquire_ms": 386.97,
+      "release_ms": 327.62,
+      "wave_s": 0.856,
+      "child_cpu_s": 3.426,
+      "acquire_writers_ms": [
+        382.94,
+        377.06,
+        386.74,
+        377.14,
+        376.28,
+        377.76
+      ],
+      "release_writers_ms": [
+        317.83,
+        321.01,
+        315.99,
+        318.47,
+        310.9,
+        325.86
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 163024,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 13,
+      "acquire_ms": 433.42,
+      "release_ms": 324.44,
+      "wave_s": 0.878,
+      "child_cpu_s": 3.55,
+      "acquire_writers_ms": [
+        419.37,
+        426.24,
+        428.65,
+        415.24,
+        420.78,
+        424.28
+      ],
+      "release_writers_ms": [
+        316.46,
+        312.99,
+        312.73,
+        317.69,
+        319.93,
+        317.53
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 163184,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 13,
+      "acquire_ms": 537.92,
+      "release_ms": 355.98,
+      "wave_s": 1.017,
+      "child_cpu_s": 4.891,
+      "acquire_writers_ms": [
+        521.9,
+        530.96,
+        510.93,
+        525.96,
+        516.47,
+        536.3
+      ],
+      "release_writers_ms": [
+        337.41,
+        350.26,
+        351.59,
+        347.12,
+        344.58,
+        330.26
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 156976,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 14,
+      "acquire_ms": 550.74,
+      "release_ms": 370.06,
+      "wave_s": 1.054,
+      "child_cpu_s": 4.98,
+      "acquire_writers_ms": [
+        550.56,
+        538.4,
+        539.5,
+        542.72,
+        526.65,
+        537.23
+      ],
+      "release_writers_ms": [
+        368.18,
+        358.88,
+        355.47,
+        361.61,
+        362.78,
+        353.25
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 156688,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 14,
+      "acquire_ms": 730.74,
+      "release_ms": 470.23,
+      "wave_s": 1.476,
+      "child_cpu_s": 4.168,
+      "acquire_writers_ms": [
+        658.03,
+        663.58,
+        719.57,
+        652.43,
+        666.56,
+        684.74
+      ],
+      "release_writers_ms": [
+        467.11,
+        462.65,
+        459.27,
+        461.91,
+        457.16,
+        468.21
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 163536,
+      "cpu_pct": 0.9
+    },
+    {
+      "client": "current",
+      "wave": 15,
+      "acquire_ms": 418.73,
+      "release_ms": 333.63,
+      "wave_s": 0.903,
+      "child_cpu_s": 3.533,
+      "acquire_writers_ms": [
+        418.54,
+        407.79,
+        408.63,
+        406.01,
+        414.44,
+        402.78
+      ],
+      "release_writers_ms": [
+        326.5,
+        326.4,
+        321.92,
+        329.21,
+        325.93,
+        331.99
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 163728,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 15,
+      "acquire_ms": 538.51,
+      "release_ms": 371.05,
+      "wave_s": 1.033,
+      "child_cpu_s": 5.057,
+      "acquire_writers_ms": [
+        531.06,
+        538.31,
+        522.84,
+        528.06,
+        531.46,
+        525.32
+      ],
+      "release_writers_ms": [
+        351.04,
+        355.22,
+        345.71,
+        369.32,
+        343.76,
+        343.96
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 163696,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 16,
+      "acquire_ms": 680.93,
+      "release_ms": 434.94,
+      "wave_s": 1.272,
+      "child_cpu_s": 5.41,
+      "acquire_writers_ms": [
+        676.63,
+        654.67,
+        656.02,
+        661.28,
+        675.44,
+        665.71
+      ],
+      "release_writers_ms": [
+        431.54,
+        424.94,
+        421.25,
+        430.28,
+        431.94,
+        416.91
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 157296,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 16,
+      "acquire_ms": 489.44,
+      "release_ms": 367.85,
+      "wave_s": 0.991,
+      "child_cpu_s": 3.753,
+      "acquire_writers_ms": [
+        477.42,
+        485.02,
+        481.04,
+        480.6,
+        470.29,
+        488.72
+      ],
+      "release_writers_ms": [
+        347.15,
+        358.39,
+        354.53,
+        352.82,
+        364.03,
+        355.9
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 157968,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 17,
+      "acquire_ms": 459.66,
+      "release_ms": 387.59,
+      "wave_s": 1.001,
+      "child_cpu_s": 3.782,
+      "acquire_writers_ms": [
+        447.0,
+        459.3,
+        448.41,
+        452.22,
+        450.21,
+        457.48
+      ],
+      "release_writers_ms": [
+        373.83,
+        382.47,
+        382.56,
+        385.95,
+        373.43,
+        379.36
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 156576,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 17,
+      "acquire_ms": 576.94,
+      "release_ms": 429.48,
+      "wave_s": 1.126,
+      "child_cpu_s": 5.337,
+      "acquire_writers_ms": [
+        564.08,
+        561.74,
+        569.98,
+        568.51,
+        575.29,
+        555.65
+      ],
+      "release_writers_ms": [
+        426.67,
+        421.98,
+        408.91,
+        396.82,
+        392.86,
+        421.32
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 156672,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 18,
+      "acquire_ms": 509.14,
+      "release_ms": 394.38,
+      "wave_s": 1.054,
+      "child_cpu_s": 5.062,
+      "acquire_writers_ms": [
+        498.57,
+        487.96,
+        499.41,
+        495.51,
+        491.89,
+        504.1
+      ],
+      "release_writers_ms": [
+        388.76,
+        394.16,
+        381.53,
+        386.13,
+        382.64,
+        374.94
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 156784,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 18,
+      "acquire_ms": 511.55,
+      "release_ms": 309.27,
+      "wave_s": 0.933,
+      "child_cpu_s": 3.645,
+      "acquire_writers_ms": [
+        511.36,
+        503.76,
+        492.71,
+        501.89,
+        499.96,
+        498.92
+      ],
+      "release_writers_ms": [
+        303.27,
+        303.3,
+        306.64,
+        296.4,
+        298.76,
+        307.87
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 156912,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 19,
+      "acquire_ms": 377.4,
+      "release_ms": 315.88,
+      "wave_s": 0.809,
+      "child_cpu_s": 3.286,
+      "acquire_writers_ms": [
+        367.57,
+        370.91,
+        369.22,
+        367.74,
+        370.03,
+        366.61
+      ],
+      "release_writers_ms": [
+        312.21,
+        305.2,
+        305.88,
+        299.09,
+        294.83,
+        305.96
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 157024,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 19,
+      "acquire_ms": 520.73,
+      "release_ms": 347.19,
+      "wave_s": 0.989,
+      "child_cpu_s": 4.877,
+      "acquire_writers_ms": [
+        495.5,
+        506.19,
+        507.53,
+        505.04,
+        502.3,
+        513.88
+      ],
+      "release_writers_ms": [
+        337.64,
+        338.82,
+        342.63,
+        342.13,
+        330.04,
+        345.83
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 157088,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 20,
+      "acquire_ms": 514.67,
+      "release_ms": 401.62,
+      "wave_s": 1.073,
+      "child_cpu_s": 5.061,
+      "acquire_writers_ms": [
+        506.71,
+        500.46,
+        512.13,
+        514.3,
+        499.41,
+        498.32
+      ],
+      "release_writers_ms": [
+        389.37,
+        378.64,
+        396.13,
+        384.64,
+        390.48,
+        382.78
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 156944,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 20,
+      "acquire_ms": 383.08,
+      "release_ms": 317.39,
+      "wave_s": 0.827,
+      "child_cpu_s": 3.384,
+      "acquire_writers_ms": [
+        382.9,
+        375.86,
+        378.56,
+        381.57,
+        375.98,
+        374.75
+      ],
+      "release_writers_ms": [
+        306.43,
+        312.08,
+        312.88,
+        304.04,
+        304.77,
+        303.53
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 157040,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 21,
+      "acquire_ms": 594.94,
+      "release_ms": 365.45,
+      "wave_s": 1.136,
+      "child_cpu_s": 3.919,
+      "acquire_writers_ms": [
+        578.87,
+        592.32,
+        587.48,
+        589.67,
+        590.33,
+        588.0
+      ],
+      "release_writers_ms": [
+        358.95,
+        358.38,
+        354.6,
+        363.88,
+        363.05,
+        365.22
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 156816,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 21,
+      "acquire_ms": 609.77,
+      "release_ms": 462.41,
+      "wave_s": 1.22,
+      "child_cpu_s": 5.332,
+      "acquire_writers_ms": [
+        606.24,
+        590.31,
+        609.48,
+        593.14,
+        586.87,
+        599.21
+      ],
+      "release_writers_ms": [
+        452.14,
+        434.11,
+        445.43,
+        445.32,
+        450.17,
+        462.21
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 156960,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 22,
+      "acquire_ms": 798.01,
+      "release_ms": 363.12,
+      "wave_s": 1.292,
+      "child_cpu_s": 5.118,
+      "acquire_writers_ms": [
+        797.82,
+        781.76,
+        790.06,
+        788.33,
+        791.33,
+        792.95
+      ],
+      "release_writers_ms": [
+        362.99,
+        360.61,
+        355.69,
+        353.98,
+        353.36,
+        335.27
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 157200,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 22,
+      "acquire_ms": 390.45,
+      "release_ms": 318.56,
+      "wave_s": 0.825,
+      "child_cpu_s": 3.41,
+      "acquire_writers_ms": [
+        384.93,
+        390.1,
+        386.95,
+        381.78,
+        378.74,
+        375.33
+      ],
+      "release_writers_ms": [
+        318.42,
+        305.97,
+        311.13,
+        306.58,
+        311.41,
+        306.6
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": true,
+        "disk": false
+      },
+      "rss_kib": 157616,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 23,
+      "acquire_ms": 455.45,
+      "release_ms": 323.85,
+      "wave_s": 0.902,
+      "child_cpu_s": 3.589,
+      "acquire_writers_ms": [
+        447.48,
+        452.08,
+        442.69,
+        450.31,
+        437.8,
+        439.3
+      ],
+      "release_writers_ms": [
+        323.7,
+        312.72,
+        313.96,
+        316.17,
+        315.21,
+        317.33
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": true,
+        "disk": false
+      },
+      "rss_kib": 157680,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 23,
+      "acquire_ms": 661.81,
+      "release_ms": 378.81,
+      "wave_s": 1.166,
+      "child_cpu_s": 5.442,
+      "acquire_writers_ms": [
+        639.93,
+        651.33,
+        643.18,
+        653.36,
+        661.58,
+        638.55
+      ],
+      "release_writers_ms": [
+        365.99,
+        364.78,
+        376.01,
+        360.44,
+        360.57,
+        367.62
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": true,
+        "disk": false
+      },
+      "rss_kib": 158384,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "baseline",
+      "wave": 24,
+      "acquire_ms": 532.57,
+      "release_ms": 357.19,
+      "wave_s": 1.033,
+      "child_cpu_s": 4.898,
+      "acquire_writers_ms": [
+        532.31,
+        527.02,
+        512.24,
+        523.06,
+        515.1,
+        517.33
+      ],
+      "release_writers_ms": [
+        357.05,
+        340.08,
+        347.42,
+        333.36,
+        349.02,
+        349.31
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": true,
+        "disk": false
+      },
+      "rss_kib": 158272,
+      "cpu_pct": 0.0
+    },
+    {
+      "client": "current",
+      "wave": 24,
+      "acquire_ms": 405.22,
+      "release_ms": 307.1,
+      "wave_s": 0.831,
+      "child_cpu_s": 3.437,
+      "acquire_writers_ms": [
+        395.16,
+        400.07,
+        397.66,
+        399.0,
+        396.41,
+        402.2
+      ],
+      "release_writers_ms": [
+        304.87,
+        297.88,
+        298.13,
+        295.56,
+        298.43,
+        295.52
+      ],
+      "pressure": {
+        "memory": true,
+        "cpu": false,
+        "disk": false
+      },
+      "rss_kib": 158448,
+      "cpu_pct": 0.0
+    }
+  ]
+}
