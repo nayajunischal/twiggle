@@ -1,0 +1,41 @@
+{
+  "system": [
+    "Darwin",
+    "arm64"
+  ],
+  "workspace_packages": 256,
+  "tracked_files": 3101,
+  "manifests": 259,
+  "inspect_ms": {
+    "scoped": [
+      310.96,
+      209.14,
+      198.45
+    ],
+    "baseline": [
+      3503.35,
+      3560.21,
+      3436.77
+    ]
+  },
+  "median_ms": {
+    "scoped": 209.14,
+    "baseline": 3503.35
+  },
+  "waves": [
+    {
+      "wave": 1,
+      "acquire_s": 2.018,
+      "elapsed_s": 9.795,
+      "prepared_hits": 0,
+      "writers": 5
+    },
+    {
+      "wave": 2,
+      "acquire_s": 0.494,
+      "elapsed_s": 2.152,
+      "prepared_hits": 4,
+      "writers": 5
+    }
+  ]
+}

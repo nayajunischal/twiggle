@@ -122,6 +122,13 @@ the same five writers completed two waves in 19.57 s with per-launch
 Compose projects, 16.65 s with automatic sharing and 16.02 s with a batch
 hold. The shared variants halved concurrent containers from four to two.
 
+The [Phase 7 exercise](../benchmarks/day.md) returned every lease and
+preserved 60 branches through ten six-writer waves. Median acquisition
+after the first wave took 746 ms under host pressure. The [Phase 8 run](../benchmarks/monorepo.md)
+inspected 259 npm manifests in 209 ms versus 3.50 s in Phase 6. Five warm
+writers reclaimed their worktrees in 494 ms, with all four requested setup
+matches. These use distinct workloads and concurrency levels.
+
 The [tests](../tests/) cover repository protection, leases, concurrency,
 failed transitions, interrupted launches, isolated dependency copies and
 runtime limits. [Skill evaluation prompts](../skills/twiggle/evals/) cover

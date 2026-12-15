@@ -260,6 +260,23 @@ Targeted setup clears overlapping parent and child marks of that ecosystem
 before execution. Independent sibling marks survive. Cross-directory path
 dependencies outside the chosen tree require project-specific verification.
 
+```mermaid
+flowchart LR
+    pin["Root .tool-versions"] --> desk["node:apps/desk"]
+    pin --> api["python:services/api"]
+    pin --> platform["node:platform"]
+    lock["apps/desk/package-lock.json"] --> desk
+    uv["services/api/uv.lock"] --> api
+    shared["platform/package-lock.json"] --> platform
+    member["platform/packages/widget/package.json"] --> platform
+```
+
+A path in a task hint selects the closest recognized lockfile owner for
+the inferred ecosystem. `--needs` overrides inference. For example, a test
+in `platform/packages/widget` can reuse `platform/node_modules` without
+requiring a member-local install. The setup command still runs at the Git
+checkout root, so the caller supplies the package manager's directory flag.
+
 `run --prepare-part` invalidates the selected record and complete setup
 before executing. Failures cannot retain the previous success. A changed
 Node lockfile invalidates the Node match without erasing a valid Python

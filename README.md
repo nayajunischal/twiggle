@@ -92,7 +92,8 @@ to memory, CPU and disk pressure. A foreground `services hold --idle-seconds 60`
 lets empty engines expire between bursts. A coordinator can opt into
 `--release-on-success` for a final check or one-shot terminal turn.
 See [queue and cleanup examples](docs/use-cases.md#queue-a-fourth-live-check)
-and the [six-writer stress test](benchmarks/day.md).
+and the [six-writer stress test](benchmarks/day.md). Ten waves preserved
+all 60 branches, reused worktrees 54 times and returned every lease.
 
 ## Phase 8: target one part of a monorepo
 
@@ -108,8 +109,9 @@ lease=$(echo "$task" | python3 -c 'import json,sys; print(json.load(sys.stdin)["
 
 For uv use `python:services/api` with `uv sync --project services/api --locked`.
 An npm workspace uses the root owning its lockfile. See the
-[mixed monorepo benchmark](benchmarks/monorepo.md) for a five-writer run
-with two apps, a Python service and 96 linked packages.
+[mixed monorepo benchmark](benchmarks/monorepo.md): with 256 linked
+packages, median inspection fell from 3.50 s to 209 ms. All four
+dependency users found their prepared worktrees in the second wave.
 
 ## Launch an agent and resume its conversation
 
