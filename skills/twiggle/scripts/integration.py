@@ -122,8 +122,11 @@ def work(reg, args, acquire):
     if not args.compact:
         return result
     token = result["lease"]
-    return {"lease": handle(token, args.chat_identity) if args.chat_identity else token,
-            "id": result["id"], "branch": result["branch"], "path": result["path"], "action": result["action"]}
+    receipt = {"lease": handle(token, args.chat_identity) if args.chat_identity else token,
+               "id": result["id"], "branch": result["branch"], "path": result["path"], "action": result["action"]}
+    if args.explain:
+        receipt["selection"] = result["selection"]
+    return receipt
 
 
 def recover(reg, branch, release):

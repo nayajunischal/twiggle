@@ -39,7 +39,7 @@ static guide and exit. For scripts use `status --json` or `doctor --json`.
 | `setup --check` | Read-only. Prints `Ready` or `Absent` per destination; exits 1 if incomplete or conflicting. |
 | `setup --remove` | Unlink matching skill symlinks and remove intact rule blocks. Conflicting links or edited blocks require manual review. |
 | `enable` / `disable` | Set `twiggle.enabled` in local Git config for this clone and its worktrees. Returns `enabled`, `scope` and `root`. Existing reservations survive. |
-| `work HOST BRANCH [--compact] [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, starting at **local HEAD** by default. Returns `acquire` JSON with a private `lease`, or a short receipt with `--compact`. No host launch, fetch or dependency install. |
+| `work HOST BRANCH [--compact] [--explain] [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, starting at **local HEAD** by default. Returns `acquire` JSON with a private `lease`, or a short receipt with `--compact`. No host launch, fetch or dependency install. |
 | `current` | Read-only lookup in the original chat. Returns a private chat handle in `lease`, plus `id`, `path`, `branch` and `running`. No match returns `lease: null` and `session_available`. |
 | `recover [BRANCH]` | Operator-only fallback to release a clean, abandoned chat workspace. Requires a separate interactive terminal, `lsof` and confirmation of the displayed owner. Specify the exact branch if several reservations exist. |
 
@@ -219,7 +219,7 @@ Use `--disk` only when needed: it walks each checkout and can be slow.
 ## Agent lifecycle
 
 ```text
-start HOST BRANCH [--base REF] [--fresh] [--cold | --npm | --needs PARTS | --task TEXT] [--reserve-only | --hooks] [--once] [--prompt TEXT] [--release-on-success]
+start HOST BRANCH [--base REF] [--fresh] [--cold | --npm | --needs PARTS | --task TEXT] [--reserve-only [--explain] | --hooks] [--once] [--prompt TEXT] [--release-on-success]
 resume LEASE [--npm] [--hooks] [--conversation] [--once] [--prompt TEXT] [--release-on-success]
 pause LEASE --closed
 ```
@@ -264,7 +264,7 @@ See [host commands, limitations and recovery](agent-launchers.md).
 ## Workspace lifecycle
 
 ```text
-acquire BRANCH --owner OWNER [--base REF] [--cold | --needs PARTS | --task TEXT | --fresh | --handoff]
+acquire BRANCH --owner OWNER [--base REF] [--explain] [--cold | --needs PARTS | --task TEXT | --fresh | --handoff]
 check LEASE
 release LEASE
 ```
@@ -301,6 +301,30 @@ ancestor. For example, `npm test platform/packages/widget` can select
 `node:platform`. When several projects could fit, check the `needs` array.
 For paths with spaces, cross-directory dependencies or ambiguous requests,
 pass explicit `--needs` keys.
+
+### Why this workspace?
+
+Add `--explain` to `work`, `acquire` or `start --reserve-only` to include
+`selection` in the receipt. These commands **reserve** a real workspace.
+`work --compact --explain` keeps the private handle and adds the explanation.
+
+- `selection.reason` describes the tie-break against the runner-up or
+  explains why only one directory qualified or a new one was needed.
+- `selection.candidates` lists managed IDs and reasons. For example,
+  `reserved` is unavailable; `winner: more requested matches` means another
+  slot covered more of this request. `invalidated` distinguishes input,
+  tool-context and directory changes. Only the winning checkout goes
+  through final Git and listener validation; a refusal triggers a retry.
+- `selection.unmatched_components` lists requested keys without a matching
+  preparation record at selection time. With no requested keys it is empty,
+  even on a new workspace. Verify actual setup with `check` before use.
+
+Without a selector, a matching whole-project setup takes precedence, then
+compatible partial setups win over empty directories. A stale component
+voids the whole-project match, not independent matches. `--cold` preserves
+warm slots where possible. `--fresh` bypasses every existing directory.
+
+### Checking a reservation
 
 `acquire`, `start --reserve-only` and `check` report `requested_components`
 and `matching_components` as lists. Match results describe recorded setup

@@ -79,20 +79,28 @@ def record(slot, profile, part=None):
         slot["components"] = {**slot.get("components", {}), key: mark}
 
 
-def matching(slot, profile, context):
-    return {key for key, mark in slot.get("components", {}).items()
-            if key in profile["component_fingerprints"]
-            and profile["component_fingerprints"][key] == mark["fingerprint"]
-            and not modified(profile, key)
-            and context[key.partition(":")[0]] == mark["context"]
-            and identity(Path(slot["path"]), key) == mark["directory"]}
+def invalidated(slot, profile, context):
+    """Explain the first mismatch without exposing configuration values or file names."""
+    reasons = {}
+    for key, mark in slot.get("components", {}).items():
+        if profile["component_fingerprints"].get(key) != mark["fingerprint"] or modified(profile, key):
+            reasons[key] = "inputs changed"
+        elif context[key.partition(":")[0]] != mark["context"]:
+            reasons[key] = "tool context changed"
+        elif identity(Path(slot["path"]), key) != mark["directory"]:
+            reasons[key] = "dependency directory missing or changed"
+    return reasons
+
+
+def prepared(slot, profile, invalid):
+    return not invalid and not profile.get("modified_inputs") and slot.get("prepared") == profile["fingerprint"]
 
 
 def report(slot, profile):
-    matches = matching(slot, profile, contexts()) if slot.get("components") else set()
+    marks = slot.get("components", {})
+    invalid = invalidated(slot, profile, contexts()) if marks else {}
     return {
         "requested_components": slot.get("needs", []),
-        "matching_components": sorted(matches),
-        "preparation_matches": (not profile["modified_inputs"] and slot.get("prepared") == profile["fingerprint"]
-                                and len(matches) == len(slot.get("components", {}))),
+        "matching_components": sorted(marks.keys() - invalid.keys()),
+        "preparation_matches": prepared(slot, profile, invalid),
     }

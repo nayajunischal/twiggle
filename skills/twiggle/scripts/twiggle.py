@@ -180,17 +180,20 @@ def inspect(reg):
             "deps_totals": reg.totals, "low_disk": pressure(reg.root)}
 
 
-def choose(reg, summary, skipped, *, handoff=False, cold=False, fresh=False, needs=()):
+def choose(reg, summary, skipped, *, handoff=False, cold=False, fresh=False, needs=(), npm=False, explain=False):
     if handoff:
         path = str(reg.root)
         if any(slot["path"] == path for slot in reg.slots.values()):
             raise Refused("checkout already registered; use its lease")
-        return secrets.token_hex(8), {"path": path, "borrowed": True}, "handoff"
+        key = secrets.token_hex(8)
+        return key, {"path": path, "borrowed": True}, "handoff", {
+            "id": key, "action": "handoff", "reason": "explicit handoff", "candidates": {}}
 
-    choice = selection.pick(reg.slots, summary, skipped, cold=cold, fresh=fresh, needs=needs)
+    choice = selection.pick(reg.slots, summary, skipped, cold=cold, fresh=fresh, needs=needs,
+                            npm=npm, explain=explain)
     if choice["action"] == "reuse":
         key = choice["id"]
-        return key, reg.slots[key], "reused"
+        return key, reg.slots[key], "reused", choice
     if choice["action"] == "blocked":
         raise Refused("pool full; inspect reservations and review blocked slots")
     key = secrets.token_hex(8)
@@ -200,7 +203,7 @@ def choose(reg, summary, skipped, *, handoff=False, cold=False, fresh=False, nee
     path = parent / key
     if parent.is_symlink() or os.path.lexists(path):
         raise Refused("pool location is occupied or linked")
-    return key, {"path": str(path)}, "created"
+    return key, {"path": str(path)}, "created", dict(choice, id=key)
 
 
 def create_worktree(reg, key, slot, base, branch=None):
@@ -245,7 +248,7 @@ def acquire(reg, args):
         needs, args.cold = plan["needs"], plan["cold"]
     if not set(needs).issubset(summary["component_fingerprints"]):
         raise Refused("requested component has no recognized setup inputs at the selected base")
-    skipped = set()
+    skipped = {}
     token = secrets.token_hex(16)
     while True:
         with reg.locked():
@@ -258,8 +261,9 @@ def acquire(reg, args):
                     raise Refused("this chat already has a reservation; run twiggle current")
             if any(s.get("lease") and s["branch"] == branch for s in reg.slots.values()):
                 raise Refused("task branch is already reserved")
-            key, candidate, action = choose(reg, summary, skipped, handoff=args.handoff,
-                                            cold=args.cold, fresh=args.fresh, needs=needs)
+            key, candidate, action, choice = choose(
+                reg, summary, skipped, handoff=args.handoff, cold=args.cold, fresh=args.fresh,
+                needs=needs, npm=getattr(args, "npm", False), explain=args.explain)
             previous = reg.slots.get(key)
             slot = dict(candidate, branch=branch, owner=args.owner, lease=token, source=args.action,
                           updated=int(time.time()), base=base, setup=fingerprint, cold=args.cold, needs=needs)
@@ -286,11 +290,13 @@ def acquire(reg, args):
                 reg.finish(key, pending, updated)
                 pending = updated
             break
-        except (Refused, OSError):
+        except (Refused, OSError) as error:
             reg.finish(key, pending, previous)
             if action != "reused":
                 raise
-            skipped.add(key)
+            # Never copy a Git diagnostic, path, process ID or port into a receipt.
+            skipped[key] = ("active listener" if str(error).startswith("TCP listener in this checkout")
+                            else "checkout needs review")
 
     with reg.switching(key, pending, previous, before):
         if action == "created":
@@ -307,6 +313,8 @@ def acquire(reg, args):
     if slot.get("prepared") != fingerprint:
         slot.pop("prepared", None)
     report = components.report(slot, env)
+    if args.explain:
+        report["selection"] = choice
     counts = {action: 1, "requested": len(needs),
               "matched": len(set(needs).intersection(report["matching_components"]))}
     reg.finish(key, pending, slot, counts=counts)
@@ -533,7 +541,7 @@ def prewarm(reg, args):
             if pressure(reg.root):
                 raise Refused("low disk space; stopping prewarm")
             with reg.locked():
-                key, candidate, action = choose(reg, summary, seen)
+                key, candidate, action, _ = choose(reg, summary, seen, npm=True)
                 seen.add(key)
                 previous = reg.slots.get(key)
                 slot = dict(candidate, branch=None, owner=None, lease=None,
@@ -760,6 +768,7 @@ def main():
     work.add_argument("--base", default="HEAD", help="local starting revision (default: HEAD)")
     work.add_argument("--task", help="short non-sensitive setup hint")
     work.add_argument("--compact", action="store_true", help="short receipt with a chat-bound handle when available")
+    work.add_argument("--explain", action="store_true", help="include candidate rankings in the receipt")
     allocation_options(work.add_mutually_exclusive_group())
     work.set_defaults(handoff=False)
     commands.add_parser("inspect", help="read-only inventory and environment discovery")
@@ -786,6 +795,7 @@ def main():
     claim = commands.add_parser("acquire", help="reserve a checkout on a new task branch")
     claim.add_argument("branch")
     claim.add_argument("--owner", required=True, help="tool:session identifier")
+    claim.add_argument("--explain", action="store_true", help="include candidate rankings in the receipt")
     claim.add_argument("--base", help="use a local revision instead of fetching origin HEAD")
     allocation = claim.add_mutually_exclusive_group()
     allocation.add_argument("--task", help="infer setup preferences from a short task description")

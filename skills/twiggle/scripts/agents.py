@@ -59,6 +59,7 @@ def add_commands(commands):
     start.add_argument("--base", help="local revision instead of fetching origin HEAD")
     start.add_argument("--fresh", action="store_true", help="require a new worktree")
     start.add_argument("--reserve-only", action="store_true", help="return JSON without opening the host")
+    start.add_argument("--explain", action="store_true", help="include candidate rankings with --reserve-only")
     start.set_defaults(handoff=False, conversation=False)
     resume = commands.add_parser("resume", help="reopen a paused task in its original host")
     resume.add_argument("lease")
@@ -250,6 +251,8 @@ def launch(reg, token, args, release):
 
 
 def start(reg, args, acquire, release):
+    if args.explain and not args.reserve_only:
+        raise Refused("--explain requires --reserve-only")
     if args.reserve_only and (args.prompt is not None or args.hooks or args.once or args.release_on_success):
         raise Refused("supply host options when resuming, not with --reserve-only")
     if not args.reserve_only:
