@@ -17,6 +17,7 @@ from pathlib import Path
 import agents
 import components
 import processes
+import selection
 import services
 from discovery import (
     Refused,
@@ -30,7 +31,7 @@ from discovery import (
     verify_switch,
 )
 from orchestration import LIVE_LIMIT, budget, classify
-from policy import POOL_LIMIT, npm_context, predicted, pressure, retirement
+from policy import POOL_LIMIT, predicted, pressure, retirement
 from registry import Registry, reserve, write_json
 from runtime import (
     PRIORITIES,
@@ -176,42 +177,11 @@ def choose(reg, summary, skipped, *, handoff=False, cold=False, fresh=False, nee
             raise Refused("checkout already registered; use its lease")
         return secrets.token_hex(8), {"path": path, "borrowed": True}, "handoff"
 
-    fingerprint = summary["fingerprint"]
-    requested = set(needs)
-    contexts = {} if cold else components.contexts() if requested else {"node": npm_context()}
-
-    def rank(slot):
-        warm = bool(slot.get("prepared") or slot.get("npm_key") or slot.get("components"))
-        if cold:
-            return (int(not warm), -len(slot.get("components", {})))
-        if slot.get("npm_key") and (
-            slot.get("npm_fingerprint", slot.get("prepared")) != fingerprint
-            or slot.get("npm_context", contexts["node"]) != contexts["node"]
-        ):
-            return None
-        if requested:
-            matches = components.matching(slot, summary, contexts)
-            # Even an invalidated install occupies disk. On equivalent matches
-            # prefer a specialist, then refresh in place before growing another tree.
-            recorded = set(slot.get("components", {}))
-            return (len(requested & matches), -len(recorded - requested),
-                    len(recorded & requested), int(not warm))
-        if slot.get("npm_key"):
-            return (3,)
-        if slot.get("prepared") == fingerprint:
-            return (2,)
-        return (int(not slot.get("prepared")),)
-
-    size = sum(not s.get("borrowed") for s in reg.slots.values())
-    if not fresh:
-        candidates = [(score, s["updated"], k) for k, s in reg.slots.items() if k not in skipped and
-                      not (s.get("lease") or s.get("pending") or s.get("borrowed"))
-                      and (score := rank(s)) is not None]
-        if candidates:
-            score, _, key = max(candidates)
-            if not cold or score[0] or size >= POOL_LIMIT:
-                return key, reg.slots[key], "reused"
-    if size >= POOL_LIMIT:
+    choice = selection.pick(reg.slots, summary, skipped, cold=cold, fresh=fresh, needs=needs)
+    if choice["action"] == "reuse":
+        key = choice["id"]
+        return key, reg.slots[key], "reused"
+    if choice["action"] == "blocked":
         raise Refused("pool full; inspect reservations and review blocked slots")
     key = secrets.token_hex(8)
     repo_id = hashlib.sha256(os.fsencode(reg.home)).hexdigest()[:12]
