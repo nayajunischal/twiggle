@@ -738,6 +738,12 @@ def print_doctor(result, resources):
 
 
 def main():
+    if len(sys.argv) == 1:
+        from welcome import show
+
+        show()
+        return 0
+
     parser = argparse.ArgumentParser(prog="twiggle", description=__doc__)
     parser.add_argument("-C", dest="directory", default=".", help="target Git checkout")
     parser.add_argument("--timings", action="store_true", help="report command, child and lock timings on stderr")

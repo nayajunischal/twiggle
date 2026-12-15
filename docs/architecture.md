@@ -80,6 +80,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | Module | Responsibility |
 | --- | --- |
 | [twiggle.py](../skills/twiggle/scripts/twiggle.py) | CLI, base resolution, slot ranking, Git transitions, inspection, reporting, prewarm, command execution and cleanup |
+| [welcome.py](../skills/twiggle/scripts/welcome.py) | No-argument pixel logo and command guide, before Git discovery |
 | [agents.py](../skills/twiggle/scripts/agents.py) | Host arguments, private receipts, attachment lock, launch and recovery |
 | [native.py](../skills/twiggle/scripts/native.py) | Scoped hook configuration, callback checks and private conversation binding |
 | [OpenCode plugin](../skills/twiggle/scripts/opencode/index.js) | Translates V2 prompt, before-tool and unload events to the callback protocol |

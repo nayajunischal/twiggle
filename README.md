@@ -1,4 +1,4 @@
-<img src="skills/twiggle/assets/twiggle.svg" alt="Twiggle waving" width="112" height="112" align="right">
+<img src="skills/twiggle/assets/twiggle.svg" alt="Twiggle pixel sprout" width="80" height="80" align="right">
 
 # Twiggle
 
@@ -14,9 +14,11 @@ can serve another task. Running the full application is optional.
 
 ## Try it offline
 
+Run `twiggle` by itself for a quick command guide, even outside a Git repo.
 From this directory, with Git 2.35+ and Python 3.9+ on macOS or Linux:
 
 ```sh
+./twiggle
 ./twiggle demo
 ```
 

@@ -3,8 +3,17 @@
 Run `./twiggle -C /absolute/path/to/checkout COMMAND` from the Twiggle
 repository, or run the bundled [Python entry point](../skills/twiggle/scripts/twiggle.py)
 directly. `-C` precedes the command and defaults to the current directory.
-Use `COMMAND --help` for the argument parser. All commands except `demo`
-need a local Git checkout. Use Git 2.35+, Python 3.9+, macOS or Linux.
+Use `twiggle --help` for all commands and `twiggle COMMAND --help` for
+individual options. All commands except `demo` need a local Git checkout.
+Use Git 2.35+, Python 3.9+, macOS or Linux.
+
+With no arguments, `twiggle` prints a pixel logo and a quick command guide,
+then exits successfully without looking for a repository. The logo blinks
+once in interactive terminals. Set `TWIGGLE_NO_ANIMATION=1` for a still
+logo or `NO_COLOR=1` to skip both color and motion. Redirected output is
+plain text.
+
+![Twiggle's pixel logo and shortcuts for demo, doctor, status and help](welcome.png)
 
 ## Identifiers and output
 

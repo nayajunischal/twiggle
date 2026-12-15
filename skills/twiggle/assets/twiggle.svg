@@ -1,118 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-7 -8 276 276" role="img" aria-labelledby="title">
-  <title id="title">Twiggle, a waving tree stump with headphones and a fresh sprout</title>
-  <defs>
-    <linearGradient id="bark" x2=".16" y2="1">
-      <stop stop-color="#ffb54d"/>
-      <stop offset=".55" stop-color="#ff9d39"/>
-      <stop offset="1" stop-color="#eb6f31"/>
-    </linearGradient>
-    <linearGradient id="jade" x2=".25" y2="1">
-      <stop stop-color="#7dffcf"/>
-      <stop offset="1" stop-color="#16be9f"/>
-    </linearGradient>
-    <linearGradient id="lime" x2=".4" y2="1">
-      <stop stop-color="#e2fa6c"/>
-      <stop offset="1" stop-color="#83d943"/>
-    </linearGradient>
-    <g id="eye">
-      <ellipse rx="13" ry="18" fill="#241d26"/>
-      <path d="M-9 7Q1 15 9 4Q7 15 0 15T-9 7" fill="#664039"/>
-      <ellipse cx="-4" cy="-7" rx="4.7" ry="5.2" fill="#fffdf4"/>
-      <circle cx="5" cy="4" r="2.1" fill="#ffdf99"/>
-    </g>
-    <style>
-      @media (prefers-reduced-motion: no-preference) {
-        #buddy { transform-origin: 112px 233px; animation: hop 4s ease-in-out infinite }
-        #eyes { transform-box: fill-box; transform-origin: center; animation: blink 4s ease-in-out infinite }
-        #wave { transform-origin: 209px 178px; animation: hello 4s ease-in-out infinite }
-        #shoot { transform-origin: 108px 83px; animation: sway 4s ease-in-out infinite }
-      }
-      @keyframes hop {
-        0%, 7%, 31%, 100% { transform: none }
-        11% { transform: scale(1.02,.96) }
-        18% { transform: translateY(-5px) scale(.99,1.01) }
-        26% { transform: scale(1.01,.98) }
-      }
-      @keyframes blink {
-        0%, 9%, 13%, 64%, 68%, 100% { transform: none }
-        11%, 66% { transform: scaleY(.1) }
-      }
-      @keyframes hello {
-        0%, 10%, 41%, 100% { transform: none }
-        16%, 28% { transform: rotate(15deg) }
-        22%, 34% { transform: rotate(-13deg) }
-      }
-      @keyframes sway {
-        0%, 8%, 40%, 100% { transform: none }
-        14%, 29% { transform: rotate(-9deg) }
-        22%, 35% { transform: rotate(6deg) }
-      }
-    </style>
-  </defs>
-  <g id="buddy" stroke="#202328" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
-    <!-- Boots and the far side of the headset. -->
-    <g fill="#19655d">
-      <path d="M62 193Q83 187 98 203L95 222Q92 237 73 238H50Q36 237 39 226Q41 217 57 214Z"/>
-      <path d="M126 201Q145 190 163 194L169 210Q184 213 189 224Q193 235 179 237H150Q134 237 131 224Z"/>
-    </g>
-    <path fill="none" stroke="#72e4bf" stroke-width="5" d="M50 226q5-6 13-6m93-2q10-2 19 6"/>
-    <path fill="#197667" d="M175 101Q202 94 207 120L209 140Q209 161 183 163Z"/>
-    <path fill="none" stroke-width="24" d="M25 135C21 12 190 14 196 120"/>
-    <path fill="none" stroke="#1da388" stroke-width="12" d="M25 135C21 12 190 14 196 120"/>
-    <path fill="none" stroke="#8bffcc" stroke-width="4" d="M30 99Q42 59 84 49"/>
-
-    <!-- A single piece of wood, with a lighter face and a cut top. -->
-    <path fill="url(#bark)" d="M35 90Q35 145 26 175C18 208 55 218 111 218C170 218 205 200 198 173Q187 134 185 85Z"/>
-    <g stroke="none">
-      <path fill="#bc512a" d="M38 106L66 113Q57 194 85 202Q126 217 195 181C189 208 139 215 99 215C39 214 23 198 29 174Z"/>
-      <path fill="#ffb951" d="M70 118Q125 132 180 108C171 135 204 170 173 188Q150 201 109 197C68 194 61 157 70 118Z"/>
-      <path fill="#ed7930" d="M37 95Q111 126 183 91L185 111Q162 121 120 121Q75 121 37 104Z"/>
-    </g>
-    <path fill="none" stroke="#a43d26" stroke-width="5" d="M84 212l-3-13m20 15-1-8m73-14 4-10M63 111l-2 13m119-25 3 15"/>
-    <path fill="#ffca67" d="M35 90C33 75 62 65 100 63Q151 59 178 76Q193 86 176 97Q155 110 111 111C66 113 36 105 35 90Z"/>
-    <path fill="none" stroke="#ffed95" stroke-width="6" d="M43 89C43 77 83 69 108 69Q153 66 175 82"/>
-    <path fill="none" stroke="#e98a32" stroke-width="4.5" d="M76 80C48 88 69 100 110 99C150 98 171 86 141 80M89 88Q101 94 129 87"/>
-    <path fill="none" stroke-width="5" d="M153 106l-8-7m-82 8 7-6"/>
-
-    <g id="shoot">
-      <path fill="#99502b" d="M100 84Q103 54 88 42L96 34Q104 39 107 46Q111 33 128 23L135 32Q112 45 112 83Q108 87 100 84Z"/>
-      <path fill="url(#jade)" d="M98 49C75 58 55 44 53 21C74 15 96 22 98 49Z"/>
-      <path fill="url(#lime)" d="M116 39C119 17 143 7 172 16C169 39 140 53 116 39Z"/>
-      <path fill="none" stroke-width="5" d="M99 50Q91 41 78 36m38 4q9-8 25-12"/>
-      <path fill="none" stroke="#faffb2" stroke-width="4.5" d="M136 21q9-4 21-2"/>
-    </g>
-
-    <!-- Mint headphones with a terminal prompt on the ear cup. -->
-    <path fill="#16443f" d="M22 109L38 105Q56 101 60 116L64 156Q65 173 51 176L31 179Q15 180 13 161L10 130Q9 115 22 109Z"/>
-    <path fill="url(#jade)" d="M22 114Q41 108 43 126L46 154Q48 170 28 173Q11 175 9 156L7 135Q5 119 22 114Z"/>
-    <path fill="none" stroke="#c9ffe5" stroke-width="4" d="M16 131q0-8 10-10"/>
-    <path fill="none" stroke-width="4.5" d="M18 139l7 5-6 6m11-1h5"/>
-
-    <!-- Face. -->
-    <path stroke-width="5" fill="none" d="M80 124q6-8 15-5m57-2q9-3 14 4"/>
-    <g stroke="none">
-      <g id="eyes">
-        <use href="#eye" x="91" y="143"/>
-        <use href="#eye" x="158" y="139"/>
-      </g>
-      <g fill="#ff7956">
-        <ellipse cx="81" cy="167" rx="13" ry="7"/>
-        <ellipse cx="171" cy="161" rx="12" ry="7"/>
-      </g>
-      <path fill="#341e27" d="M109 157Q106 151 114 153Q125 155 137 151Q144 149 142 157C140 180 117 185 109 157Z"/>
-      <path fill="#ff7781" d="M117 165Q124 158 136 163Q128 180 117 165Z"/>
-    </g>
-    <path fill="none" stroke="#ffdb90" stroke-width="3.5" d="M76 165l-1 3m8-4-1 3m86-7-1 3m7-4-1 3"/>
-
-    <!-- A tucked paw and a waving one. -->
-    <path fill="#f68b31" d="M38 176Q21 178 22 192Q24 207 39 208Q52 209 56 197Q62 192 56 183Q51 177 38 176Z"/>
-    <path fill="none" stroke-width="4.5" d="M43 194l-1 6m10-8-2 7"/>
-    <path fill="none" stroke="#ffd97e" stroke-width="5" d="M31 189q1-5 8-5"/>
-    <path fill="#b55027" d="M184 175Q201 180 202 165L222 172Q219 199 191 201Q170 196 184 175Z"/>
-    <g id="wave">
-      <path fill="url(#bark)" d="M200 177Q186 168 186 153C186 144 194 142 201 151L196 133C193 121 208 117 211 130L214 140L218 124C221 111 236 114 233 128L230 143L235 137C244 126 255 138 246 149L239 163Q230 184 211 183Q204 182 200 177Z"/>
-      <path fill="none" stroke="#9e4227" stroke-width="4.5" d="M201 151q13 4 12 13"/>
-      <path fill="none" stroke="#ffe499" stroke-width="4.5" d="M205 131l2 7m18-14-1 8"/>
-    </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+  <title id="title">Twiggle pixel sprout</title>
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      #lids { animation: blink 4s steps(1, end) infinite }
+    }
+    @keyframes blink {
+      0%, 78% { opacity: 0 }
+      75% { opacity: 1 }
+    }
+  </style>
+  <rect width="32" height="32" rx="6" fill="#102523"/>
+  <g transform="translate(4 3) scale(2)" shape-rendering="crispEdges">
+    <path fill="#bcf76e" d="M8 0h4v2h-1v1H9v1H7v2H5V5H1V4H0V2h3v1h1v1h2V3h1V1h1Z"/>
+    <path fill="#64edc2" d="M2 6h8v1h1v1h1v4h-1v1H8v-1H4v1H1v-1H0V8h1V7h1Z"/>
+    <path fill="#102523" d="M3 8h2v2H3zM7 8h2v2H7z"/>
+    <path id="lids" opacity="0" fill="#64edc2" d="M3 8h2v1H3zM7 8h2v1H7z"/>
   </g>
 </svg>
