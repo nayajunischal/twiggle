@@ -20,7 +20,7 @@ from pathlib import Path
 CLI = Path(__file__).resolve().parents[1] / "twiggle"
 
 
-class Workspaces(unittest.TestCase):
+class RepoCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -63,6 +63,8 @@ class Workspaces(unittest.TestCase):
             data["slots"][key]["updated"] = 1
         file.write_text(json.dumps(data))
 
+
+class Workspaces(RepoCase):
     def test_inspect_allocates_nothing_and_external_worktrees_are_protected(self):
         other = self.repo.parent / "other tool"
         self.git("worktree", "add", "-q", "-b", "foreign", other)

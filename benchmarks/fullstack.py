@@ -130,11 +130,16 @@ def child_cpu():
     return usage.ru_utime + usage.ru_stime
 
 
-def wave(repo, env, managed, number, resources=None):
+def wave(repo, env, managed, number, resources=None, sessions=False):
     def acquire(i):
         branch = f"task-{number}-{i}"
         if managed:
             flags = ["--cold"] if i == 4 else []
+            if sessions:
+                host = ("claude", "codex", "opencode", "codex-app", "claude")[i]
+                info = json.loads(run(repo, env, CLI, "start", host, branch, "--base", "main",
+                                      "--reserve-only", *flags))
+                return Task(branch, Path(info["path"]), info["session"])
             info = json.loads(run(repo, env, CLI, "acquire", branch, "--base", "main",
                                   "--owner", f"bench:{i}", *flags))
             return Task(branch, Path(info["path"]), info["lease"])
@@ -192,6 +197,10 @@ def wave(repo, env, managed, number, resources=None):
 
     if (repo / "notes.txt").read_text() != "private" or (repo / "node_modules").exists():
         raise RuntimeError("primary checkout was touched")
+    if sessions and managed:
+        report = json.loads(run(repo, env, CLI, "status", "--json"))
+        if report["available"] != 5 or report["live"] or any((repo / ".git/twiggle").glob("*.ticket")):
+            raise RuntimeError("agent session or live permit leaked after release")
     for task in tasks:
         if task.branch not in run(repo, env, "git", "show", f"{task.branch}:public/index.html"):
             raise RuntimeError("task commit was not preserved")
@@ -206,7 +215,7 @@ def wave(repo, env, managed, number, resources=None):
     }
 
 
-def trial(directory, env, mode, waves, large, measure=False):
+def trial(directory, env, mode, waves, large, measure=False, sessions=False):
     repo = directory / "primary"
     copy_app(repo, large)
     run(repo, env, "git", "init", "-q", "-b", "main")
@@ -217,7 +226,7 @@ def trial(directory, env, mode, waves, large, measure=False):
         start = time.perf_counter()
         seed = json.loads(run(repo, env, CLI, "prewarm", "--base", "main", "--count", "4"))
         setup_s = time.perf_counter() - start
-        row = wave(repo, env, True, 1)
+        row = wave(repo, env, True, 1, sessions=sessions)
         if row["reused"] != 4 or not {s["id"] for s in seed["worktrees"]}.issubset(row["paths"]):
             raise RuntimeError("prewarmed worktrees were not reused")
         row.pop("paths")
@@ -230,10 +239,10 @@ def trial(directory, env, mode, waves, large, measure=False):
         if measure:
             metrics = {"wave": i}
             with monitor(metrics):
-                wave(repo, env, mode == "twiggle", i, metrics)
+                wave(repo, env, mode == "twiggle", i, metrics, sessions=sessions)
             results.append(metrics)
             continue
-        row = wave(repo, env, mode == "twiggle", i)
+        row = wave(repo, env, mode == "twiggle", i, sessions=sessions)
         paths.update(row.pop("paths"))
         results.append(row)
         print(f"{mode:7s} wave {i}: {row['total_s']:.2f}s, {row['installed']} installs, "
@@ -251,6 +260,7 @@ def main():
     parser.add_argument("--large", action="store_true", help="add the locked JS development toolchain")
     parser.add_argument("--resources", action="store_true", help="add a separate RSS and disk pass")
     parser.add_argument("--prewarm", action="store_true", help="time a seeded first wave and its setup separately")
+    parser.add_argument("--sessions", action="store_true", help="use host session tickets without launching agents")
     parser.add_argument("--json", type=Path, help="save raw observations and median totals")
     args = parser.parse_args()
     if min(args.trials, args.waves) <= 0:
@@ -271,23 +281,27 @@ def main():
             "node": run(prime, env, "node", "--version"), "npm": run(prime, env, "npm", "--version"),
             "git": run(prime, env, "git", "--version"), "python": platform.python_version(),
             "tasks_per_wave": 5, "live_per_wave": 2, "runs": [],
+            "sessions": args.sessions,
         }
         for i in range(args.trials):
             for mode in (("git", "twiggle") if i % 2 == 0 else ("twiggle", "git")):
                 with tempfile.TemporaryDirectory(dir=root) as directory:
-                    report["runs"].append(trial(Path(directory), env, mode, args.waves, args.large))
+                    report["runs"].append(trial(Path(directory), env, mode, args.waves, args.large,
+                                                sessions=args.sessions))
         if args.resources:
             report["resources"] = []
             for mode in ("git", "twiggle"):
                 with tempfile.TemporaryDirectory(dir=root) as directory:
-                    metrics = trial(Path(directory), env, mode, args.waves, args.large, measure=True)
+                    metrics = trial(Path(directory), env, mode, args.waves, args.large, measure=True,
+                                    sessions=args.sessions)
                     report["resources"].append(metrics)
                     print(mode, metrics["waves"], file=sys.stderr)
         if args.prewarm:
             report["prewarmed"] = []
             for _ in range(args.trials):
                 with tempfile.TemporaryDirectory(dir=root) as directory:
-                    report["prewarmed"].append(trial(Path(directory), env, "prewarmed", 1, args.large))
+                    report["prewarmed"].append(trial(Path(directory), env, "prewarmed", 1, args.large,
+                                                     sessions=args.sessions))
     medians = {}
     for mode in ("git", "twiggle"):
         runs = [r for r in report["runs"] if r["mode"] == mode]

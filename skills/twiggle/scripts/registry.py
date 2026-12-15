@@ -176,8 +176,17 @@ class Registry:
     def command_lock(self, key):
         return self.home / f"{key}.run"
 
+    def host_lock(self, key):
+        return self.home / f"{key}.host"
+
+    def host_busy(self, key):
+        return self._held(self.host_lock(key))
+
     def busy(self, key):
-        path = self.command_lock(key)
+        return self._held(self.command_lock(key))
+
+    @staticmethod
+    def _held(path):
         if not path.exists():
             return False
         stream = reserve(path)

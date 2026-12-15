@@ -14,6 +14,7 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
+import agents
 from discovery import (
     Refused,
     changes,
@@ -27,7 +28,7 @@ from discovery import (
 )
 from policy import POOL_LIMIT, npm_context, predicted, pressure, retirement
 from registry import Registry, reserve, write_json
-from runtime import discover_live, launch_key, reuse_live, start_live
+from runtime import LIVE_LIMIT, discover_live, launch_key, reuse_live, start_live
 
 
 def resolve(root, ref):
@@ -82,7 +83,7 @@ def idle(reg, key, slot, removing=False):
         raise Refused("idle checkout moved to a different branch or commit")
     path = Path(slot["path"])
     preserved(path, slot["head"], prewarmed=slot.get("branch") is None)
-    if reg.busy(key):
+    if reg.busy(key) or reg.host_busy(key):
         raise Refused("a managed command is still running")
     managed = False
     if removing and slot.get("npm_stamp"):
@@ -108,6 +109,8 @@ def inventory(reg, cleanup=False):
         try:
             if slot.get("lease"):
                 reg.find_lease(slot["lease"])
+                if slot.get("agent"):
+                    row["agent"] = agents.public_state(reg, key, slot)
                 row["state"] = "running" if reg.busy(key) else "reserved"
                 if row["state"] == "running":
                     live = discover_live(reg, key, slot)
@@ -200,6 +203,8 @@ def acquire(reg, args):
             previous = reg.slots.get(key)
             slot = dict(candidate, branch=branch, owner=args.owner, lease=token,
                         updated=int(time.time()), base=base, setup=fingerprint, cold=args.cold)
+            if args.action == "start":
+                slot["agent"] = args.agent
             pending = reg.begin(key, slot, "acquire")
         path = Path(slot["path"])
         try:
@@ -251,6 +256,7 @@ def check(reg, token):
     env = environment(reg, Path(slot["path"]))
     running = reg.busy(key)
     return {"id": key, "path": slot["path"], "branch": slot["branch"], "profile": env,
+            "agent": agents.public_state(reg, key, slot),
             "preparation_matches": not env["modified_inputs"] and
             slot.get("prepared") == env["fingerprint"], "running": running,
             "live": discover_live(reg, key, slot) if running else None}
@@ -259,6 +265,8 @@ def check(reg, token):
 def release(reg, token):
     with reg.locked():
         key, slot = reg.lookup(token)
+        if reg.host_busy(key) or slot.get("agent", {}).get("state", "paused") != "paused":
+            raise Refused("agent attached; close the host first, then use pause --closed if needed")
         if reg.busy(key):
             raise Refused("a managed command is still running")
         pending = reg.begin(key, slot, "release")
@@ -282,12 +290,18 @@ def release(reg, token):
                 slot.get("original_head", info["HEAD"]))
         verify_switch(path, slot.get("original_head", info["HEAD"]),
                       original.removeprefix("refs/heads/") if original else None)
+    agent = slot.pop("agent", None)
     if not borrowed:
         slot.update(lease=None, owner=None, updated=int(time.time()), head=info["HEAD"])
         slot.pop("npm_used", None)
     reg.finish(key, pending, None if borrowed else slot)
     result = {"action": "restored" if borrowed else "released", "id": key,
               "branch": slot["branch"], "commit": info["HEAD"]}
+    if agent:
+        try:
+            agents.ticket_path(reg, agent["ticket"]).unlink(missing_ok=True)
+        except OSError:
+            result["warning"] = "obsolete ticket could not be removed; the lease has expired"
     if not borrowed:
         # Never make a successful release look failed because optional maintenance failed.
         try:
@@ -372,6 +386,7 @@ def remove(reg, key, automatic=False):
         git(reg.root, "worktree", "remove", str(path))
     reg.finish(key, pending, None)
     reg.command_lock(key).unlink(missing_ok=True)
+    reg.host_lock(key).unlink(missing_ok=True)
     return {"action": "removed", "id": key, "path": str(path)}
 
 
@@ -471,12 +486,70 @@ def prewarm(reg, args):
             "worktrees": results}
 
 
+def status(reg):
+    rows = inventory(reg)
+    pool = [row for row in rows if row["kind"] == "pool"]
+    return {"worktrees": rows, "pool": len(pool), "pool_limit": POOL_LIMIT,
+            "available": sum(row["state"] == "available" for row in pool),
+            "live": sum("live" in row for row in rows), "live_limit": LIVE_LIMIT,
+            "deps_totals": reg.totals, "low_disk": pressure(reg.root)}
+
+
+def print_status(report):
+    print(f"Twiggle   pool {report['pool']}/{report['pool_limit']}   "
+          f"available {report['available']}   live {report['live']}/{report['live_limit']}")
+    print(f"{'OWNER':<22} {'BRANCH':<30} {'STATE':<14} LOCATION")
+    for row in report["worktrees"]:
+        owner = row.get("owner") or row["kind"]
+        branch = (row.get("branch") or "-").removeprefix("refs/heads/")
+        state = row.get("agent", {}).get("state", row["state"])
+        if row["state"] == "running":
+            state = "live" if "live" in row else "running"
+        location = row.get("live", {}).get("url", row["path"])
+        if "live" in row and not row["live"]["revision_matches"]:
+            location += " (revision unverified)"
+        print(f"{owner:<22} {branch:<30} {state:<14} {location}")
+    totals = report["deps_totals"]
+    print("npm requests: " + ", ".join(f"{totals.get(k, 0)} {k}" for k in ("installed", "restored", "reused")))
+    if report["low_disk"]:
+        print("Low disk space: prewarming disabled")
+
+
+def doctor(reg):
+    report = status(reg)
+    tools = {name: shutil.which(name) for name in ("node", "npm", "lsof", "pnpm", "yarn", "uv", "poetry")}
+    hosts = {name: shutil.which(binary) for name, binary in agents.HOSTS.items()}
+    env = environment(reg, reg.root)
+    issues = []
+    if not any(hosts.values()):
+        issues.append("no agent CLI found on PATH; use reserve-only or install a host")
+    if "package-lock.json" in env["inputs"] and not (tools["node"] and tools["npm"]):
+        issues.append("root npm lockfile found but node or npm is missing")
+    if report["low_disk"]:
+        issues.append("low disk space; review gc before prewarming")
+    if not tools["lsof"]:
+        issues.append("install lsof to enable safe removal")
+    if any(row["state"] == "review" for row in report["worktrees"]):
+        issues.append("inspect blocked worktrees before recovery")
+    if not report["available"] and report["pool"] >= POOL_LIMIT:
+        issues.append("pool at capacity; check active leases")
+    if any(row.get("agent", {}).get("state") == "interrupted" for row in report["worktrees"]):
+        issues.append("interrupted agent; verify the host is closed before pause --closed")
+    return {"git": git(reg.root, "--version"), "python": sys.version.split()[0],
+            "root": str(reg.root), "registry": str(reg.home), "host_executables": hosts,
+            "tools": tools, "profile": env, "issues": issues}
+
+
 def main():
     parser = argparse.ArgumentParser(prog="twiggle", description=__doc__)
     parser.add_argument("-C", dest="directory", default=".", help="target Git checkout")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("demo", help="try two tasks in a disposable offline repository")
     commands.add_parser("inspect", help="read-only inventory and environment discovery")
+    agents.add_commands(commands)
+    dashboard = commands.add_parser("status", help="show workspaces, agents, live previews and npm reuse")
+    dashboard.add_argument("--json", action="store_true", help="return a machine-readable report")
+    commands.add_parser("doctor", help="check repository, host executables and cleanup prerequisites")
     claim = commands.add_parser("acquire", help="reserve a checkout on a new task branch")
     claim.add_argument("branch")
     claim.add_argument("--owner", required=True, help="tool:session identifier")
@@ -514,6 +587,19 @@ def main():
         demonstrate(Path(__file__).resolve())
         return 0
     reg = Registry(args.directory)
+    if hasattr(args, "lease"):
+        args.lease = agents.resolve_ticket(reg, args.lease)
+    if args.action == "start":
+        result = agents.start(reg, args, acquire)
+        if isinstance(result, int):
+            return result
+        print(json.dumps(result, indent=2))
+        return 0
+    if args.action == "resume":
+        return agents.launch(reg, args.lease, args.prompt, args.npm)
+    if args.action == "pause":
+        print(json.dumps(agents.pause(reg, args.lease), indent=2))
+        return 0
     if args.action == "run":
         return run(reg, args)
     if args.action == "deps":
@@ -531,7 +617,14 @@ def main():
         output = remove(reg, args.remove)
     else:
         with reg.locked(read_only=True):
-            if args.action == "inspect":
+            if args.action == "status":
+                output = status(reg)
+                if not args.json:
+                    print_status(output)
+                    return 0
+            elif args.action == "doctor":
+                output = doctor(reg)
+            elif args.action == "inspect":
                 env = environment(reg, reg.root)
                 output = {"worktrees": inventory(reg), "profile": env,
                           "predicted_npm_slots": predicted(reg.history, env["fingerprint"]),
