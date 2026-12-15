@@ -44,6 +44,10 @@ request like “Fix checkout validation and add a test”:
    uncommitted files stay in the original checkout. Use `--cold` for plain
    source edits or `--needs PARTS` for known dependency roots. It already reserves the
    workspace, so skip `acquire` and `start`. Do not repeat the reservation.
+   For a reuse investigation add `--explain` to that same `work` command.
+   Read `selection.reason`, `selection.candidates` and `unmatched_components`
+   within `selection`. These describe pre-switch ranking, not a verified install.
+   Keep the entire receipt private and recheck dependencies in the chosen slot.
 4. Keep the returned `lease` private in this chat. From the original clone,
    run `twiggle check LEASE` and verify `path` and `branch`. Use absolute
    paths under that checkout for file tools. Read the file there before

@@ -434,11 +434,20 @@ one wins. This leaves the combined worktree free for a full-stack writer.
 Ranking is per reservation, without predicting future arrivals. A component
 match is rechecked after checkout and on `check`.
 
-With equal matches, minimize unrelated recorded components, then favor
-the slot that already has the requested trees. An invalidated Node install
+With equal matches, minimize unrelated recorded components, prefer a
+matching complete setup, then favor the slot that already has the requested
+trees. An invalidated Node install
 does not count as a hit, but refreshing it in place can avoid allocating a
 second copy in a Python-only slot. The [development day](../benchmarks/day.md)
 measures this case.
+
+For an unqualified request, the [selector](../skills/twiggle/scripts/selection.py)
+checks component context and directory identity before crediting a complete
+setup. Next it compares the number of valid components, then stale records,
+npm compatibility and recency. A partial install no longer ties with an
+empty directory on recency alone. Explicit npm requests prefer compatible
+managed npm setups. [Selection explanations](cli.md#why-this-workspace)
+are computed from the same ordered criteria, never persisted in the registry.
 
 For `deps`, a hash of selected environment settings and tool paths helps
 rank candidates. The authoritative compatibility key also includes effective

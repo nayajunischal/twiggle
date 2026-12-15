@@ -80,6 +80,7 @@ every participating writer following the lease protocol.
 | 9.4. Python package metadata | Verified offline | [Python environment reuse](use-cases.md#reuse-a-python-environment) with ignored setuptools metadata. [Two synthetic chats](../benchmarks/README.md#python-install-metadata-validation) ran the same pytest test with one setup. |
 | 9.5. Concurrent development | Verified offline | [Mixed workspaces](pilot.md#95--two-independent-development-tasks) reused all four prepared environments. [TypeScript build info](../benchmarks/README.md#typescript-build-info-validation) survived release. |
 | 9.6. Live preview isolation | Verified on Finch | [Two live chats](pilot.md#96--two-isolated-live-previews) kept independent data and recycled one slot while its peer remained online. |
+| 9.6.2. Workspace selection | Implemented offline | [Explain the selection](cli.md#why-this-workspace). [Regression cases](../tests/test_selection.py) cover partial reuse, stale setup, competing writers and rejected candidates. |
 | 9.7. Five-writer comparison | Measured on Finch | [15 tasks with two live previews per wave](pilot.md#five-writer-fixture-results): 25.374 s fresh Git, 9.958 s Twiggle. |
 | 9.8. Development day | Short rehearsal passed | [49 waves](pilot.md#rehearsal-result) preserved 294 commits and returned all eight slots. Use the [day protocol](pilot.md#98--a-development-day) to test longer retention. |
 | 10. Distribution | Planned | Package the portable skill and CLI, document installation and upgrades, and validate clean installs. |

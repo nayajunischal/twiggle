@@ -295,6 +295,16 @@ in place. It does not clone virtual environments or promise compatibility
 after a toolchain change. Use the same pattern with project-approved pnpm,
 Yarn or Poetry commands. Do not copy mutable dependencies between writers.
 
+### Why did my chat get an empty directory?
+
+For the next independent task, ask the agent to include `--explain` on its
+single `work` call. If the task needs Python, request the recorded Python
+key. Compare the old slot ID with `selection.candidates`. A reserved slot
+stays exclusive. A changed tool context or directory invalidates its setup.
+`action: reused` describes the directory, not the interpreter. Verify the
+requested key with `check`; never take a second lease just to diagnose the
+first. See [selection details](cli.md#why-this-workspace).
+
 ### Reuse a Python environment
 
 For a successful `run --prepare-part python` in a root `.venv`, check
