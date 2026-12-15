@@ -111,7 +111,7 @@ assert "TWIGGLE_POSTGRES_URL" not in os.environ
 cache = redis.Redis.from_url(os.environ["TWIGGLE_REDIS_URL"] + "/1")
 cache.set(os.environ["TWIGGLE_NAMESPACE"] + ":result", "temporary")
 """, live=True, services="redis")
-    owner = first.command(".venv/bin/python", "-c", """
+    owner_script = """
 import os, sys, redis, psycopg
 name = os.environ["TWIGGLE_NAMESPACE"]
 with psycopg.connect(os.environ["TWIGGLE_POSTGRES_URL"]) as db:
@@ -122,7 +122,8 @@ print(name, flush=True)
 sys.stdin.read()
 assert cache.get(name + ":ticket") == b"private"
 print("preserved", flush=True)
-""", live=True, services="postgres,redis")
+"""
+    owner = first.command(".venv/bin/python", "-c", owner_script, live=True, services="postgres,redis")
     with hold(repo, env):
         pool_ids(repo, env, {})
         run(peer.path, env, *cache_only)
@@ -175,6 +176,26 @@ for command in (("GET", other + ":ticket"), ("SET", other + ":ticket", "wrong"),
                 raise RuntimeError("Unexpected output after exit")
         run(repo, env, CLI, "services", "gc")
         pool_ids(repo, env, {"postgres": 0, "redis": 0})
+        verify_empty(ids, env, repo)
+        # Now leave stdin open beyond the deadline. The surviving guardian
+        # must retire its user data, without a gc call or a replacement app.
+        abandoned = [CLI, "run", "--live", "--orphan-grace", "2", "--services", "postgres,redis",
+                     first.lease, "--", ".venv/bin/python", "-c", owner_script]
+        with subprocess.Popen(abandoned, cwd=first.path, env=env, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) as proc:
+            try:
+                if not select.select([proc.stdout], [], [], 60)[0] or not re.fullmatch(
+                    "tw[a-f0-9]{24}", proc.stdout.readline().strip()
+                ):
+                    raise RuntimeError("Abandoned service probe did not start")
+                proc.kill()
+                proc.wait(timeout=10)
+                if not select.select([proc.stdout], [], [], 30)[0] or proc.stdout.read():
+                    raise RuntimeError("Expected automatic retirement after the orphan grace period")
+            finally:
+                proc.stdin.close()
+        if check(first, env)["running"] or pool_ids(repo, env, {"postgres": 0, "redis": 0}) != ids:
+            raise RuntimeError("Orphan shutdown leaked the reservation or changed a held engine")
         verify_empty(ids, env, repo)
     verify_removed(repo, env, ids.values())
     print("Cross-task access denied; surviving child protected; abandoned data reclaimed: passed")

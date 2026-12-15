@@ -73,6 +73,12 @@ def watch(controller, request):
         env = os.environ.copy()
         state = prepare_live(reg, stack, key, path, env, request["launch"], request["services"],
                              request["number"], permit)
+        # Keep the guardian visible throughout service teardown, even after
+        # the foreground leader has exited and its PID has become reusable.
+        ownership = reserve(state / "guardian.lock")
+        if not ownership:
+            raise Refused("live guardian lock already held")
+        stack.enter_context(ownership)
         if request["services"]:
             host = services.endpoint()
             for kind in reversed(request["services"]):
@@ -81,7 +87,6 @@ def watch(controller, request):
                 stack.enter_context(services.Pool(reg, kind, host).use(key, env))
         if stopping or disconnected():
             return 130
-        stack.enter_context(reserve(state / "guardian.lock"))
         # The pipe is never inherited by the app. The app inherits both locks
         # so even loss of the guardian cannot make a live checkout reusable.
         with subprocess.Popen(request["command"], cwd=path, env=env,
@@ -105,6 +110,10 @@ def watch(controller, request):
                 terminate(app)
                 raise
             result = app.wait()
+            if request["services"]:
+                write_json(state / "process.json", dict(info, state="stopping"))
+            if stopping or (state / "stop").exists():
+                return 143
             return result if result >= 0 else 128 - result
 
 

@@ -44,8 +44,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
     console.log(`http://127.0.0.1:${port}`);
   });
-  const stop = () => server.close();
+  const untilEOF = process.argv.includes("--until-eof");
+  const stop = () => {
+    // A guardian can request shutdown while the input pipe is still open.
+    if (untilEOF) process.stdin.pause();
+    if (server.listening) server.close();
+  };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
-  if (process.argv.includes("--until-eof")) process.stdin.resume().once("end", stop);
+  if (untilEOF) process.stdin.resume().once("end", stop);
 }

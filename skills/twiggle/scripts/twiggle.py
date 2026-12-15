@@ -205,19 +205,24 @@ def choose(reg, summary, primary, skipped, *, handoff=False, cold=False, fresh=F
 def create_worktree(reg, key, slot, base, branch=None):
     flags = ["--no-track", "-b", branch] if branch else ["--detach"]
     path = Path(slot["path"])
-    # Another add can leave commondir missing or briefly empty (Darwin's
-    # "Undefined error: 0"). Never replay a transition with our own writes.
-    for attempt in range(3):
-        try:
-            git(reg.root, "worktree", "add", *flags, str(path), base)
-            break
-        except Refused as error:
-            transient = str(error).endswith(("/commondir: No such file or directory",
-                                             "/commondir: Undefined error: 0"))
-            if (attempt == 2 or not transient
-                    or os.path.lexists(path) or (branch and git(reg.root, "branch", "--list", branch))):
-                raise
-            time.sleep(0.025 * (attempt + 1))
+    # Git can see a peer's empty commondir *after* creating our branch.
+    # Serialize only registration, not file population or checkout hooks.
+    with (reg.home / "register.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for attempt in range(3):
+            try:
+                git(reg.root, "worktree", "add", "--no-checkout", *flags, str(path), base)
+                break
+            except Refused as error:
+                # A non-Twiggle peer may be registering a checkout too. Never
+                # replay a transition that left a path or a branch behind.
+                transient = str(error).endswith(("/commondir: No such file or directory",
+                                                 "/commondir: Undefined error: 0"))
+                if (attempt == 2 or not transient or os.path.lexists(path)
+                        or (branch and git(reg.root, "branch", "--list", branch))):
+                    raise
+                time.sleep(0.025 * (attempt + 1))
+    git(path, "checkout", "--no-overwrite-ignore")
     gitdir = Path(git(path, "rev-parse", "--absolute-git-dir"))
     (gitdir / f"{reg.home.name}-id").write_text(key)
     slot["gitdir"] = str(gitdir)
@@ -259,8 +264,8 @@ def acquire(reg, args):
         try:
             before = None
             if action == "reused":
-                idle(reg, key, previous)
-                processes.ensure_free(path)
+                with processes.guard_switch(path):
+                    idle(reg, key, previous)
                 before = reg.trees[str(path)]
                 if not args.cold and slot.get("npm_key"):
                     modules = path / "node_modules"
@@ -268,9 +273,9 @@ def acquire(reg, args):
                             or modules.stat().st_ino != slot.get("npm_inode")):
                         raise Refused("dependency directory replaced")
             elif action == "handoff":
-                before = reg.trees.get(str(path))
-                validate_checkout(path, before, pooled=False)
-                processes.ensure_free(path)
+                with processes.guard_switch(path):
+                    before = reg.trees.get(str(path))
+                    validate_checkout(path, before, pooled=False)
                 slot.update(original_branch=before.get("branch"), original_head=before["HEAD"])
                 # Persist restoration details before touching a borrowed checkout.
                 updated = dict(slot, pending="acquire")
@@ -326,9 +331,9 @@ def release(reg, token):
     borrowed = slot.get("borrowed")
     original = slot.get("original_branch")
     try:
-        info = reg.confirm_branch(key, slot)
-        validate_checkout(path, info, pooled=not borrowed, verified_gitdir=slot["gitdir"])
-        processes.ensure_free(path)
+        with processes.guard_switch(path):
+            info = reg.confirm_branch(key, slot)
+            validate_checkout(path, info, pooled=not borrowed, verified_gitdir=slot["gitdir"])
         if original and resolve(path, original) != slot["original_head"]:
             raise Refused("original branch moved; inspect before restoring")
     except (Refused, OSError):
@@ -532,8 +537,8 @@ def prewarm(reg, args):
             digest = None
             if previous:
                 try:
-                    idle(reg, key, previous)
-                    processes.ensure_free(path)
+                    with processes.guard_switch(path):
+                        idle(reg, key, previous)
                     before = reg.trees[str(path)]
                     modules = path / "node_modules"
                     if os.path.lexists(modules):

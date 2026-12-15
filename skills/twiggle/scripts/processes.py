@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 
 from discovery import Refused
@@ -45,11 +46,18 @@ def listeners():
     return sockets, {pid: Path(name) for pid, name in fields(cwd) if name.startswith("/")}
 
 
-def ensure_free(root):
-    """Block a switch under a visible server, including one outside Twiggle's locks."""
+@contextmanager
+def guard_switch(root):
+    """Overlap a fresh scan with Git validation. Both must finish before the switch."""
     if not shutil.which("lsof"):
+        yield
         return  # Preserve the CLI's Git-only mode. doctor reports this blind spot.
-    sockets, dirs = listeners()
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        scan = pool.submit(listeners)
+        yield
+        sockets, dirs = scan.result()
     for pid, cwd in dirs.items():
         if cwd.is_relative_to(root) and pid in sockets:
             ports = ", ".join(str(port) for port in sorted({port for _, port in sockets[pid]}))
