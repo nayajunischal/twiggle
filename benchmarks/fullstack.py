@@ -213,6 +213,17 @@ def trial(directory, env, mode, waves, large, measure=False):
     run(repo, env, "git", "add", ".")
     run(repo, env, "git", "commit", "-qm", "Finch Coffee")
     (repo / "notes.txt").write_text("private")
+    if mode == "prewarmed":
+        start = time.perf_counter()
+        seed = json.loads(run(repo, env, CLI, "prewarm", "--base", "main", "--count", "4"))
+        setup_s = time.perf_counter() - start
+        row = wave(repo, env, True, 1)
+        if row["reused"] != 4 or not {s["id"] for s in seed["worktrees"]}.issubset(row["paths"]):
+            raise RuntimeError("prewarmed worktrees were not reused")
+        row.pop("paths")
+        print(f"prewarm setup {setup_s:.2f}s + first wave {row['total_s']:.2f}s", file=sys.stderr)
+        return {"setup_s": setup_s, "first_wave": row, "combined_s": setup_s + row["total_s"],
+                "actions": [s["action"] for s in seed["worktrees"]]}
     results = []
     paths = set()
     for i in range(1, waves + 1):
@@ -239,6 +250,7 @@ def main():
     parser.add_argument("--offline", action="store_true", help="require a pre-populated npm cache")
     parser.add_argument("--large", action="store_true", help="add the locked JS development toolchain")
     parser.add_argument("--resources", action="store_true", help="add a separate RSS and disk pass")
+    parser.add_argument("--prewarm", action="store_true", help="time a seeded first wave and its setup separately")
     parser.add_argument("--json", type=Path, help="save raw observations and median totals")
     args = parser.parse_args()
     if min(args.trials, args.waves) <= 0:
@@ -271,6 +283,11 @@ def main():
                     metrics = trial(Path(directory), env, mode, args.waves, args.large, measure=True)
                     report["resources"].append(metrics)
                     print(mode, metrics["waves"], file=sys.stderr)
+        if args.prewarm:
+            report["prewarmed"] = []
+            for _ in range(args.trials):
+                with tempfile.TemporaryDirectory(dir=root) as directory:
+                    report["prewarmed"].append(trial(Path(directory), env, "prewarmed", 1, args.large))
     medians = {}
     for mode in ("git", "twiggle"):
         runs = [r for r in report["runs"] if r["mode"] == mode]

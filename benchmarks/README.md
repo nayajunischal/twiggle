@@ -5,6 +5,55 @@ previews? This runs real Git, npm, Node.js and SQLite processes against
 [Finch Coffee](../examples/finch/). The agents are concurrent scripted tasks;
 model inference and browser rendering are outside the measurement.
 
+## Phase 3 results on Apple silicon
+
+**With 417 packages, Twiggle took 64% less time than fresh Git worktrees,
+including the first install. With 67 packages it took 5% more time.** Across
+three paired trials, each approach handled 15 tasks per trial. These results
+start with an empty pool and snapshot, and a populated npm package cache.
+
+| Metric | Finch: fresh Git | Finch: Twiggle | Large: fresh Git | Large: Twiggle |
+| --- | ---: | ---: | ---: | ---: |
+| Total elapsed, 15 tasks | 5.11 s | 5.39 s | 21.32 s | 7.68 s |
+| First wave, 5 tasks | 1.71 s | 2.20 s | 7.19 s | 4.52 s |
+| Warm wave, 5 tasks | 1.70 s | 1.57 s | 7.07 s | 1.56 s |
+| Acquire 5 worktrees, warm | 74 ms | 307 ms | 75 ms | 305 ms |
+| Prepare dependencies, 15 tasks | 2.64 s | 1.84 s | 11.49 s | 4.10 s |
+| Total child CPU, 15 tasks | 18.27 s | 14.82 s | 74.18 s | 19.18 s |
+| Peak sampled child RSS | 512 MiB | 338 MiB | 1,332 MiB | 442 MiB |
+| Peak APFS dependency allocation | 50.14 MiB | 12.54 MiB | 466.95 MiB | 116.09 MiB |
+| Worktrees created | 15 | 5 | 15 | 5 |
+| npm installs | 12 | 1 | 12 | 1 |
+
+Compared with the earlier Phase 2 runs below, Twiggle's total time fell
+21% on Finch and 52% on the larger fixture. The biggest change was the
+first large wave, from 12.54 s to 4.52 s. Phase 3 uses a single APFS directory
+clone per tree and validates the staged links before publication. All three
+trials on each fixture used one install, three restores and eight in-place
+reuses, with no file-copy fallback. Linux and non-cloning filesystems use
+different copy paths; these timings are specific to this Mac.
+
+**When to prewarm.** In a separate experiment Twiggle prepared four idle
+workspaces before the five tasks arrived. Seeding helped if it could overlap
+with other work. Starting it synchronously immediately before dispatch was
+slower than letting the agents prepare dependencies in parallel.
+
+| Median of 3 new repositories | Setup before dispatch | First wave after dispatch | Combined elapsed |
+| --- | ---: | ---: | ---: |
+| Finch | 2.09 s | 1.58 s | 3.67 s |
+| Large | 4.78 s | 1.72 s | 6.51 s |
+
+The warm acquisition target was 500 ms for all five reservations. The
+slowest of the 12 warm waves took 315 ms to acquire them. That leaves room
+to keep the CLI on demand. No persistent process was used in these trials.
+
+The host and aggregation conventions match Phase 2. The comparisons to
+Phase 2 use historical results, while the fresh Git columns are new paired
+measurements. These runs predate the final tool-path and post-install branch
+checks. The workload starts new previews rather than resuming existing ones.
+Raw observations: [Finch, 67 packages](finch-phase3-macos.json)
+and [Large, 417 packages](large-phase3-macos.json).
+
 ## Phase 2 results on Apple silicon
 
 **Compared with fresh Git worktrees, Twiggle took 29% less time with 417
@@ -52,13 +101,19 @@ an unprepared slot is available.
 From the repository root, with Git 2.35+, Python 3.9+, Node.js 22.13+ and npm:
 
 ```sh
-python3 benchmarks/fullstack.py --resources --json finch-results.json
-python3 benchmarks/fullstack.py --resources --large --json large-results.json
+python3 benchmarks/fullstack.py --resources --prewarm --json finch-results.json
+python3 benchmarks/fullstack.py --resources --prewarm --large --json large-results.json
 ```
 
 The first `npm ci` primes the local package cache outside the timer. All timed
 commands run with npm offline. Pass `--offline` to prohibit downloads during
 priming as well. For a shorter run use `--trials 1 --waves 2`.
+
+`--prewarm` adds a separate experiment in new disposable repositories after
+the paired runs. For each trial it times `prewarm --base main --count 4`, then
+dispatches one normal five-task wave. It verifies that all four npm users
+reused the seeded directories. `prewarmed[].combined_s` includes both setup
+and dispatch; the main comparison always starts with an empty Twiggle pool.
 
 `--large` substitutes [a second pinned npm manifest and lockfile](large/).
 The same app and tests run with Babel, TypeScript, ESLint, Mocha, Prettier
