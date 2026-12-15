@@ -149,6 +149,40 @@ class Agents(RepoCase):
         self.assertEqual(self.cli("doctor")["host_executables"]["codex-app"], str(self.bin / "codex"))
         self.assertFalse((self.repo / ".git/twiggle").exists())
 
+    def test_finishing_deps_preserves_concurrent_desktop_handoff(self):
+        (self.repo / "package-lock.json").write_text('{"lockfileVersion":3,"packages":{"":{}}}')
+        self.git("commit", "-qam", "eligible root package")
+        # Hold the install between its initial lease lookup and final registry update.
+        (self.bin / "node").write_text("#!/bin/sh\necho '[]'\n")
+        (self.bin / "npm").write_text("""#!/bin/sh
+case "$1" in
+    config) echo '{"npm-version":"11"}' ;;
+    ci) echo ready; read answer; mkdir node_modules ;;
+    *) exit 1 ;;
+esac
+""")
+        for name in ("node", "npm"):
+            (self.bin / name).chmod(0o755)
+        ticket = self.cli("start", "codex-app", "desktop", "--reserve-only")["session"]
+        with subprocess.Popen([CLI, "-C", self.repo, "deps", ticket], env=self.env,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) as deps:
+            try:
+                self.assertTrue(select.select([deps.stderr], [], [], 10)[0])
+                self.assertEqual(deps.stderr.readline(), "ready\n")
+                self.cli("resume", ticket)
+                self.assertEqual(self.cli("check", ticket)["agent"]["state"], "external")
+            finally:
+                output, error = deps.communicate(input="go\n", timeout=10)
+        self.assertEqual(deps.returncode, 0, error)
+        self.assertEqual(json.loads(output)["action"], "installed")
+        check = self.cli("check", ticket)
+        self.assertTrue(check["preparation_matches"])
+        self.assertEqual(check["agent"]["state"], "external")
+        self.cli("release", ticket, error="agent attached")
+        self.cli("pause", ticket, "--closed")
+        self.cli("release", ticket)
+
     def test_failed_setup_keeps_a_recoverable_paused_session(self):
         result = subprocess.run([CLI, "-C", self.repo, "start", "claude", "bad-setup", "--npm"],
                                 capture_output=True, text=True, env=self.env, check=False)

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from discovery import Refused, changes, git, kind_of, profile
 from policy import npm_context, record_use, shared_install
-from registry import reserve
+from registry import SETUP_FIELDS, reserve
 from snapshots import directory_stamp, materialize
 
 INSTALL = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
@@ -154,8 +154,14 @@ def prepare(reg, lease, strategy="auto"):
         with reg.locked(read_only=True):
             reg.find_lease(lease)
         with reg.locked():
-            reg.lookup(lease)
-            reg.slots[key] = slot
-            record_use(reg, slot, result["action"])
+            # The host can attach or exit while npm runs. Merge setup into the
+            # latest lease without rolling back a concurrent desktop handoff.
+            _, current = reg.lookup(lease)
+            for field in SETUP_FIELDS:
+                if field in slot:
+                    current[field] = slot[field]
+                else:
+                    current.pop(field, None)
+            record_use(reg, current, result["action"])
             reg.save()
         return result

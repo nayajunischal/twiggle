@@ -9,6 +9,9 @@ from pathlib import Path
 
 from discovery import Refused, git, worktrees
 
+SETUP_FIELDS = ("prepared", "npm_key", "npm_inode", "npm_stamp", "npm_fingerprint",
+                "npm_context", "npm_used")
+
 
 def write_json(path, value):
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
@@ -102,8 +105,7 @@ class Registry:
 
     def begin_setup(self, slot):
         """An interrupted or failed install must not inherit a previous success."""
-        for field in ("prepared", "npm_key", "npm_inode", "npm_stamp", "npm_fingerprint",
-                      "npm_context", "npm_used"):
+        for field in SETUP_FIELDS:
             slot.pop(field, None)
         self.save()
 
