@@ -335,6 +335,14 @@ reuse. The npm snapshot counters do not measure Yarn installs.
 If Git reports the whole `.yarn/` directory as ignored, Twiggle cannot
 verify which files it contains from that entry. Keep the lease for review.
 
+### Release after a TypeScript check
+
+Leave Git-ignored `tsconfig.tsbuildinfo` in place, including in nested
+packages. If a previous CLI blocked release on this file, retry `check`
+and `release` with the existing lease. The next writer should run the
+relevant typecheck again. The build info lets TypeScript reuse prior work;
+it does not certify the new branch.
+
 ## Lost chat receipt
 
 If a tool filtered the response or a conversation lost context, ask the

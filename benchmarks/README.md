@@ -131,6 +131,15 @@ partial setup. Both slots ended available.
 The [component tests](../tests/test_components.py) use synthetic metadata
 to cover reuse, unknown entries, links, untracked files and removal guards.
 
+## TypeScript build info validation
+
+In a disposable nested project, TypeScript 5.9.3 with `incremental` and
+`noEmit` generated an ignored `tsconfig.tsbuildinfo`. The previous CLI
+refused release. The updated CLI released the same reservation. A second
+synthetic chat reused the slot with the file's inode, size and modification
+time intact. The compiler passed, caught a deliberate type mismatch
+(`TS2322`), then passed after the correction. The slot returned to available.
+
 ## Signed-in client validation
 
 The separate [agent session probe](agent_sessions.py) exercises installed

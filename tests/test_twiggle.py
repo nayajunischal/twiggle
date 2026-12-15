@@ -325,6 +325,35 @@ exec "$REAL_GIT" "$@"
         self.assertEqual(report["available"], 0)
         self.assertNotIn(".yarn/", json.dumps(report))
 
+    def test_typescript_build_info_survives_reuse_but_never_authorizes_removal(self):
+        app = self.repo / "packages/widget"
+        app.mkdir(parents=True)
+        (app / "tsconfig.json").write_text('{"compilerOptions":{"incremental":true}}')
+        (self.repo / ".gitignore").write_text("*.tsbuildinfo\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "incremental TypeScript project")
+        task = self.acquire("typecheck")
+        state = Path(task["path"]) / "packages/widget/tsconfig.tsbuildinfo"
+        state.symlink_to(self.repo / "README")
+        self.cli("release", task["lease"], error="tsconfig.tsbuildinfo")
+        state.unlink()
+        os.link(self.repo / "README", state)
+        self.cli("release", task["lease"], error="tsconfig.tsbuildinfo")
+        state.unlink()
+        state.write_bytes(b"incremental")
+        original = state.stat().st_ino
+        other = state.with_name("unknown.tsbuildinfo")
+        other.touch()
+        self.cli("release", task["lease"], error="unknown.tsbuildinfo")
+        other.unlink()
+        self.cli("release", task["lease"])
+        self.cli("gc", "--remove", task["id"], error="ignored files")
+        next_task = self.acquire("recheck")
+        self.assertEqual(next_task["id"], task["id"])
+        self.assertEqual(state.stat().st_ino, original)
+        self.assertEqual(state.read_bytes(), b"incremental")
+        self.cli("release", next_task["lease"])
+
     def npm_fixture(self):
         """Serve one generated tarball over loopback, independent of any npm registry."""
         self.env = {key: value for key, value in self.env.items()

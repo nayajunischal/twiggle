@@ -164,7 +164,8 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   keep the reservation for review rather than deleting or hiding files.
 - **Yarn reuse:** For a prior whole-project `run --prepare`, omit `--task` and
   `--needs` to prefer that setup. Check the installed artifacts before testing.
-  Keep ignored `node_modules/` and `.yarn/install-state.gz` in place on release.
+  Keep ignored `node_modules/`, `.yarn/install-state.gz` and TypeScript's
+  `tsconfig.tsbuildinfo` in place on release. Recheck types as needed on reuse.
   If release names a blocking path, retain the lease and review that path.
   Never clear ignored files just to release.
 - **Parallel npm tasks:** if the project has a single portable root package, committed

@@ -310,11 +310,12 @@ ownership instead of `Available`. `inspect` reports workspace state and
 running managed command is another independent condition. A verified lease
 can resume with dirty edits, but cannot be released until clean.
 
-Release and reuse accept an individually ignored `.yarn/install-state.gz`
-at any project depth. Twiggle checks file metadata only: the file must be
-regular, have one link and sit under an unlinked directory path. Neither
-an ignored `.yarn/` directory nor other Yarn files inherit this exception.
-The state file still blocks removal, including automatic retirement.
+Release and reuse accept individually ignored `.yarn/install-state.gz`
+and `tsconfig.tsbuildinfo` files at any project depth. Twiggle checks only
+metadata: each file must be regular, have one link and reside under a
+directory path without symlinks. Neither
+an ignored parent directory nor arbitrary `*.tsbuildinfo` names inherit
+this exception. Both state files block removal, including automatic retirement.
 
 For a Git-ignored `<distribution>.egg-info/` directory, Twiggle checks
 the directory path and direct entries without reading package data. It

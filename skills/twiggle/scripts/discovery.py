@@ -240,8 +240,8 @@ def allowed_ignored(path, relative, *, removing, managed_npm):
         return managed_npm and relative == Path("node_modules")
     if relative.name.endswith(".egg-info"):
         return reusable_egg_info(path / relative)
-    if relative.parts[-2:] == (".yarn", "install-state.gz"):
-        # Yarn's generated state can stay in place. Never trust all of .yarn/.
+    if relative.name == "tsconfig.tsbuildinfo" or relative.parts[-2:] == (".yarn", "install-state.gz"):
+        # Keep individual tool state files, never the enclosing directory.
         state = path / relative
         info = state.lstat()
         return stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and state.parent.resolve() == state.parent
