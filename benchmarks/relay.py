@@ -407,8 +407,11 @@ def main():
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--offline", action="store_true", help="require populated npm and uv caches")
     parser.add_argument("--resources", action="store_true", help="separate RSS, cgroup v2 and disk pass")
-    parser.add_argument("--compare-services", action="store_true",
-                        help="compare Twiggle with Compose, overlapping engines and a foreground batch hold")
+    strategies = parser.add_mutually_exclusive_group()
+    strategies.add_argument("--compare-services", action="store_true",
+                            help="compare Twiggle with Compose, overlapping engines and a foreground batch hold")
+    strategies.add_argument("--compare-all", action="store_true",
+                            help="include fresh Git and manual pooling alongside the three service strategies")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     if min(args.trials, args.waves) < 1:
@@ -431,6 +434,8 @@ def main():
             "tasks": list(ROLES), "twiggle_needs": {**NEEDS, "docs": "cold"}, "runs": [],
         }
         modes = SERVICE_MODES if args.compare_services else MODES
+        if args.compare_all:
+            modes = (*MODES, "shared", "held")
         for i in range(args.trials):
             shift = i % len(modes)
             for mode in modes[shift:] + modes[:shift]:
