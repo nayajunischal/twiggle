@@ -210,3 +210,77 @@ not time to first passing check, model latency or project-specific speedups.
 ```sh
 python3 benchmarks/fullstack.py --offline --sessions --large --trials 3 --waves 3 --resources
 ```
+
+## 9.8 — A development day
+
+Use the same isolated clone for the whole day. Pick approved ordinary
+tasks. Keep any finished work on its named branch. Carry unfinished work
+forward under its original lease. Eligibility for reuse depends on a clean
+release, not how long the chat has been idle.
+
+| Checkpoint | Exercise | Record locally |
+| --- | --- | --- |
+| Start | Check `git status --short --branch` and `twiggle status --disk`. | Initial edits, slot counts, disk and existing services. |
+| First block | Run the two prepared tasks from 9.5. | Test outcomes, matching setup and time to first passing check. |
+| Busy block | Run two previews with three other tasks. | Distinct branches, data isolation, installs, CPU and peak memory. |
+| Break | Leave one unfinished draft reserved. Stop previews you no longer need. | Which resources remain in use and why. |
+| Resume | In the original chat, use `current` and `check` to verify its branch and draft before editing. | Whether the draft and prepared environment survived. |
+| Second block | Rotate finished tasks to new branches and repeat the five-writer workload. | Reuse, slowest check and changes in disk and memory. |
+| Finish | Close owned previews, release completed work and repeat the starting checks. | Preserved commits, intentionally held work, queues and remaining listeners. |
+
+Keep counts at each checkpoint rather than adding cumulative counters.
+Use `twiggle status` for lightweight checks and reserve `--disk` for
+boundaries. If a lease is missing, follow [receipt recovery](use-cases.md#lost-chat-receipt).
+Do not reclaim another writer's task based on age, low CPU or an idle terminal.
+
+**Pass criteria:** no duplicate assignments, cross-preview writes, lost
+drafts or missing commits. The developer checkout and independent services
+must retain their initial state. Every remaining reservation must have a
+known owner and purpose. Reconcile live permits, visible listeners and the
+queue. An incomplete process scan is an unknown result. Retained, reusable
+dependency directories are expected; record them separately from active work.
+
+### Repeatable endurance check
+
+The [rotation driver](../benchmarks/lifecycle.py) keeps two managed Finch
+previews and one independently started control server running in a
+disposable clone. Six additional writers occupy the remaining six pool
+slots per wave. Each wave verifies all three HTTP responses and listener
+ownership. At shutdown the driver stops one preview, simulates loss of
+the other controller, checks the control server again and verifies every
+branch against the commit it saved.
+
+From the Twiggle checkout with a populated Finch npm cache, run **one**
+of these schedules. Keep the output outside any worktree:
+
+```sh
+# Short rehearsal: the same 49 waves with two seconds between scheduled starts.
+python3 benchmarks/lifecycle.py --offline --waves 49 --interval 2 --json "$HOME/twiggle-rehearsal.json"
+
+# Eight hours: one wave every ten minutes, including both endpoints.
+python3 benchmarks/lifecycle.py --offline --waves 49 --interval 600 --json "$HOME/twiggle-day.json"
+```
+
+The driver writes a `.partial` checkpoint after each wave. Only a final
+JSON report confirms shutdown and branch verification. Keep the machine
+awake for paced measurements. These fixture runs exercise the CLI and
+local processes; daily project results still come from the checkpoints above.
+
+### Rehearsal result
+
+The [short run](../benchmarks/pilot-rotation-macos.json) used a Git archive
+of `6d4b7b3` and completed 49 waves in 97.422 s. **294/294** branch tips
+matched the saved commits. All three servers answered after every wave.
+The independent server stayed up through both managed shutdowns, including
+controller loss with a two-second grace period. All eight slots returned.
+
+| Six-writer batch | Median | 95th percentile |
+| --- | ---: | ---: |
+| Reserve | 431 ms | 660 ms |
+| Release | 306 ms | 485 ms |
+| Whole wave | 0.871 s | 1.679 s |
+
+Writer waves used 164.7 child CPU seconds in total. The three servers
+sampled 132–202 MiB combined RSS between waves. The eight worktrees
+occupied 25.75 MiB by `du`. CPU pressure was flagged in 22 of 49 samples.
+The short schedule checks repeated turnover, not hours of idle retention.

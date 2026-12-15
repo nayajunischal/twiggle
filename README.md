@@ -132,10 +132,12 @@ until the user closes the workspace and runs `pause HANDLE --closed`.
 Review and exercise the Codex CLI hooks in a signed-in session.
 
 Follow the [private pilot guide](docs/pilot.md) to compare the team's usual
-workflow with Twiggle in an isolated clone. Scale to five writers and two
-live previews. Compare time to the first passing check, CPU, memory and disk.
-Require separate task data, every commit preserved, an untouched developer
-checkout and clean shutdown of all pilot services.
+workflow with Twiggle in an isolated clone. Scale from two tasks to
+[two live previews](docs/pilot.md#96--two-isolated-live-previews), then
+[five writers](docs/pilot.md#97--five-writers-and-two-previews) and
+[a development day](docs/pilot.md#98--a-development-day). Compare time to
+the first passing check, CPU, memory and disk. Require separate task data,
+every commit preserved, an untouched developer checkout and clean shutdown.
 
 [Phase 10](docs/README.md#roadmap) covers packaging, installation and upgrades.
 
