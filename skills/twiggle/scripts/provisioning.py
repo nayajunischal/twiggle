@@ -28,7 +28,7 @@ def plan(level, workspace, evidence, resources, decision):
         next_step = level
     else:
         next_step = "test" if usable else "edit"
-        if headroom and workspace["action"] in ("current", "reuse", "create"):
+        if headroom and decision != "review" and workspace["action"] in ("current", "reuse", "create"):
             prepare = sorted(key for key, state in states.items() if state == "missing")
     return {"requested": level, "recommended": next_step, "matched": usable,
             "prepare": prepare, "headroom": headroom}

@@ -45,7 +45,7 @@ def adopt(reg, args):
     part, command = args.part, args.command
     if part.partition(":")[0] != "python":
         raise Refused("only legacy Python environments can be adopted")
-    if not command:
+    if not command or set(command) & {"-h", "--help", "--version", "--collect-only", "--co", "--fixtures"}:
         raise Refused("supply a trusted Python check after --")
     with reg.locked(read_only=True):
         key, slot = reg.find_lease(args.lease)

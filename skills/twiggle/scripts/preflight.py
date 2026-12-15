@@ -133,7 +133,7 @@ def preferences(args, summary, live, slot=None):
         return False, sorted(components.roots(summary))
     cold, needs = args.cold, args.needs or []
     if not cold and not needs:
-        if slot is not None and not args.task:
+        if slot is not None and (not args.task or level in ("test", "preview")):
             cold, needs = slot.get("cold", False) and not live, slot.get("needs", [])
         else:
             plan = classify(args.task, summary)
@@ -158,6 +158,8 @@ def report(reg, args, reusable):
             key, slot = reg.find_lease(args.lease)
             workspace = {"action": "current", "id": key}
             revision = reg.trees[slot["path"]]["HEAD"]
+            if slot.get("borrowed") and level in ("test", "preview", "full"):
+                issues.append("guarded provisioning requires a managed workspace")
             if reg.busy(key):
                 issues.append("workspace command already running")
             edits = [p for p in changes(slot["path"]) if kind_of(p)]

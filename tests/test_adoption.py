@@ -58,6 +58,7 @@ class Adoption(RepoCase):
     def test_failure_changed_inputs_and_replacement_never_upgrade(self):
         before = self.registry.read_bytes()
         self.cli(*self.args, "true", error="verification script")
+        self.cli(*self.args, "-m", "unittest", "--help", error="trusted Python check")
         self.cli(*self.args, "-m", "pip", "install", error="verification script")
         self.cli("adopt", "node", self.lease, "--", "verify.py", error="only legacy Python")
         (self.root / "verify.py").write_text("raise SystemExit(1)\n")

@@ -12,11 +12,24 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from fullstack import CLI, INSTALL, child_cpu, copy_app, environment, request, run
 
 HOSTS = ("claude", "codex", "opencode", "codex-app", "claude", "codex")
+
+
+def write_report(path, data):
+    """A lost writer must not leave a half-written checkpoint or final report."""
+    with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+        pending = Path(stream.name)
+        try:
+            json.dump(data, stream, indent=2)
+            stream.write("\n")
+            stream.flush()
+            pending.replace(path)
+        finally:
+            pending.unlink(missing_ok=True)
 
 
 @contextmanager
@@ -147,7 +160,8 @@ def exercise(repo, env, args):
                 time.sleep(max(0, started + index * args.interval - time.perf_counter()))
             for label in (reversed(clients) if index % 2 else clients):
                 row = rotate(repo, env, clients[label], label, index + 1, pool, saved, args.profile, slowest[label])
-                state = json.loads(run(repo, env, CLI, "status", "--json", "--port", original.rsplit(":", 1)[1]))
+                disk = ["--disk"] if args.interval else []
+                state = json.loads(run(repo, env, CLI, "status", "--json", *disk, "--port", original.rsplit(":", 1)[1]))
                 usage = state["usage"]
                 actual = {(s["port"], p["managed"]) for p in usage["processes"] for s in p["listeners"]}
                 expected = {(int(url.rsplit(":", 1)[1]), url != original) for url in (original, one, two)}
@@ -157,12 +171,15 @@ def exercise(repo, env, args):
                 for url in (original, one, two):
                     request(url, "/api/orders")
                 row.update(pressure=state["resources"]["pressure"], rss_kib=usage["rss_kib"], cpu_pct=usage["cpu_pct"])
+                if disk:
+                    row["pool_allocated_kib"] = sum(item["allocated_kib"] for item in state["worktrees"]
+                                                    if item["kind"] == "pool")
                 rows.append(row)
             elapsed = round(time.perf_counter() - started, 3)
             if args.interval and args.json:
                 checkpoint = args.json.with_name(args.json.name + ".partial")
-                checkpoint.write_text(json.dumps({"elapsed_s": elapsed, "completed_waves": len(rows),
-                                                  "latency": summary(rows, clients), "samples": rows}) + "\n")
+                write_report(checkpoint, {"elapsed_s": elapsed, "completed_waves": index + 1, "commits": saved,
+                                          "latency": summary(rows, clients), "samples": rows})
         disk = json.loads(run(repo, env, CLI, "status", "--disk", "--json"))["worktrees"]
         pool_kib = sum(item["allocated_kib"] for item in disk if item["kind"] == "pool")
         run(repo, env, CLI, "stop", previews[0]["session"])
@@ -218,7 +235,7 @@ def main():
     with TemporaryDirectory(prefix="twiggle-lifecycle-") as directory:
         report = exercise(Path(directory).resolve() / "primary", env, args)
     if args.json:
-        args.json.write_text(json.dumps(report, indent=2) + "\n")
+        write_report(args.json, report)
         if args.interval:
             args.json.with_name(args.json.name + ".partial").unlink(missing_ok=True)
     print(json.dumps({k: v for k, v in report.items() if k not in ("samples", "slowest")}, indent=2))

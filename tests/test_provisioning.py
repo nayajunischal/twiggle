@@ -58,6 +58,8 @@ class Provisioning(RepoCase):
         self.invoke(*setup, "mkdir", "node_modules")
         self.assertEqual(self.invoke(*setup, "touch", "should-not-run", memory=True)["action"], "reused")
         self.assertFalse((path / "should-not-run").exists())
+        report = self.invoke("preflight", "full stack", "--lease", lease, "--level", "test", "--json", memory=True)
+        self.assertEqual((report["decision"], report["needs"]), ("ready", ["node"]))
         self.invoke("run", "--level", "test", lease, "--", "touch", "passed", memory=True)
         self.assertTrue((path / "passed").exists())
         with self.assertRaisesRegex(Refused, "python"):
@@ -81,6 +83,10 @@ class Provisioning(RepoCase):
             self.cli("run", "--level", "preview", *args, lease, "--", "true", error="declare --services")
         self.cli("preflight", "--level", "full", "--services", "redis", "--shared", "queue",
                  "--isolated", error="without shared endpoints")
+        clear = self.invoke("preflight", "--level", "preview", "--lease", lease, "--services", "redis",
+                            "--isolated", "--json")
+        self.assertEqual(clear["services"], {"redis": "declared_isolated"})
+        self.assertEqual(clear["decision"], "ready")
         with self.assertRaisesRegex(Refused, "deferred"):
             self.invoke("run", "--level", "preview", "--services", "none", lease, "--", "true", memory=True)
         with self.assertRaisesRegex(Refused, "python"):
