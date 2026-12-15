@@ -7,7 +7,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from discovery import Refused, git, overlaps, worktrees
+from discovery import Refused, digest, git, overlaps, profile, worktrees
 
 NPM_FIELDS = ("npm_key", "npm_inode", "npm_stamp", "npm_fingerprint", "npm_context", "npm_used")
 SETUP_FIELDS = ("prepared", "components", *NPM_FIELDS)
@@ -33,15 +33,20 @@ def reserve(path):
 
 
 class Registry:
-    def __init__(self, directory):
+    def __init__(self, directory, base=None):
         if any(os.getenv(key) for key in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE",
                                          "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY")):
             raise Refused("unset Git directory and index overrides first")
+        # One Git invocation also pins an explicit base. Replacement refs can
+        # change the contents of a commit without changing its object ID.
+        revision = ["--verify", "--end-of-options", f"{base}^{{commit}}"] if base is not None else []
         paths = git(directory, "rev-parse", "--path-format=absolute", "--show-toplevel",
-                    "--git-common-dir").split("\n")
+                    "--git-common-dir", "--glob=refs/replace/*", *revision).split("\n")
+        self.resolved = paths.pop() if revision else None
+        self.cacheable = len(paths) == 2 and "GIT_REPLACE_REF_BASE" not in os.environ
         if len(paths) == 2:
             root, common = paths
-        else:  # rev-parse has no NUL delimiter; a path may itself contain a newline.
+        else:  # Replacement refs, or paths containing newlines: disambiguate.
             root = git(directory, "rev-parse", "--show-toplevel")
             common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
         self.root = Path(root)
@@ -55,6 +60,28 @@ class Registry:
         if self.home.is_symlink():
             raise Refused("registry cannot be a symlink")
         self.file = self.home / "registry.json"
+
+    def committed(self, commit):
+        """One bounded cache of immutable inputs. Never cache refs or working files."""
+        if not self.cacheable:
+            return profile(self.root, commit)
+        cache = self.home / "inputs.json"
+        # Bump the format when manifest recognition or fingerprint semantics change.
+        key = f"1:{commit}"
+        try:
+            data = json.loads(cache.read_text())
+            if data["key"] == key and data["checksum"] == digest([key, data["profile"]]):
+                return data["profile"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        result = profile(self.root, commit)
+        self._discovered = {"key": key, "profile": result, "checksum": digest([key, result])}
+        return result
+
+    def publish_inputs(self):
+        # Discovery is read-only until a reservation or prewarm succeeds.
+        if hasattr(self, "_discovered"):
+            write_json(self.home / "inputs.json", self._discovered)
 
     @contextmanager
     def locked(self, read_only=False):

@@ -1,8 +1,12 @@
 """Local TCP and resource observations. Nothing in this module authorizes a signal."""
 
+import fcntl
+import hashlib
+import json
 import os
 import shutil
 import subprocess
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -46,22 +50,67 @@ def listeners():
     return sockets, {pid: Path(name) for pid, name in fields(cwd) if name.startswith("/")}
 
 
+def blocked(root, sockets, dirs):
+    for pid, cwd in dirs.items():
+        if cwd.is_relative_to(root) and pid in sockets:
+            ports = ", ".join(str(port) for port in sorted({port for _, port in sockets[pid]}))
+            return f"TCP listener in this checkout (PID {pid}, ports {ports}); inspect status before switching"
+    return None
+
+
+def switch_scan(reg, root, binary):
+    """Only writers that opened the same inode *before* lsof starts can share a scan."""
+    tool = hashlib.sha256(os.fsencode(os.path.abspath(binary))).hexdigest()[:16]
+    join = reg.home / f"scan-{os.getuid()}-{tool}.join"
+    fd = os.open(join, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "r+b") as stream:
+        deadline = time.monotonic() + 1
+        while True:
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    # A suspended leader must not hold up unrelated writers.
+                    return blocked(root, *listeners())
+                time.sleep(0.005)
+        info = os.fstat(fd)
+        if info.st_nlink == 0:
+            # A dead leader or failed probe must never imply a free checkout.
+            try:
+                return json.load(stream)[str(root)]
+            except (ValueError, KeyError, TypeError) as error:
+                raise Refused("shared lsof scan incomplete; retry the switch") from error
+        if info.st_nlink != 1 or info.st_size or not os.path.samefile(fd, join):
+            raise Refused("unexpected listener scan rendezvous")
+        # Gather simultaneous requests during Git validation. Unlink first:
+        # later requests must open a new file, even if this scan is still running.
+        time.sleep(0.015)
+        join.unlink()
+        slots = json.loads(reg.file.read_text())["slots"]
+        roots = {s["path"] for s in slots.values() if s.get("pending")}
+        sockets, dirs = listeners()
+        results = {path: blocked(Path(path), sockets, dirs) for path in roots}
+        stream.write(json.dumps(results).encode())
+        stream.flush()
+        return results[str(root)]
+
+
 @contextmanager
-def guard_switch(root):
+def guard_switch(reg, root):
     """Overlap a fresh scan with Git validation. Both must finish before the switch."""
-    if not shutil.which("lsof"):
+    binary = shutil.which("lsof")
+    if not binary:
         yield
         return  # Preserve the CLI's Git-only mode. doctor reports this blind spot.
     from concurrent.futures import ThreadPoolExecutor
 
     with ThreadPoolExecutor(max_workers=1) as pool:
-        scan = pool.submit(listeners)
+        scan = pool.submit(switch_scan, reg, root, binary)
         yield
-        sockets, dirs = scan.result()
-    for pid, cwd in dirs.items():
-        if cwd.is_relative_to(root) and pid in sockets:
-            ports = ", ".join(str(port) for port in sorted({port for _, port in sockets[pid]}))
-            raise Refused(f"TCP listener in this checkout (PID {pid}, ports {ports}); inspect status before switching")
+        reason = scan.result()
+    if reason:
+        raise Refused(reason)
 
 
 def samples():

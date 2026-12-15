@@ -1,2 +1,6 @@
 #!/bin/sh
-exec python3 "$(dirname "$0")/skills/twiggle/scripts/twiggle.py" "$@"
+case "$0" in
+  */*) root=${0%/*} ;;
+  *) root=. ;;
+esac
+exec python3 -S "$root/skills/twiggle/scripts/twiggle.py" "$@"

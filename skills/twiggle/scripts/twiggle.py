@@ -27,7 +27,6 @@ from discovery import (
     profile,
     validate_checkout,
     verify_switch,
-    worktrees,
 )
 from orchestration import LIVE_LIMIT, budget, classify
 from policy import POOL_LIMIT, npm_context, predicted, pressure, retirement
@@ -68,15 +67,23 @@ def default_base(reg):
     raise Refused("no origin or local main/master; specify a committed --base REF")
 
 
-def environment(reg, root, clean_base=None):
-    summary = clean_base or profile(root, "HEAD")
+def describe_base(reg, root, summary, *, publish=False):
     cache = reg.home / "profile.json"
-    saved = json.loads(cache.read_text()) if cache.exists() else {}
-    if (saved.get("fingerprint") != summary["fingerprint"]
+    try:
+        saved = json.loads(cache.read_text())
+    except (OSError, ValueError):
+        saved = {}
+    if (not reg.cacheable or not isinstance(saved, dict) or saved.get("fingerprint") != summary["fingerprint"]
             or saved.get("component_fingerprints") != summary["component_fingerprints"]):
         saved = describe(root, summary)
-        if clean_base:
+        if publish and reg.cacheable:
             write_json(cache, saved)
+    return saved
+
+
+def environment(reg, root, clean_base=None, *, head=None):
+    summary = clean_base or (reg.committed(head) if head else profile(root, "HEAD"))
+    saved = describe_base(reg, root, summary, publish=bool(clean_base))
     modified = [] if clean_base else [path for path in changes(root) if kind_of(path)]
     return {**saved, "modified_inputs": modified}
 
@@ -114,10 +121,8 @@ def idle(reg, key, slot, removing=False):
 
 
 def inventory(reg, cleanup=False):
-    slots = []
-    known = set()
-    for key, slot in reg.slots.items():
-        known.add(slot["path"])
+    def inspect_slot(key):
+        slot = reg.slots[key]
         row = {name: slot.get(name) for name in ("path", "branch", "owner", "updated")}
         row.update(id=key, kind="borrowed" if slot.get("borrowed") else "pool")
         row["recorded_components"] = sorted(slot.get("components", {}))
@@ -140,15 +145,41 @@ def inventory(reg, cleanup=False):
                 row["prepared_for"] = slot.get("prepared")
         except (Refused, OSError) as error:
             row.update(state="review", reason=str(error))
-        slots.append(row)
-    for path, info in reg.trees.items():
+        return row
+
+    # All readers see the same locked journal and worktree listing.
+    trees = reg.trees
+    if len(reg.slots) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            slots = list(pool.map(inspect_slot, reg.slots))
+    else:
+        slots = [inspect_slot(key) for key in reg.slots]
+    known = {row["path"] for row in slots}
+    for path, info in trees.items():
         if path not in known:
             slots.append({"path": path, "branch": info.get("branch"), "state": "protected",
                           "kind": "primary" if path == str(reg.primary) else "external"})
     return slots
 
 
-def choose(reg, summary, primary, skipped, *, handoff=False, cold=False, fresh=False, needs=()):
+def inspect(reg):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def manifests():
+        return describe_base(reg, reg.root, reg.committed(reg.resolved))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        metadata = pool.submit(manifests)
+        edits = pool.submit(changes, reg.root)
+        rows = inventory(reg)
+    env = {**metadata.result(), "modified_inputs": [p for p in edits.result() if kind_of(p)]}
+    return {"worktrees": rows, "profile": env, "predicted_npm_slots": predicted(reg.history, env["fingerprint"]),
+            "deps_totals": reg.totals, "low_disk": pressure(reg.root)}
+
+
+def choose(reg, summary, skipped, *, handoff=False, cold=False, fresh=False, needs=()):
     if handoff:
         path = str(reg.root)
         if any(slot["path"] == path for slot in reg.slots.values()):
@@ -157,7 +188,7 @@ def choose(reg, summary, primary, skipped, *, handoff=False, cold=False, fresh=F
 
     fingerprint = summary["fingerprint"]
     requested = set(needs)
-    contexts = components.contexts() if requested else {"node": npm_context()}
+    contexts = {} if cold else components.contexts() if requested else {"node": npm_context()}
 
     def rank(slot):
         warm = bool(slot.get("prepared") or slot.get("npm_key") or slot.get("components"))
@@ -194,7 +225,7 @@ def choose(reg, summary, primary, skipped, *, handoff=False, cold=False, fresh=F
         raise Refused("pool full; inspect reservations and review blocked slots")
     key = secrets.token_hex(8)
     repo_id = hashlib.sha256(os.fsencode(reg.home)).hexdigest()[:12]
-    parent = primary.parent / f".{reg.home.name}-{repo_id}"
+    parent = reg.primary.parent / f".{reg.home.name}-{repo_id}"
     parent.mkdir(mode=0o700, exist_ok=True)
     path = parent / key
     if parent.is_symlink() or os.path.lexists(path):
@@ -232,10 +263,9 @@ def acquire(reg, args):
     branch = args.branch
     if git(reg.root, "check-ref-format", "--branch", branch) != branch:
         raise Refused("use a literal new branch name")
-    if git(reg.root, "branch", "--list", branch):
-        raise Refused("branch already exists; choose a fresh task branch")
-    base = resolve(reg.root, args.base) if args.base else default_base(reg)
-    summary = profile(reg.root, base)
+    # switch -c and worktree add -b atomically reject existing branches.
+    base = reg.resolved or default_base(reg)
+    summary = reg.committed(base)
     fingerprint = summary["fingerprint"]
     needs = args.needs or []
     hint = args.task or getattr(args, "prompt", None)
@@ -245,14 +275,13 @@ def acquire(reg, args):
         needs, args.cold = plan["needs"], plan["cold"]
     if not set(needs).issubset(summary["component_fingerprints"]):
         raise Refused("requested component has no recognized setup inputs at the selected base")
-    primary = Path(next(iter(worktrees(reg.root))))
     skipped = set()
     token = secrets.token_hex(16)
     while True:
         with reg.locked():
             if any(s.get("lease") and s["branch"] == branch for s in reg.slots.values()):
                 raise Refused("task branch is already reserved")
-            key, candidate, action = choose(reg, summary, primary, skipped, handoff=args.handoff,
+            key, candidate, action = choose(reg, summary, skipped, handoff=args.handoff,
                                             cold=args.cold, fresh=args.fresh, needs=needs)
             previous = reg.slots.get(key)
             slot = dict(candidate, branch=branch, owner=args.owner, lease=token,
@@ -264,7 +293,7 @@ def acquire(reg, args):
         try:
             before = None
             if action == "reused":
-                with processes.guard_switch(path):
+                with processes.guard_switch(reg, path):
                     idle(reg, key, previous)
                 before = reg.trees[str(path)]
                 if not args.cold and slot.get("npm_key"):
@@ -273,7 +302,7 @@ def acquire(reg, args):
                             or modules.stat().st_ino != slot.get("npm_inode")):
                         raise Refused("dependency directory replaced")
             elif action == "handoff":
-                with processes.guard_switch(path):
+                with processes.guard_switch(reg, path):
                     before = reg.trees.get(str(path))
                     validate_checkout(path, before, pooled=False)
                 slot.update(original_branch=before.get("branch"), original_head=before["HEAD"])
@@ -298,6 +327,7 @@ def acquire(reg, args):
         verify_switch(path, base, branch)
     reg.refresh_trees()
     reg.confirm_branch(key, slot)
+    reg.publish_inputs()
     env = environment(reg, path, clean_base=summary)
     if slot.get("prepared") != fingerprint:
         slot.pop("prepared", None)
@@ -311,7 +341,7 @@ def acquire(reg, args):
 
 def check(reg, token):
     key, slot = reg.find_lease(token)
-    env = environment(reg, Path(slot["path"]))
+    env = environment(reg, Path(slot["path"]), head=reg.trees[slot["path"]]["HEAD"])
     running = reg.busy(key)
     return {"id": key, "path": slot["path"], "branch": slot["branch"], "profile": env,
             "agent": agents.public_state(reg, key, slot),
@@ -331,7 +361,7 @@ def release(reg, token):
     borrowed = slot.get("borrowed")
     original = slot.get("original_branch")
     try:
-        with processes.guard_switch(path):
+        with processes.guard_switch(reg, path):
             info = reg.confirm_branch(key, slot)
             validate_checkout(path, info, pooled=not borrowed, verified_gitdir=slot["gitdir"])
         if original and resolve(path, original) != slot["original_head"]:
@@ -508,9 +538,9 @@ def prewarm(reg, args):
 
     if pressure(reg.root):
         raise Refused("low disk space; skipping prewarm")
-    base = resolve(reg.root, args.base) if args.base else default_base(reg)
+    base = reg.resolved or default_base(reg)
     preserved(reg.root, base, prewarmed=True)
-    summary = profile(reg.root, base)
+    summary = reg.committed(base)
     fingerprint = summary["fingerprint"]
     if not {"package.json", "package-lock.json"}.issubset(summary["inputs"]):
         raise Refused("prewarm requires a committed root npm project")
@@ -520,13 +550,12 @@ def prewarm(reg, args):
         if not lock:
             raise Refused("another prewarm is running")
     with lock:
-        primary = Path(next(iter(worktrees(reg.root))))
         seen, results = set(), []
         while len(results) < target:
             if pressure(reg.root):
                 raise Refused("low disk space; stopping prewarm")
             with reg.locked():
-                key, candidate, action = choose(reg, summary, primary, seen)
+                key, candidate, action = choose(reg, summary, seen)
                 seen.add(key)
                 previous = reg.slots.get(key)
                 slot = dict(candidate, branch=None, owner=None, lease=None,
@@ -537,7 +566,7 @@ def prewarm(reg, args):
             digest = None
             if previous:
                 try:
-                    with processes.guard_switch(path):
+                    with processes.guard_switch(reg, path):
                         idle(reg, key, previous)
                     before = reg.trees[str(path)]
                     modules = path / "node_modules"
@@ -580,6 +609,7 @@ def prewarm(reg, args):
                 raise
             reg.finish(key, pending, slot)
             results.append({"id": key, **result})
+        reg.publish_inputs()
     return {"base": base, "target": target, "source": "explicit" if args.count else "recent demand",
             "worktrees": results}
 
@@ -749,7 +779,8 @@ def main():
 
         demonstrate(Path(__file__).resolve())
         return 0
-    reg = Registry(args.directory)
+    base = "HEAD" if args.action == "inspect" else getattr(args, "base", None)
+    reg = Registry(args.directory, base)
     if hasattr(args, "lease"):
         args.lease = agents.resolve_ticket(reg, args.lease)
     if args.action == "start":
@@ -779,7 +810,7 @@ def main():
         print(json.dumps(prepare(reg, args.lease, args.strategy), indent=2))
         return 0
     if args.action == "plan":
-        output = classify(args.task, profile(reg.root, resolve(reg.root, args.base)))
+        output = classify(args.task, reg.committed(reg.resolved))
     elif args.action == "stop":
         output = stop_live(reg, args.lease)
     elif args.action == "acquire":
@@ -807,11 +838,7 @@ def main():
     else:
         with reg.locked(read_only=True):
             if args.action == "inspect":
-                env = environment(reg, reg.root)
-                output = {"worktrees": inventory(reg), "profile": env,
-                          "predicted_npm_slots": predicted(reg.history, env["fingerprint"]),
-                          "deps_totals": reg.totals,
-                          "low_disk": pressure(reg.root)}
+                output = inspect(reg)
             elif args.action == "check":
                 output = check(reg, args.lease)
             else:

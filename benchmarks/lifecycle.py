@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import math
 import platform
 import select
 import statistics
@@ -37,10 +38,33 @@ def server(repo, env, task=None):
             proc.communicate(timeout=15)
 
 
-def rotate(repo, env, client, label, number, pool, saved):
+def percentiles(values):
+    ordered = sorted(values)
+    return {"n": len(ordered), "p50": round(statistics.median(ordered), 3),
+            **{f"p{p}": ordered[math.ceil(p * len(ordered) / 100) - 1] for p in (95, 99)},
+            "max": ordered[-1]}
+
+
+def timed(repo, env, client, profile, *args):
+    flags = ["--timings"] if profile else []
+    start = time.perf_counter()
+    proc = subprocess.run([client, *flags, *args], cwd=repo, env=env, capture_output=True, text=True,
+                          timeout=120, check=False)
+    elapsed = round(1000 * (time.perf_counter() - start), 2)
+    if proc.returncode:
+        raise RuntimeError(f"{args[0]} failed: {proc.stderr}")
+    sample = {"wall_ms": elapsed}
+    if profile:
+        prefix = "twiggle-timing: "
+        trace, = [json.loads(line[len(prefix):]) for line in proc.stderr.splitlines() if line.startswith(prefix)]
+        sample.update(trace)
+    return json.loads(proc.stdout), sample
+
+
+def rotate(repo, env, client, label, number, pool, saved, profile, slowest):
     def claim(i):
-        return json.loads(run(repo, env, client, "start", HOSTS[i], f"batch-{label}-{number}-{i}",
-                              "--base", "main", "--cold", "--reserve-only"))
+        return timed(repo, env, client, profile, "start", HOSTS[i], f"batch-{label}-{number}-{i}",
+                     "--base", "main", "--cold", "--reserve-only")
 
     def save(task):
         path = Path(task["path"])
@@ -51,17 +75,40 @@ def rotate(repo, env, client, label, number, pool, saved):
 
     cpu = child_cpu()
     start = time.perf_counter()
-    tasks = list(pool.map(claim, range(len(HOSTS))))
+    tasks, starts = zip(*pool.map(claim, range(len(HOSTS))))
     acquired = time.perf_counter()
     if len({t["path"] for t in tasks}) != len(tasks) or any(t["action"] != "reused" for t in tasks):
         raise RuntimeError("Expected six distinct warm slots")
     saved.update(zip((t["branch"] for t in tasks), pool.map(save, tasks)))
     release = time.perf_counter()
-    list(pool.map(lambda t: run(repo, env, client, "release", t["session"]), tasks))
+    releases = [row for _, row in pool.map(lambda t: timed(repo, env, client, profile, "release", t["session"]), tasks)]
     end = time.perf_counter()
-    return {"client": label, "wave": number, "acquire_ms": round(1000 * (acquired - start), 2),
-            "release_ms": round(1000 * (end - release), 2), "wave_s": round(end - start, 3),
-            "child_cpu_s": round(child_cpu() - cpu, 3)}
+    row = {"client": label, "wave": number, "acquire_ms": round(1000 * (acquired - start), 2),
+           "release_ms": round(1000 * (end - release), 2), "wave_s": round(end - start, 3),
+           "child_cpu_s": round(child_cpu() - cpu, 3)}
+    for phase, samples in (("acquire", starts), ("release", releases)):
+        row[phase + "_writers_ms"] = [s["wall_ms"] for s in samples]
+        if profile:
+            events = [event for s in samples for event in s["events"]]
+            row[phase + "_calls"] = {name: sum(e[0].startswith(name) for e in events)
+                                     for name in ("git.", "lsof", "xcrun")}
+            worst = max(samples, key=lambda s: s["wall_ms"])
+            if worst["wall_ms"] > slowest.get(phase, {}).get("wall_ms", 0):
+                slowest[phase] = dict(worst, wave=number)
+    return row
+
+
+def summary(rows, clients):
+    results = {}
+    for label in clients:
+        selected = [r for r in rows if r["client"] == label]
+        if selected:
+            results[label] = {key: percentiles([r[key] for r in selected])
+                              for key in ("acquire_ms", "release_ms", "wave_s", "child_cpu_s")}
+            for phase in ("acquire", "release"):
+                key = phase + "_writers_ms"
+                results[label][key] = percentiles([v for r in selected for v in r[key]])
+    return results
 
 
 def exercise(repo, env, args):
@@ -77,6 +124,7 @@ def exercise(repo, env, args):
     previews = [json.loads(run(repo, env, CLI, "start", host, f"preview-{i}", "--base", "main",
                                "--npm", "--reserve-only")) for i, host in enumerate(HOSTS[:2])]
     saved, rows = {}, []
+    slowest = {label: {} for label in clients}
     with ExitStack() as stack, ThreadPoolExecutor(len(HOSTS)) as pool:
         direct, original = stack.enter_context(server(repo, env))
         first, one = stack.enter_context(server(repo, env, previews[0]))
@@ -84,9 +132,12 @@ def exercise(repo, env, args):
         warmup = list(pool.map(lambda i: json.loads(run(repo, env, CLI, "acquire", f"warm-{i}", "--cold",
                                                        "--base", "main", "--owner", "bench")), range(len(HOSTS))))
         list(pool.map(lambda t: run(repo, env, CLI, "release", t["lease"]), warmup))
+        started = time.perf_counter()
         for index in range(args.waves):
+            if args.interval:
+                time.sleep(max(0, started + index * args.interval - time.perf_counter()))
             for label in (reversed(clients) if index % 2 else clients):
-                row = rotate(repo, env, clients[label], label, index + 1, pool, saved)
+                row = rotate(repo, env, clients[label], label, index + 1, pool, saved, args.profile, slowest[label])
                 state = json.loads(run(repo, env, CLI, "status", "--json", "--port", original.rsplit(":", 1)[1]))
                 usage = state["usage"]
                 actual = {(s["port"], p["managed"]) for p in usage["processes"] for s in p["listeners"]}
@@ -98,6 +149,11 @@ def exercise(repo, env, args):
                     request(url, "/api/orders")
                 row.update(pressure=state["resources"]["pressure"], rss_kib=usage["rss_kib"], cpu_pct=usage["cpu_pct"])
                 rows.append(row)
+            elapsed = round(time.perf_counter() - started, 3)
+            if args.interval and args.json:
+                checkpoint = args.json.with_name(args.json.name + ".partial")
+                checkpoint.write_text(json.dumps({"elapsed_s": elapsed, "completed_waves": len(rows),
+                                                  "latency": summary(rows, clients), "samples": rows}) + "\n")
         disk = json.loads(run(repo, env, CLI, "status", "--disk", "--json"))["worktrees"]
         pool_kib = sum(item["allocated_kib"] for item in disk if item["kind"] == "pool")
         run(repo, env, CLI, "stop", previews[0]["session"])
@@ -120,22 +176,25 @@ def exercise(repo, env, args):
             or any(home.glob("run-*")) or any(home.glob("*.ticket")) or (repo / "private.txt").read_text() != "protected"
             or dict(line.split() for line in heads.splitlines()) != saved):
         raise RuntimeError("Incomplete cleanup or lost work")
-    medians = {label: {key: round(statistics.median(r[key] for r in rows if r["client"] == label), 3)
-                       for key in ("acquire_ms", "release_ms", "wave_s", "child_cpu_s")} for label in clients}
+    latency = summary(rows, clients)
+    medians = {label: {k: v["p50"] for k, v in latency[label].items()} for label in clients}
     return {"system": [platform.system(), platform.machine()], "writers": len(HOSTS), "saved_branches": len(saved),
             "available": final["available"], "pool_allocated_kib": pool_kib, "orphan_s": orphan_s,
-            "median": medians, "samples": rows}
+            "elapsed_s": elapsed, "interval_s": args.interval, "median": medians, "latency": latency,
+            "slowest": slowest if args.profile else {}, "samples": rows}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--waves", type=int, default=10)
+    parser.add_argument("--interval", type=int, default=0, help="minimum seconds between scheduled wave starts")
+    parser.add_argument("--profile", action="store_true", help="collect --timings on both clients")
     parser.add_argument("--baseline-cli", type=Path, help="also time the earlier CLI on the same warm slots")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
-    if args.waves < 1:
-        parser.error("at least one wave required")
+    if args.waves < 1 or args.interval < 0:
+        parser.error("at least one wave and a nonnegative interval required")
     env = environment()
     if args.offline:
         env["npm_config_offline"] = "true"
@@ -143,7 +202,9 @@ def main():
         report = exercise(Path(directory).resolve() / "primary", env, args)
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps({k: v for k, v in report.items() if k != "samples"}, indent=2))
+        if args.interval:
+            args.json.with_name(args.json.name + ".partial").unlink(missing_ok=True)
+    print(json.dumps({k: v for k, v in report.items() if k not in ("samples", "slowest")}, indent=2))
 
 
 if __name__ == "__main__":
