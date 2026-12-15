@@ -83,6 +83,8 @@ def setup(slot, summary, needs, cold):
     for key in needs:
         if key in matches["matching_components"]:
             state = "matched"
+        elif matches["python_checks"].get(key, {}).get("status") == "review":
+            state = "unverified"
         elif key in slot.get("components", {}):
             state = "stale"
         elif matches["preparation_matches"] or (slot and components.identity(Path(slot["path"]), key)):
@@ -91,6 +93,7 @@ def setup(slot, summary, needs, cold):
             state = "missing"
         states[key] = state
     return {"components": states, "preparation_matches": matches["preparation_matches"],
+            "python_checks": matches["python_checks"], "invalidated": matches["invalidated"],
             "setup_required": [k for k, state in states.items() if state in ("missing", "stale")]}
 
 
@@ -107,7 +110,7 @@ def advise(workspace, dependencies, resources, live, isolation, issues):
         if dependencies["setup_required"]:
             issues.append("dependency setup required")
     if "unverified" in dependencies["components"].values():
-        issues.append("verify unrecorded dependencies")
+        issues.append("verify dependencies before considering a reinstall")
     if live and issues:
         return "defer_live", "Defer live preview. Prefer a targeted check with verified local dependencies."
     if issues:
@@ -182,6 +185,9 @@ def display(result, explain=False):
             print(f"  {key}  " + "; ".join(details))
     for key, state in result["components"].items():
         print(f"{key:<15} {state}")
+        if key in result["python_checks"]:
+            check = result["python_checks"][key]
+            print("  " + "; ".join([check["status"], *check.get("changes", [])]))
     if result["preparation_matches"]:
         print("Project setup   recorded match")
     for name, state in result["services"].items():

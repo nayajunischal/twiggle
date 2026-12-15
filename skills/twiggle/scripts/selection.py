@@ -32,7 +32,7 @@ def rank(slot, summary, context, cold, requested, npm, row):
             row["reason"] = "npm context changed"
             return None
 
-    invalid = components.invalidated(slot, summary, context)
+    invalid, row["python_checks"] = components.assess(slot, summary, context)
     matches = recorded - invalid.keys()
     complete = components.prepared(slot, summary, invalid)
     row.update(matching_components=sorted(matches), invalidated=invalid, preparation_matches=complete)

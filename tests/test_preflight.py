@@ -105,8 +105,8 @@ class Preflight(RepoCase):
         self.git("commit", "-qm", "mixed")
         frontend, backend, empty = [self.acquire(name) for name in ("ui", "api", "docs")]
         self.cli("run", "--prepare-part", "node", frontend["lease"], "--", "mkdir", "node_modules")
-        self.cli("run", "--prepare-part", "python", backend["lease"], "--", sys.executable, "-c",
-                 "from pathlib import Path; Path('.venv').mkdir(); Path('.venv/pyvenv.cfg').touch()")
+        self.cli("run", "--prepare-part", "python", backend["lease"], "--", sys.executable,
+                 "-m", "venv", "--without-pip", ".venv")
         for task in (frontend, backend, empty):
             self.cli("release", task["lease"])
         self.age_slots(frontend["id"], backend["id"])

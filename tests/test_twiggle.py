@@ -489,8 +489,8 @@ exec "$REAL_GIT" "$@"
         task = self.acquire("mixed", "--needs", "node,python")
         lease = task["lease"]
         self.assertFalse(self.cli("deps", lease)["published"])
-        self.cli("run", "--prepare-part", "python", lease, "--", sys.executable, "-c",
-                 "from pathlib import Path; Path('.venv').mkdir(); Path('.venv/pyvenv.cfg').touch()")
+        self.cli("run", "--prepare-part", "python", lease, "--", sys.executable,
+                 "-m", "venv", "--without-pip", ".venv")
         self.assertEqual(self.cli("deps", lease)["action"], "reused")
         self.assertEqual(self.cli("check", lease)["matching_components"], ["node", "python"])
         self.assertFalse(self.cli("check", lease)["preparation_matches"])

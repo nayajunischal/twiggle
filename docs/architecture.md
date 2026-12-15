@@ -395,9 +395,22 @@ their arguments or output.
 directories in [mixed monorepos](../benchmarks/monorepo.md). Each record ties a successful setup
 to the component's Git inputs plus shared toolchain pins, a digest of local
 tool paths and environment settings, and the physical directory's device and
-inode. A Python virtual environment also needs a regular `pyvenv.cfg`. No
-installer runs during selection. These are hints: a dependency can be edited
-in place or a tool upgraded at the same path.
+inode. [Python revalidation](../skills/twiggle/scripts/python_env.py) compares
+a bounded, regular `pyvenv.cfg` digest, the resolved executable's path and
+file identity, size and timestamps, and the versioned `site-packages`
+directory identity. It neither starts the interpreter nor imports packages.
+In-place edits to individual packages can still escape detection.
+
+For new Python records Twiggle keeps separate digests for the resolved
+`python3` and `uv` tools, home, activation, Python, pip, pyenv, uv and
+shell settings. Only `PYTHONUNBUFFERED`, `PYTHONDONTWRITEBYTECODE`,
+`PYTHON_COLORS`, `PIP_DISABLE_PIP_VERSION_CHECK`, `PIP_PROGRESS_BAR`,
+`UV_NO_PROGRESS` and `UV_COLOR` may differ, and only for an isolated
+environment with unchanged evidence. Other changes require review.
+The old all-settings digest remains readable by older clients. Legacy
+marks are exact-only; an unexplained mismatch never gets an automatic
+upgrade. Reports expose [categories and outcomes](cli.md#python-compatibility),
+not configuration values, executable paths or hashes.
 
 Discovery reads committed npm manifest blobs by object ID with a single
 `git cat-file --batch --buffer`, parsing byte lengths independently of path

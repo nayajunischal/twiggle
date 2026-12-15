@@ -24,7 +24,7 @@ class Components(RepoCase):
         if part != "python":
             code += "Path('node_modules').mkdir(exist_ok=True)\n"
         if part != "node":
-            code += "Path('.venv').mkdir(exist_ok=True)\nPath('.venv/pyvenv.cfg').touch()\n"
+            code += "import venv; venv.EnvBuilder(symlinks=True).create('.venv')\n"
         self.cli("run", *flags, task["lease"], "--", sys.executable, "-c", code)
 
     def test_concurrent_assignments_preserve_specialists_and_full_stack(self):

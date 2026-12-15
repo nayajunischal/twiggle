@@ -1,12 +1,9 @@
 """Allocation hints for independently prepared parts of a mixed checkout."""
 
 import argparse
-import hashlib
-import json
-import os
-import shutil
 from pathlib import Path
 
+import python_env
 from discovery import COMPONENTS, Refused, affects, valid_scope
 from policy import npm_context
 
@@ -24,12 +21,8 @@ def needs(text):
 
 def contexts():
     # Do not start interpreters, package managers or project scripts during allocation.
-    python = {k: v for k, v in os.environ.items()
-              if k.startswith(("UV_", "PYTHON", "PIP_", "PYENV_")) or k in ("HOME", "VIRTUAL_ENV")}
-    for tool in ("python3", "uv"):
-        python[tool] = os.path.realpath(shutil.which(tool) or os.devnull)
-    digest = hashlib.sha256(json.dumps(python, sort_keys=True).encode()).hexdigest()
-    return {"node": npm_context(), "python": digest}
+    exact, checks = python_env.context()
+    return {"node": npm_context(), "python": exact, "python_context": checks}
 
 
 def dependency_path(path, part):
@@ -75,21 +68,34 @@ def record(slot, profile, part=None):
         mark = {
             "fingerprint": fingerprints[key], "context": context[kind], "directory": directory,
         }
+        if kind == "python":
+            snapshot = python_env.snapshot(dependency_path(Path(slot["path"]), key))
+            if not snapshot:
+                if part:
+                    raise Refused(f"cannot verify the interpreter and site-packages after {key} setup")
+                continue
+            mark.update(venv=snapshot, python_context=context["python_context"])
         # A prewarm journal can still reference the previous marks.
         slot["components"] = {**slot.get("components", {}), key: mark}
 
 
-def invalidated(slot, profile, context):
+def assess(slot, profile, context):
     """Explain the first mismatch without exposing configuration values or file names."""
-    reasons = {}
+    reasons, checks = {}, {}
     for key, mark in slot.get("components", {}).items():
+        kind, _, scope = key.partition(":")
         if profile["component_fingerprints"].get(key) != mark["fingerprint"] or modified(profile, key):
             reasons[key] = "inputs changed"
-        elif context[key.partition(":")[0]] != mark["context"]:
-            reasons[key] = "tool context changed"
         elif identity(Path(slot["path"]), key) != mark["directory"]:
             reasons[key] = "dependency directory missing or changed"
-    return reasons
+        elif kind == "python":
+            directory = Path(slot["path"]) / scope / COMPONENTS[kind]
+            reason, checks[key] = python_env.check(directory, mark, context)
+            if reason:
+                reasons[key] = reason
+        elif context[kind] != mark["context"]:
+            reasons[key] = "tool context changed"
+    return reasons, checks
 
 
 def prepared(slot, profile, invalid):
@@ -98,9 +104,10 @@ def prepared(slot, profile, invalid):
 
 def report(slot, profile):
     marks = slot.get("components", {})
-    invalid = invalidated(slot, profile, contexts()) if marks else {}
+    invalid, checks = assess(slot, profile, contexts() if marks else None)
     return {
         "requested_components": slot.get("needs", []),
+        "python_checks": checks, "invalidated": invalid,
         "matching_components": sorted(marks.keys() - invalid.keys()),
         "preparation_matches": prepared(slot, profile, invalid),
     }

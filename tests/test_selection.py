@@ -22,7 +22,7 @@ class Selection(RepoCase):
         if "python" not in parts:
             setup += "Path('node_modules').mkdir()\n"
         if "node" not in parts:
-            setup += "Path('.venv').mkdir(); Path('.venv/pyvenv.cfg').touch()\n"
+            setup += "import venv; venv.EnvBuilder(symlinks=True).create('.venv')\n"
         self.cli("run", *flags, task["lease"], "--", sys.executable, "-c", setup)
         self.cli("release", task["lease"])
         return task
