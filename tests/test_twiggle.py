@@ -265,6 +265,66 @@ exec "$REAL_GIT" "$@"
         self.assertFalse(c["preparation_matches"])
         self.assertEqual(c["base"], self.git("rev-parse", "next"))
 
+    def test_yarn_install_state_survives_release_and_reuse_in_a_nested_project(self):
+        app = self.repo / "apps/web"
+        app.mkdir(parents=True)
+        (app / ".gitignore").write_text(".yarn/*\n")
+        (app / "package.json").write_text('{"private":true}')
+        (app / "yarn.lock").write_text("# locked\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "nested Yarn project")
+        task = self.acquire("yarn-setup")
+        self.cli("run", "--prepare", task["lease"], "--", sys.executable, "-c",
+                 "from pathlib import Path; p = Path('apps/web'); (p / '.yarn').mkdir(); "
+                 "(p / '.yarn/install-state.gz').write_bytes(b'state'); "
+                 "(p / 'node_modules').mkdir(); (p / 'packages/widget/node_modules').mkdir(parents=True)")
+        web = Path(task["path"]) / "apps/web"
+        artifacts = [web / name for name in (".yarn/install-state.gz", "node_modules", "packages/widget/node_modules")]
+        original = [p.stat().st_ino for p in artifacts]
+        self.cli("release", task["lease"])
+        self.assertEqual(self.cli("status", "--json")["available"], 1)
+        other = self.acquire("yarn-test")
+        self.assertEqual(other["id"], task["id"])
+        self.assertTrue(other["preparation_matches"])
+        self.assertEqual([p.stat().st_ino for p in artifacts], original)
+        self.assertEqual(artifacts[0].read_bytes(), b"state")
+        (web / "yarn.lock").write_text("# changed\n")
+        self.assertFalse(self.cli("check", other["lease"])["preparation_matches"])
+
+    def test_yarn_exception_is_one_regular_file_and_never_authorizes_removal(self):
+        (self.repo / ".gitignore").write_text(".yarn/*\n")
+        self.git("commit", "-qam", "ignore Yarn artifacts")
+        task = self.acquire("yarn")
+        folder = Path(task["path"]) / ".yarn"
+        folder.mkdir()
+        state = folder / "install-state.gz"
+        external = self.repo.parent / "private"
+        external.write_text("untouched")
+        state.symlink_to(external)
+        self.cli("release", task["lease"], error=".yarn/install-state.gz")
+        state.unlink()
+        os.link(external, state)
+        self.cli("release", task["lease"], error=".yarn/install-state.gz")
+        state.unlink()
+        state.mkdir()
+        (state / "other").touch()
+        self.cli("release", task["lease"], error=".yarn/install-state.gz/")
+        (state / "other").unlink()
+        state.rmdir()
+        state.write_bytes(b"kept")
+        extra = folder / "private\nsettings"
+        extra.touch()
+        self.cli("release", task["lease"], error=r".yarn/private\nsettings")
+        extra.unlink()
+        self.cli("release", task["lease"])
+        self.cli("gc", "--remove", task["id"], error="ignored files")
+        self.assertEqual(state.read_bytes(), b"kept")
+        self.assertEqual(external.read_text(), "untouched")
+        extra.touch()
+        report = self.cli("status", "--json")
+        self.assertEqual(report["available"], 0)
+        self.assertNotIn(".yarn/", json.dumps(report))
+
     def npm_fixture(self):
         """Serve one generated tarball over loopback, independent of any npm registry."""
         self.env = {key: value for key, value in self.env.items()

@@ -156,6 +156,11 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
    `matching_components` with `requested_components`. Revalidate even on a hit.
   Use the project's locked install and package cache; never link writable dependency
   directories between agents. A changed lockfile or toolchain requires revalidation.
+- **Yarn reuse:** For a prior whole-project `run --prepare`, omit `--task` and
+  `--needs` to prefer that setup. Check the installed artifacts before testing.
+  Keep ignored `node_modules/` and `.yarn/install-state.gz` in place on release.
+  If release names a blocking path, retain the lease and review that path.
+  Never clear ignored files just to release.
 - **Parallel npm tasks:** if the project has a single portable root package, committed
   npm v2/v3 lockfile and ignored `node_modules/`, use `twiggle deps LEASE` for
   required setup in a pool slot. It checks Node, npm and the setup fingerprint, then

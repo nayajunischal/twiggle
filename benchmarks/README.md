@@ -93,6 +93,25 @@ reservation in the regression suite. These results exercise the CLI
 protocol; whether a particular client exports a session ID depends on
 its version and shell environment.
 
+## Yarn install-state validation
+
+In a disposable repository, Yarn 4.17.1 installed a local dependency in a
+nested workspace with the `node-modules` linker, network access disabled
+and an immutable lockfile. The first synthetic chat recorded setup via
+`run --prepare` and ran a Node assertion. The previous CLI refused release
+for the ignored `.yarn/install-state.gz`. The updated CLI released that
+same reservation. A second synthetic chat used `work --compact` without
+component hints, selected the prepared slot out of three, and passed the
+same assertion without reinstalling. The state file, both `node_modules`
+directories and the tested dependency retained their inode, size and
+modification time. All three slots ended available.
+
+The portable regression tests use fixture files and require no Yarn binary:
+
+```sh
+python3 -m unittest discover -s tests -p test_twiggle.py -k yarn -v
+```
+
 ## Signed-in client validation
 
 The separate [agent session probe](agent_sessions.py) exercises installed

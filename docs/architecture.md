@@ -297,7 +297,7 @@ stateDiagram-v2
     External --> Reserved: confirm closed
     Interrupted --> Reserved: confirm closed
     Reserved --> Releasing: clean, no running command
-    Releasing --> Reserved: refused before switch
+    Releasing --> Reserved: unknown ignored file or other refusal before switch
     Releasing --> Available: detach and invalidate lease
     Releasing --> Review: unexpected Git state
     Available --> Removed: verified retirement
@@ -309,6 +309,12 @@ ownership instead of `Available`. `inspect` reports workspace state and
 `agent.state` separately: a paused host still has a reserved workspace. A
 running managed command is another independent condition. A verified lease
 can resume with dirty edits, but cannot be released until clean.
+
+Release and reuse accept an individually ignored `.yarn/install-state.gz`
+at any project depth. Twiggle checks file metadata only: the file must be
+regular, have one link and sit under an unlinked directory path. Neither
+an ignored `.yarn/` directory nor other Yarn files inherit this exception.
+The state file still blocks removal, including automatic retirement.
 
 The foreground launcher holds `<slot>.host` and passes the descriptor to its
 child. An agent can therefore invoke `run` without contending with its own

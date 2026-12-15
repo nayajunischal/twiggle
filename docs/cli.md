@@ -285,6 +285,12 @@ A successful release detaches the pool worktree at the saved task commit or rest
 checkout's original branch or detached commit. It returns the `id`, `branch`,
 `commit`, `action` and any opportunistic cleanup result. The handle expires.
 
+For ignored artifacts, `release` keeps recognized cache directories and
+individual regular `.yarn/install-state.gz` files in place, including in
+nested projects. A refusal names the first blocking ignored path on stderr
+with special characters escaped. The lease stays valid. Shared inventory
+reports omit that path. See [Yarn reuse](use-cases.md#reuse-a-yarn-install).
+
 ## Setup and verification
 
 ```text

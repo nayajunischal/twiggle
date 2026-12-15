@@ -5,6 +5,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from functools import lru_cache
@@ -211,8 +212,20 @@ def verify_switch(path, head, branch=None):
         raise Refused("unexpected checkout state after branch switch; inspect before reuse")
 
 
-def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=None, managed_npm=False):
-    """Check before a branch switch or removal. Ignore only known cache directories."""
+def allowed_ignored(path, relative, *, removing, managed_npm):
+    if removing:
+        return managed_npm and relative == Path("node_modules")
+    if relative.parts[-2:] == (".yarn", "install-state.gz"):
+        # Yarn's generated state can stay in place. Never trust all of .yarn/.
+        state = path / relative
+        info = state.lstat()
+        return stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and state.parent.resolve() == state.parent
+    return any(part in CACHES for part in relative.parts)
+
+
+def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=None, managed_npm=False,
+                      explain_ignored=False):
+    """Check before a branch switch or removal. Ignore only known cache artifacts."""
     if not info or "prunable" in info or "locked" in info or "bare" in info:
         raise Refused("worktree missing, locked, bare or prunable")
     # Registered slots were just verified by Registry.identify under the same lock.
@@ -234,9 +247,10 @@ def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=Non
         for record in records:
             if record.startswith("!! "):
                 relative = Path(record[3:])
-                if (removing and not (managed_npm and relative == Path("node_modules"))
-                        or not any(part in CACHES for part in relative.parts)):
-                    raise Refused("ignored files need review before reuse or removal")
+                # Only the releasing writer gets a path, never the shared inventory.
+                detail = f": {record[3:]!a}" if explain_ignored else ""
+                if not allowed_ignored(path, relative, removing=removing, managed_npm=managed_npm):
+                    raise Refused("ignored files need review before reuse or removal" + detail)
                 if (path / relative).is_symlink():
-                    raise Refused("linked cache needs review")
+                    raise Refused("linked cache needs review" + detail)
     return gitdir

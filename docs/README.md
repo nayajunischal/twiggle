@@ -75,6 +75,7 @@ every participating writer following the lease protocol.
 | 8.7. Existing chats and terminal UI | Implemented; three terminal clients verified | Personal setup, per-clone routing, `work` for ordinary prompts, [signed-in results](../benchmarks/README.md#ordinary-chat-validation) and a [keyboard dashboard](cli.md#interactive-terminal) with opt-in monitoring. |
 | 9. Controlled project pilot | Planned | With explicit approval, compare an existing project's workflow and resource use against its current baseline. |
 | 9.1. Chat lease recovery | Implemented and tested offline | [Compact receipts and conversation lookup](cli.md#chat-receipts), guarded terminal recovery, [concurrency and stale-handle tests](../tests/test_chat_recovery.py) and [two five-writer waves](../benchmarks/README.md#lost-receipt-validation). |
+| 9.3. Yarn install-state retention | Verified offline | [Release and reuse](use-cases.md#reuse-a-yarn-install) with nested dependency directories. A [Yarn 4 test](../benchmarks/README.md#yarn-install-state-validation) passed twice with one install. |
 | 10. Distribution | Planned | Package the portable skill and CLI, document installation and upgrades, and validate clean installs. |
 
 ### Remaining validation

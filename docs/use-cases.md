@@ -295,6 +295,24 @@ in place. It does not clone virtual environments or promise compatibility
 after a toolchain change. Use the same pattern with project-approved pnpm,
 Yarn or Poetry commands. Do not copy mutable dependencies between writers.
 
+### Reuse a Yarn install
+
+For a Yarn project using the `node-modules` linker, keep the ignored
+`node_modules/` directories and `.yarn/install-state.gz` together. If an
+older CLI refused release for that file, retry `check` and `release` with
+the same lease after upgrading. There is no need to rerun the install.
+
+When the first writer recorded a complete setup with `run --prepare`,
+reserve with `work HOST task/verify-yarn --compact` from the primary
+checkout. Omit component hints so Twiggle ranks the whole-project setup.
+Check the slot ID against the prior release, run `check LEASE`, and verify
+the tool versions and installed dependencies before repeating the test.
+A passing test in the same slot without another install demonstrates
+reuse. The npm snapshot counters do not measure Yarn installs.
+
+If Git reports the whole `.yarn/` directory as ignored, Twiggle cannot
+verify which files it contains from that entry. Keep the lease for review.
+
 ## Lost chat receipt
 
 If a tool filtered the response or a conversation lost context, ask the

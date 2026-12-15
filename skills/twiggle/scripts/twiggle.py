@@ -363,7 +363,8 @@ def release(reg, token):
     try:
         with processes.guard_switch(reg, path):
             info = reg.confirm_branch(key, slot)
-            validate_checkout(path, info, pooled=not borrowed, verified_gitdir=slot["gitdir"])
+            validate_checkout(path, info, pooled=not borrowed, verified_gitdir=slot["gitdir"],
+                              explain_ignored=True)
         if original and resolve(path, original) != slot["original_head"]:
             raise Refused("original branch moved; inspect before restoring")
     except (Refused, OSError):

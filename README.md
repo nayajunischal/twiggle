@@ -597,7 +597,7 @@ explicit `start` launcher when Twiggle should select the directory first.
 | Resource | Policy |
 | --- | --- |
 | Source | Up to eight managed slots per clone, created on demand beside the main checkout in `.twiggle-<hash>/`. One active reservation per slot. |
-| Dependencies | Match requested components to recorded setup, committed inputs, local tool context and directory identity. Keep recognized ignored cache directories in place. |
+| Dependencies | Match requested components to recorded setup, committed inputs, local tool context and directory identity. Retain recognized caches, including [Yarn install state](docs/use-cases.md#reuse-a-yarn-install), in place. |
 | Environment profile | Discover Node, Python, Go, Rust, Ruby, Java, PHP, Compose and Docker files. Cache one commit's setup inputs and matching script names. Check working edits separately. |
 | Runtime | Up to three concurrent `run --live` commands per clone. Each gets a `TWIGGLE_SLOT` number (1–3). A guardian supervises each pool launch. |
 | Listeners | Report current-user TCP listeners by checkout. Stop only the private process group of a supervised launch; never claim an independently started server. |
