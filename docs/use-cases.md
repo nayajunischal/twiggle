@@ -60,6 +60,24 @@ notes`. The directory printed by `echo "$lab"` contains this disposable
 repository **and its sibling pool**. Keep it for the examples below or
 discard the lab after closing all work there.
 
+## Two apps in the same repository
+
+Suppose `apps/desk` and `apps/coffee` have separate npm locks, and
+`services/api` has a uv lock. To test an API change with the desk client,
+request `--needs node:apps/desk,python:services/api`. Check the receipt's
+`matching_components` before installing either part. When both miss:
+
+```sh
+./twiggle -C "$repo" run --prepare-part node:apps/desk "$session" -- npm ci --prefix apps/desk
+./twiggle -C "$repo" run --prepare-part python:services/api "$session" -- uv sync --project services/api --locked
+./twiggle -C "$repo" run "$session" -- npm --prefix apps/desk run check
+```
+
+A change to `apps/coffee/package-lock.json` leaves both matches usable.
+Changing a shared `.tool-versions` invalidates both. In a linked npm
+workspace with one lock under `platform`, use `node:platform`, even for
+work on one member. Run workspace installs locally in each checkout.
+
 ## Queue a fourth live check
 
 When two previews and a migration are active, keep editing on the remaining

@@ -50,6 +50,14 @@ class Monorepo(RepoCase):
         (root / ".tool-versions").write_text("python 3.14\n")
         self.assertEqual(self.cli("check", task["lease"])["matching_components"], [])
 
+    def test_task_hints_choose_locked_ancestors_without_sibling_prefix_matches(self):
+        plan = self.cli("plan", "Full stack: ./apps/web-admin/src/table.tsx and services/api/orders.py")
+        self.assertEqual(plan["needs"], ["node:apps/web-admin", "python:services/api"])
+        task = self.acquire("workspace", "--task", "npm test tools/packages/widget")
+        self.assertEqual(task["requested_components"], ["node:tools"])
+        self.assertEqual(self.cli("plan", "Update README in apps/web")["needs"], [])
+        self.assertEqual(self.cli("plan", "Test Python")["needs"], [])
+
     def test_failed_setup_invalidates_overlapping_marks_only(self):
         task = self.acquire("overlap")
         lease = task["lease"]
@@ -62,6 +70,19 @@ class Monorepo(RepoCase):
         report = self.cli("check", lease)
         self.assertEqual(report["matching_components"], ["node:tools"])
         self.assertFalse(report["preparation_matches"])
+
+    def test_sibling_can_prepare_while_another_app_has_uncommitted_inputs(self):
+        task = self.acquire("parallel")
+        root = Path(task["path"])
+        (root / "apps/web/package-lock.json").write_text('{"modified":true}')
+        self.cli("run", "--prepare-part", "node:apps/web-admin", task["lease"], "--",
+                 "mkdir", "apps/web-admin/node_modules")
+        self.assertEqual(self.cli("check", task["lease"])["matching_components"], ["node:apps/web-admin"])
+        for flags in (["--prepare"], ["--prepare-part", "node:apps/web"]):
+            self.cli("run", *flags, task["lease"], "--", "true", error="requires committed")
+        self.cli("run", "--prepare-part", "node:apps/web-admin", task["lease"], "--", sys.executable, "-c",
+                 "open('apps/.node-version','w').write('24')", error="inputs changed")
+        self.assertEqual(self.cli("check", task["lease"])["matching_components"], [])
 
     def test_only_real_locked_roots_and_unlinked_dependency_directories(self):
         for bad in ("node:/apps/web", "node:apps/../tools", "node:apps//web", "python:.", "node:.git/config"):

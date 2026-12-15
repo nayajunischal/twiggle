@@ -58,6 +58,8 @@ request and returns host JSON. Keep handles and host output private.
    For independently locked npm or uv subprojects, use exact keys from
    `profile.component_fingerprints`, e.g. `--needs node:apps/web,python:services/api`.
    Choose the lockfile owner for a workspace, not each linked member.
+   Include repository-relative paths in `plan` or `--task` to infer those
+   roots. Verify that sibling imports and shared build inputs are covered.
    Choose a fresh branch and a unique session label. The default base is the fetched
    default branch of origin, or local main/master for repositories without origin.
    Use `--base REF` for an explicitly selected local commit, stacked work, or offline use.

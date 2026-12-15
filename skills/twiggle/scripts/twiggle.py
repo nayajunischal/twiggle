@@ -391,7 +391,7 @@ def run(reg, args):
             descriptors.append(stack.enter_context(running).fileno())
             if preparing:
                 before = environment(reg, path)
-                if before["modified_inputs"] or not before["inputs"]:
+                if components.modified(before, args.prepare_part) or not before["inputs"]:
                     raise Refused("preparation requires committed, recognized setup inputs")
                 if args.prepare_part:
                     if args.prepare_part not in before["component_fingerprints"]:
@@ -416,7 +416,8 @@ def run(reg, args):
             with reg.locked():
                 _, slot = reg.find_lease(args.lease)
                 after = environment(reg, path)
-                if after["fingerprint"] != before["fingerprint"] or after["modified_inputs"]:
+                if (after["fingerprint"] != before["fingerprint"]
+                        or after["modified_inputs"] != before["modified_inputs"]):
                     raise Refused("setup inputs changed during preparation; not recorded")
                 components.record(slot, after, args.prepare_part)
                 if args.prepare:

@@ -16,6 +16,9 @@ from relay import APP, finish, relay_environment, verify_repo
 
 PARTS = {"coffee": "node:apps/coffee", "desk": "node:apps/desk", "api": "python:services/api",
          "libraries": "node:platform", "docs": ""}
+HINTS = {"coffee": "Node tests in apps/coffee/test", "desk": "Check apps/desk/src/main.tsx",
+         "api": "Test services/api/api.py", "libraries": "npm test platform/packages/feature-0",
+         "docs": "Update README"}
 
 
 def fixture(repo, env, count):
@@ -85,8 +88,10 @@ def wave(repo, env, number, previous):
     def claim(role):
         branch = f"wave-{number}-{role}"
         part = PARTS[role]
-        flags = ["--needs", part] if part else ["--cold"]
+        flags = ["--task", HINTS[role]] if previous else (["--needs", part] if part else ["--cold"])
         result = json.loads(run(repo, env, CLI, "start", "codex", branch, "--reserve-only", "--base", "main", *flags))
+        if result["requested_components"] != ([part] if part else []):
+            raise RuntimeError(f"Wrong install root for {role}")
         if previous and (result["path"] != str(previous[role].path)
                          or result["matching_components"] != ([part] if part else [])):
             raise RuntimeError(f"Lost the prepared {role} worktree")

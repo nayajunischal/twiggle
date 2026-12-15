@@ -130,6 +130,11 @@ committed `package.json` and `package-lock.json` files; Python needs
 directory with no leading `./`, traversal, comma, colon or backslash.
 Choose the directory containing the shared lock for workspace members.
 Bare `node` and `python` still refer to root dependency directories.
+`plan` and `--task` match simple relative paths to their closest locked
+ancestor. For example, `npm test platform/packages/widget` can select
+`node:platform`. When several projects could fit, check the `needs` array.
+For paths with spaces, cross-directory dependencies or ambiguous requests,
+pass explicit `--needs` keys.
 
 `acquire`, `start --reserve-only` and `check` report `requested_components`
 and `matching_components` as lists. Match results describe recorded setup
@@ -189,6 +194,10 @@ can run per lease. Choose one mode; the two live modes also accept `--services`.
 | `--reuse-live` | Start when idle. If busy, return `{"action":"reused","live":...}` only for a compatible, reachable preview on this lease. |
 
 Use `--prepare-part` only for commands that set up that component alone.
+Its inputs, including ancestor toolchain pins, must be committed. Preexisting
+edits to an independent app's inputs can stay in place. A change to the
+set of dirty inputs or committed setup fingerprint during setup prevents
+recording success. `--prepare` requires all recognized inputs clean.
 Two successful partial setups do not certify a complete environment. A
 Node-specific custom setup also clears Twiggle's managed npm ownership
 metadata; use `deps` directly for compatible npm snapshots.

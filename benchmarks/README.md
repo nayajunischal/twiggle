@@ -7,6 +7,8 @@ pool to the comparison and measures service startup and teardown separately.
 constant and measures how much a shared PostgreSQL and Redis pair saves.
 [Phase 7: compressed development day](day.md) adds six concurrent writers,
 queued live checks, seeded interruptions, idle expiry and recovery.
+[Phase 8: mixed monorepo](monorepo.md) measures inspection and targeted
+setup across independently locked npm, npm workspace and uv projects.
 
 How much work does Twiggle save when five agents share a clone and two need live
 previews? This runs real Git, npm, Node.js and SQLite processes against

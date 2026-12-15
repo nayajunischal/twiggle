@@ -12,9 +12,10 @@ fixtures, with one protected checkout and four independent install roots:
 
 A fifth writer edits the runbook and verifies its API reference without
 dependencies. All five reserve distinct branches using `start --reserve-only`.
-The first wave runs scoped setup. The second submits the roles in reverse
-order and requires matching physical paths and components before running
-the checks again. Both waves verify commits, the primary note, released
+The first wave runs scoped setup with explicit selectors. The second submits
+the roles in reverse order using `--task` descriptions with file paths.
+It requires the right inferred components and the same physical paths
+before running the checks again. Both waves verify commits, the primary note, released
 worktrees and expired tickets. No models or live databases are needed.
 
 ## Run it
@@ -33,8 +34,9 @@ inspection, not the two writer waves.
 
 ## First results
 
-The [Apple Silicon run](monorepo-macos.json) compared `702fffd` with
-batched Git reads. Across five samples each on 1,181 tracked files and
+The [first Apple Silicon run](monorepo-macos.json) used explicit selectors
+in both waves and compared `702fffd` with batched Git reads. Across five
+samples each on 1,181 tracked files and
 99 npm manifests, median `inspect` fell from **1,353 ms to 197 ms**.
 The five cold writers finished in 7.20 s. The warm wave took 1.68 s,
 including 438 ms to acquire the five worktrees. All four dependency users

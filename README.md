@@ -94,6 +94,23 @@ lets empty engines expire between bursts. A coordinator can opt into
 See [queue and cleanup examples](docs/use-cases.md#queue-a-fourth-live-check)
 and the [six-writer stress test](benchmarks/day.md).
 
+## Phase 8: target one part of a monorepo
+
+Use `inspect` to find locked install roots. In a repo with a separate
+frontend and API, a task can request just the frontend:
+
+```sh
+./twiggle -C "$repo" plan "Typecheck apps/desk/src/main.tsx"
+task=$(./twiggle -C "$repo" acquire task/desk --owner codex:desk --needs node:apps/desk)
+lease=$(echo "$task" | python3 -c 'import json,sys; print(json.load(sys.stdin)["lease"])')
+./twiggle -C "$repo" run --prepare-part node:apps/desk "$lease" -- npm ci --prefix apps/desk
+```
+
+For uv use `python:services/api` with `uv sync --project services/api --locked`.
+An npm workspace uses the root owning its lockfile. See the
+[mixed monorepo benchmark](benchmarks/monorepo.md) for a five-writer run
+with two apps, a Python service and 96 linked packages.
+
 ## Launch an agent and resume its conversation
 
 From Twiggle's root, point `-C` at a trusted local project. For example:

@@ -7,9 +7,36 @@ import sys
 import time
 from pathlib import Path
 
+from discovery import kind_of
 from policy import pressure
 
 LIVE_LIMIT = 3
+
+
+def scoped_needs(text, kinds, profile):
+    """Select the closest locked ancestor of each repository-relative path."""
+    available = profile["component_fingerprints"]
+    if not any(":" in key for key in available):
+        return sorted(kinds.intersection(available))
+    selected = set()
+    for token in re.findall(r"[\w@./+-]+", text):
+        path = token.removeprefix("./").rstrip("/")
+        if path.startswith("/") or ".." in path.split("/"):
+            continue
+        for kind in kinds or ("node", "python"):
+            folder = path
+            while folder:
+                key = f"{kind}:{folder}"
+                if key in available:
+                    selected.add(key)
+                    break
+                folder = folder.rpartition("/")[0]
+    # Do not rank with a root cache that only exists in a sibling app.
+    root_inputs = {kind_of(p) for p in profile["inputs"] if "/" not in p and not p.startswith(".")}
+    for kind in kinds.intersection(available):
+        if kind in root_inputs and not any(key.startswith(kind + ":") for key in selected):
+            selected.add(kind)
+    return sorted(selected)
 
 
 def classify(text, profile):
@@ -31,9 +58,10 @@ def classify(text, profile):
         kinds.add("python")
     if back and "python" not in available:
         kinds.add("node")
+    needs = scoped_needs(text, kinds, profile)
     tier = ("full" if full or (front and back) else "backend" if back else
-            "dependencies" if kinds else "unspecified")
-    return {"tier": tier, "cold": False, "needs": sorted(kinds.intersection(available))}
+            "dependencies" if kinds or needs else "unspecified")
+    return {"tier": tier, "cold": False, "needs": needs}
 
 
 def memory_pressure():

@@ -56,6 +56,11 @@ def identity(path, part):
         return None
 
 
+def modified(profile, part):
+    edits = profile.get("modified_inputs", ())
+    return any(affects(part, name) for name in edits) if part else bool(edits)
+
+
 def record(slot, profile, part=None):
     """Only called after a successful setup, under the workspace command lock."""
     fingerprints = profile["component_fingerprints"]
@@ -78,7 +83,7 @@ def matching(slot, profile, context):
     return {key for key, mark in slot.get("components", {}).items()
             if key in profile["component_fingerprints"]
             and profile["component_fingerprints"][key] == mark["fingerprint"]
-            and not any(affects(key, name) for name in profile.get("modified_inputs", ()))
+            and not modified(profile, key)
             and context[key.partition(":")[0]] == mark["context"]
             and identity(Path(slot["path"]), key) == mark["directory"]}
 

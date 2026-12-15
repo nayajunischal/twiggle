@@ -64,8 +64,9 @@ every participating writer following the lease protocol.
 | 5. Multi-service validation | Dependency matching validated | [Relay](../examples/relay/) exercises React, FastAPI, PostgreSQL, Redis, Celery and migrations. Five signed-in sessions and the isolation checks passed. |
 | 6. Service reuse | Implemented and measured | Local PostgreSQL and Redis pools, private databases and ACLs, optional batch retention, on-demand Relay workers and [isolation checks](../benchmarks/services.md). |
 | 7. Orchestration | Implemented | Task hints, pressure-aware live queue, timed service holds, opt-in completion, dashboard counters and [six-writer stress test](../benchmarks/day.md). |
+| 8. Monorepo compatibility | Implemented for npm and uv | Locked nested roots, workspace member invalidation, path-aware hints, batched discovery and [mixed-repository benchmark](../benchmarks/monorepo.md). |
 
-### Phase 4 work still to validate
+### Remaining validation
 
 - Verify folder choice, chat activity and window closure in the Codex App
   GUI. The launcher returned successfully and the lease stayed protected.
