@@ -76,6 +76,7 @@ every participating writer following the lease protocol.
 | 9. Controlled project pilot | Planned | With explicit approval, compare an existing project's workflow and resource use against its current baseline. |
 | 9.1. Chat lease recovery | Implemented and tested offline | [Compact receipts and conversation lookup](cli.md#chat-receipts), guarded terminal recovery, [concurrency and stale-handle tests](../tests/test_chat_recovery.py) and [two five-writer waves](../benchmarks/README.md#lost-receipt-validation). |
 | 9.3. Yarn install-state retention | Verified offline | [Release and reuse](use-cases.md#reuse-a-yarn-install) with nested dependency directories. A [Yarn 4 test](../benchmarks/README.md#yarn-install-state-validation) passed twice with one install. |
+| 9.4. Python package metadata | Verified offline | [Python environment reuse](use-cases.md#reuse-a-python-environment) with ignored setuptools metadata. [Two synthetic chats](../benchmarks/README.md#python-install-metadata-validation) ran the same pytest test with one setup. |
 | 10. Distribution | Planned | Package the portable skill and CLI, document installation and upgrades, and validate clean installs. |
 
 ### Remaining validation

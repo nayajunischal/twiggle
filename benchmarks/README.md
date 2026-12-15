@@ -112,6 +112,25 @@ The portable regression tests use fixture files and require no Yarn binary:
 python3 -m unittest discover -s tests -p test_twiggle.py -k yarn -v
 ```
 
+## Python install metadata validation
+
+In an offline, disposable Python 3.10 project, a synthetic chat recorded
+`--prepare-part python` with a local editable install, generated metadata
+with setuptools 84.2.1 `egg_info` and passed a test with pytest 9.0.3.
+The previous CLI refused release for the ignored `src/*.egg-info/`.
+While that reservation was held, a second chat requesting `--needs python`
+received a different slot without a virtual environment.
+
+The updated CLI released the original reservation. Retrying the same
+request after release selected the prepared slot. The original `.venv`,
+pytest executable, metadata directory and `PKG-INFO` retained their inodes.
+The test passed without another install. Both checks reported `python`
+in `matching_components` and `preparation_matches: false`, as expected for
+partial setup. Both slots ended available.
+
+The [component tests](../tests/test_components.py) use synthetic metadata
+to cover reuse, unknown entries, links, untracked files and removal guards.
+
 ## Signed-in client validation
 
 The separate [agent session probe](agent_sessions.py) exercises installed

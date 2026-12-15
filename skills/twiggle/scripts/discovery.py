@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -192,6 +193,11 @@ OPERATIONS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD",
               "REVERT_HEAD", "BISECT_START", "sequencer", "index.lock")
 CACHES = {"node_modules", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache",
           ".mypy_cache", ".next", ".turbo"}
+EGG_INFO_REQUIRED = {"PKG-INFO", "SOURCES.txt"}
+EGG_INFO_FILES = EGG_INFO_REQUIRED | {
+    "dependency_links.txt", "entry_points.txt", "namespace_packages.txt",
+    "requires.txt", "top_level.txt", "zip-safe", "not-zip-safe",
+}
 
 
 def changes(path):
@@ -212,9 +218,28 @@ def verify_switch(path, head, branch=None):
         raise Refused("unexpected checkout state after branch switch; inspect before reuse")
 
 
+def reusable_egg_info(directory):
+    """Git can report a whole ignored directory. Check its layout without reading files."""
+    if (not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\.egg-info", directory.name)
+            or directory.is_symlink() or not directory.is_dir() or directory.resolve() != directory):
+        return False
+    found = set()
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            if entry.name not in EGG_INFO_FILES:
+                return False
+            info = entry.stat(follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return False
+            found.add(entry.name)
+    return EGG_INFO_REQUIRED <= found
+
+
 def allowed_ignored(path, relative, *, removing, managed_npm):
     if removing:
         return managed_npm and relative == Path("node_modules")
+    if relative.name.endswith(".egg-info"):
+        return reusable_egg_info(path / relative)
     if relative.parts[-2:] == (".yarn", "install-state.gz"):
         # Yarn's generated state can stay in place. Never trust all of .yarn/.
         state = path / relative

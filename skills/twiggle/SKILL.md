@@ -156,6 +156,12 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
    `matching_components` with `requested_components`. Revalidate even on a hit.
   Use the project's locked install and package cache; never link writable dependency
   directories between agents. A changed lockfile or toolchain requires revalidation.
+- **Python reuse:** After `run --prepare-part`, note the component key, slot
+  ID and exact test command. Release before testing sequential reuse. Request
+  the same key with `--needs` and verify it in `matching_components` even if
+  `preparation_matches` is false. Use the environment's own interpreter.
+  Preserve ignored setuptools `*.egg-info/` metadata. If release refuses,
+  keep the reservation for review rather than deleting or hiding files.
 - **Yarn reuse:** For a prior whole-project `run --prepare`, omit `--task` and
   `--needs` to prefer that setup. Check the installed artifacts before testing.
   Keep ignored `node_modules/` and `.yarn/install-state.gz` in place on release.

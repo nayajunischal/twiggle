@@ -316,6 +316,14 @@ regular, have one link and sit under an unlinked directory path. Neither
 an ignored `.yarn/` directory nor other Yarn files inherit this exception.
 The state file still blocks removal, including automatic retirement.
 
+For a Git-ignored `<distribution>.egg-info/` directory, Twiggle checks
+the directory path and direct entries without reading package data. It
+requires `PKG-INFO` and `SOURCES.txt` and permits only known setuptools
+metadata filenames. Unrecognized entries, subdirectories, links and
+non-regular files block reuse. This exception neither authorizes removal
+nor creates a Python preparation mark. Untracked changes block release
+before any cache checks.
+
 The foreground launcher holds `<slot>.host` and passes the descriptor to its
 child. An agent can therefore invoke `run` without contending with its own
 host lock. If the host exits during npm preparation, the installer merges

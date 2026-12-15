@@ -295,6 +295,28 @@ in place. It does not clone virtual environments or promise compatibility
 after a toolchain change. Use the same pattern with project-approved pnpm,
 Yarn or Poetry commands. Do not copy mutable dependencies between writers.
 
+### Reuse a Python environment
+
+For a successful `run --prepare-part python` in a root `.venv`, check
+that `matching_components` includes `python`. The whole-project flag
+`preparation_matches` can still be false. For a recognized nested root,
+use the same scoped key (for example `python:services/api`) throughout.
+
+1. Note the public slot ID, component key and exact passing test command.
+   Keep the lease private. Run `release` **before** the next chat requests
+   a workspace. A concurrent writer can receive a different, cold slot.
+2. From the primary checkout, the next chat runs
+   `work HOST task/verify-python --compact --needs python` with that key.
+   Compare the slot ID and verify the component with `check LEASE`.
+3. Verify the interpreter and packages in the reserved directory. Repeat
+   the test using the same virtual environment, for example
+   `run LEASE -- .venv/bin/python -m pytest tests/test_orders.py`. A passing
+   test in the same slot without another setup demonstrates reuse.
+
+Keep standard Git-ignored setuptools `*.egg-info/` metadata alongside
+the environment. If release reports untracked changes or unfamiliar
+metadata, keep the lease for review and preserve the files.
+
 ### Reuse a Yarn install
 
 For a Yarn project using the `node-modules` linker, keep the ignored

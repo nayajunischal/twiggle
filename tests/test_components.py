@@ -1,6 +1,7 @@
 """Mixed-repository allocation through the CLI, using real Git and local cache roots."""
 
 import concurrent.futures
+import os
 import sys
 from pathlib import Path
 
@@ -114,6 +115,73 @@ class Components(RepoCase):
         (root / ".venv").symlink_to("env-backup", target_is_directory=True)
         self.assertEqual(self.cli("check", task["lease"])["matching_components"], [])
         self.cli("run", "--prepare-part", "python", task["lease"], "--", "true", error="cannot verify")
+
+    def test_python_slot_with_egg_info_is_exclusive_then_reused(self):
+        (self.repo / ".gitignore").write_text(".venv/\n*.egg-info/\n")
+        self.git("commit", "-qam", "ignore generated Python metadata")
+        first = self.acquire("install", "--needs", "python")
+        self.prepare(first, "python")
+        root = Path(first["path"])
+        metadata = root / "src/widget_core.egg-info"
+        metadata.mkdir(parents=True)
+        for name in ("PKG-INFO", "SOURCES.txt", "dependency_links.txt", "top_level.txt",
+                     "entry_points.txt", "requires.txt"):
+            (metadata / name).write_text("generated")
+        files = [root / ".venv", *metadata.iterdir()]
+        original = [file.stat().st_ino for file in files]
+        concurrent = self.acquire("while-held", "--needs", "python")
+        self.assertNotEqual(concurrent["id"], first["id"])
+        self.assertEqual(concurrent["matching_components"], [])
+        self.cli("release", concurrent["lease"])
+        self.cli("release", first["lease"])
+        next_task = self.acquire("after-release", "--needs", "python")
+        self.assertEqual(next_task["id"], first["id"])
+        self.assertEqual(next_task["matching_components"], ["python"])
+        self.assertFalse(next_task["preparation_matches"])
+        self.assertEqual([file.stat().st_ino for file in files], original)
+        self.cli("release", next_task["lease"])
+
+    def test_egg_info_requires_ignored_plain_metadata_and_never_grants_removal(self):
+        task = self.acquire("metadata")
+        path = Path(task["path"])
+        metadata = path / "widget.egg-info"
+        metadata.mkdir()
+        (metadata / "PKG-INFO").touch()
+        sources = metadata / "SOURCES.txt"
+        sources.touch()
+        self.cli("release", task["lease"], error="untracked changes")
+        (path / ".gitignore").write_text("*.egg-info\n")
+        self.git("commit", "-qam", "ignore metadata", cwd=path)
+        moved = self.repo.parent / "metadata"
+        metadata.rename(moved)
+        metadata.symlink_to(moved, target_is_directory=True)
+        self.cli("release", task["lease"], error="widget.egg-info")
+        metadata.unlink()
+        moved.rename(metadata)
+        outside = self.repo.parent / "outside"
+        outside.write_text("keep")
+        sources.unlink()
+        self.cli("release", task["lease"], error="widget.egg-info")
+        sources.symlink_to(outside)
+        self.cli("release", task["lease"], error="widget.egg-info")
+        sources.unlink()
+        os.link(outside, sources)
+        self.cli("release", task["lease"], error="widget.egg-info")
+        sources.unlink()
+        sources.mkdir()
+        self.cli("release", task["lease"], error="widget.egg-info")
+        sources.rmdir()
+        sources.touch()
+        extra = metadata / ".env"
+        extra.touch()
+        self.cli("release", task["lease"], error="widget.egg-info")
+        extra.unlink()
+        self.cli("release", task["lease"])
+        self.cli("gc", "--remove", task["id"], error="ignored files")
+        self.assertTrue(sources.exists())
+        self.assertEqual(outside.read_text(), "keep")
+        extra.touch()
+        self.assertEqual(self.cli("status", "--json")["available"], 0)
 
     def test_unknown_and_contradictory_requests_do_not_acquire(self):
         self.cli("start", "claude", "wrong", "--reserve-only", "--needs", "typo", error="expected node")
