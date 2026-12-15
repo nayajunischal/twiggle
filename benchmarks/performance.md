@@ -61,6 +61,49 @@ inputs, never a claim that a checkout is clean. Replacement refs bypass it.
 The [regression tests](../tests/test_performance.py) cover invalidation,
 colliding branch names, failed scan handoff and trace privacy.
 
+### Follow-up: one less Git call per warm acquisition
+
+Commit `d8d34d7` reduced work on each switch. An idle checkout must still
+be detached at the recorded commit, and a ref must still preserve the work.
+This version read local branch tips in the Git call checking the worktree
+registration. An exact match avoided a separate `for-each-ref --contains`
+walk. A moved or missing tip still triggered the reachability check.
+
+One thread per switch overlaps the listener probe with Git validation
+without loading the executor and queue machinery. The scan starts with a
+refusal as its default outcome. Manifest discovery also asks `cat-file`
+to buffer output across the batch.
+
+The [profiled comparison](performance-followup-macos.json) alternated 24
+pairs against `65f048d`, the preceding 8.6 CLI. Each warm acquisition used
+10 Git calls instead of 11. Releases still used seven. Memory pressure
+was flagged throughout, with no CPU or disk pressure flagged. An
+[unprofiled comparison](performance-untraced-macos.json) ran another 24
+pairs against unmodified Phase 8.5 (`a99e290`). All 576 commits across
+the two experiments survived. Here and below, each time is for six writers.
+
+| Control → `d8d34d7` | Acquire p50 | Release p50 | Release p95 | Wave p50 | Child CPU p50 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Previous 8.6, traced | 453 → 420 ms | 378 → 340 ms | 448 → 411 ms | 0.992 → 0.911 s | 3.946 → 3.551 s |
+| Phase 8.5, untraced | 550 → 428 ms | 386 → 351 ms | 516 → 602 ms | 1.056 → 0.925 s | 4.997 → 3.601 s |
+
+Both comparisons showed lower child CPU in every pair. The second run
+had faster releases in 19 pairs but **slower p95 release**. In that run
+memory pressure was flagged in every sample and CPU pressure in 11 of
+48. Compare within a row: the difference between rows does not isolate
+tracing overhead.
+
+### Long-lived clones
+
+Resolving every local tip still scales with the number of branches.
+`af4f7de` now asks only for the recorded branch's full name and object
+ID along with the worktree registration. Git can resolve even a name
+starting with `refs/heads/` to a tag if that branch has disappeared.
+Only an exact match on **both** fields takes the shortcut. Otherwise
+Twiggle verifies the registration independently and checks reachability.
+The [regression test](../tests/test_performance.py) covers packed refs,
+a misleading tag, a missing branch and a remote descendant.
+
 ## Investigating slow releases
 
 The original [8.03 s release](lifecycle-macos.json) had no child timings.
@@ -104,6 +147,14 @@ waves took 12.22 and 4.81 s, with all four dependency users reclaiming
 their matching paths in the second wave. These trials compare inspection
 against unmodified Phase 8.5, not against the older Phase 6 baseline in
 the [original monorepo experiment](monorepo.md).
+
+The [31-pair rerun](performance-inspection-macos.json) on the same fixture
+compared `d8d34d7` with `a99e290`. Median inspection fell from 190 to
+164 ms and p95 from 296 to 272 ms. Phase 8.6 was faster in 30 pairs but
+still missed 100 ms. Both discovered the same scripts. The cold and warm
+waves took 9.07 and 2.11 s, with all four warm setup matches. Neither
+version creates slots during inspection, so the later change to idle
+slot validation does not participate in this measurement.
 
 ## Does the coordination cost pay off?
 
@@ -183,29 +234,46 @@ historical Phase 7 run is also a separate observation, not a paired control.
 
 Run from the Twiggle root with populated npm and uv caches. See the
 [Finch requirements](lifecycle.md#reproduce) and [Relay requirements](../examples/relay/README.md#run-locally).
-Use empty directories for the controls and separate output paths:
+Extract the measured versions to temporary directories so the working
+checkout and its branch stay in place. `ac20a41` adds the command and
+five-way Relay drivers to `6074309` with the same CLI and lifecycle driver.
 
 ```sh
-control=$(mktemp -d)
-git archive c95c79b twiggle skills/twiggle/scripts | tar -x -C "$control"
-python3 benchmarks/lifecycle.py --offline --profile --waves 24 \
-  --baseline-cli "$control/twiggle" --json local-rotation.json
-python3 benchmarks/commands.py --offline --json local-commands.json
+tmp=$(mktemp -d)
+for rev in a99e290 c95c79b 65f048d ac20a41 d8d34d7 af4f7de; do
+  mkdir "$tmp/$rev"
+  git archive "$rev" twiggle skills/twiggle/scripts benchmarks examples | tar -x -C "$tmp/$rev"
+done
+initial="$tmp/ac20a41/benchmarks"
+followup="$tmp/d8d34d7/benchmarks"
+final="$tmp/af4f7de/benchmarks"
 
-phase85=$(mktemp -d)
-git archive a99e290 twiggle skills/twiggle/scripts | tar -x -C "$phase85"
-python3 benchmarks/monorepo.py --offline --packages 256 --trials 21 \
-  --baseline-cli "$phase85/twiggle" --json local-monorepo.json
-python3 benchmarks/fullstack.py --offline --trials 3 --resources --json local-finch.json
-python3 benchmarks/fullstack.py --offline --trials 3 --resources --large --json local-large.json
-python3 benchmarks/relay.py --offline --trials 3 --compare-all --resources --json local-relay.json
-python3 benchmarks/day.py --offline --waves 10 --json local-day.json
+python3 "$initial/lifecycle.py" --offline --profile --waves 24 \
+  --baseline-cli "$tmp/c95c79b/twiggle" --json local-rotation.json
+python3 "$initial/commands.py" --offline --json local-commands.json
+python3 "$initial/monorepo.py" --offline --packages 256 --trials 21 \
+  --baseline-cli "$tmp/a99e290/twiggle" --json local-monorepo.json
+python3 "$initial/fullstack.py" --offline --trials 3 --resources --json local-finch.json
+python3 "$initial/fullstack.py" --offline --trials 3 --resources --large --json local-large.json
+python3 "$initial/relay.py" --offline --trials 3 --compare-all --resources --json local-relay.json
+python3 "$initial/day.py" --offline --waves 10 --json local-day.json
+
+python3 "$followup/lifecycle.py" --offline --profile --waves 24 \
+  --baseline-cli "$tmp/65f048d/twiggle" --json local-followup.json
+python3 "$followup/lifecycle.py" --offline --waves 24 \
+  --baseline-cli "$tmp/a99e290/twiggle" --json local-untraced.json
+python3 "$followup/monorepo.py" --offline --packages 256 --trials 31 \
+  --baseline-cli "$tmp/a99e290/twiggle" --json local-inspection.json
+python3 "$final/lifecycle.py" --offline --waves 24 \
+  --baseline-cli "$tmp/a99e290/twiggle" --json local-final.json
+python3 "$final/lifecycle.py" --offline --profile --waves 12 --extra-branches 2048 \
+  --baseline-cli "$tmp/d8d34d7/twiggle" --json local-branches.json
 ```
 
 For a two-hour run on one clone, schedule 121 batches one minute apart:
 
 ```sh
-python3 benchmarks/lifecycle.py --offline --profile --waves 121 \
+python3 "$initial/lifecycle.py" --offline --profile --waves 121 \
   --interval 60 --json local-soak.json
 ```
 

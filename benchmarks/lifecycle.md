@@ -73,7 +73,13 @@ From the Twiggle root:
 python3 benchmarks/lifecycle.py --waves 10 --json local-lifecycle.json
 ```
 
-Add `--offline` when npm's cache is populated. To repeat the paired run,
+Add `--offline` when npm's cache is populated. To stress an existing
+branch namespace, `--extra-branches 2048` seeds 2,048 additional local
+branches on the fixture commit and disables automatic Git maintenance
+in the disposable clone. The driver verifies all of those names and
+commit IDs separately from the measured writer branches.
+
+To repeat the paired run,
 extract the serial version into an empty temporary directory:
 
 ```sh

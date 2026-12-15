@@ -12,8 +12,9 @@ fixtures, with one protected checkout and four independent install roots:
 
 A fifth writer edits the runbook and verifies its API reference without
 dependencies. All five reserve distinct branches using `start --reserve-only`.
-See [Phase 8.6](performance.md) for the comparison with parallel inspection
-and a commit-keyed cache. The initial read-only trials start without a cache.
+See [Phase 8.6](performance.md#command-coverage-and-monorepo) for the
+comparison with parallel inspection and buffered manifest reads. The
+read-only trials start without a cache.
 The first wave runs scoped setup with explicit selectors. The second submits
 the roles in reverse order using `--task` descriptions with file paths.
 It requires the right inferred components and the same physical paths

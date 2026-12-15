@@ -182,7 +182,12 @@ sequenceDiagram
    Expensive Git operations run outside this lock, so another agent can work
    while a checkout hook waits.
 4. Verify the registration, real path, marker, detached commit, preserving
-   refs and Git state. Dirty or uncertain idle candidates are skipped.
+   refs and Git state. For a returned task the registration read also
+   resolves its recorded branch. Both the full ref name and commit ID must
+   match. Otherwise, recheck the registration and test reachability from
+   local or remote branches, including descendants. A prewarmed slot may
+   also use `refs/twiggle/base`. A tag alone never authorizes reuse.
+   Dirty or uncertain idle candidates are skipped.
    `--no-overwrite-ignore` protects ignored files during branch switches.
    Reopen the registry and replace only the expected pending entry.
 5. If Git fails before moving the checkout, restore prior bookkeeping when
@@ -292,7 +297,8 @@ installer runs during selection. These are hints: a dependency can be edited
 in place or a tool upgraded at the same path.
 
 Discovery reads committed npm manifest blobs by object ID with a single
-`git cat-file --batch`, parsing byte lengths independently of path names.
+`git cat-file --batch --buffer`, parsing byte lengths independently of path
+names. Git can flush output in chunks instead of once per manifest.
 For `node:platform`, the fingerprint covers Node inputs and toolchain pins
 in `platform/` and its descendants plus direct ancestor inputs. An unrelated
 app's lockfile is excluded. The same rule applies to working changes.
@@ -459,8 +465,9 @@ launched directly in its leased worktree. Unrelated process details are
 omitted. `--port` can still report that a number is occupied. `--disk`
 adds per-checkout allocation outside the registry lock.
 
-For existing checkouts a fresh listener scan overlaps Git validation before
-reuse, handoff, release or prewarm. The switch waits for both. An occupied
+For existing checkouts one worker thread runs a fresh listener scan alongside
+Git validation before reuse, handoff, release or prewarm. The switch waits
+for both. A failed or interrupted scan cannot clear a switch. An occupied
 slot is skipped or refused; `status` marks an otherwise available slot for
 review. There is no cross-command process cache. Without `lsof`, `doctor`
 reports missing coverage. A scan is a sample, not a lock on independent
