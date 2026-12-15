@@ -111,6 +111,16 @@ def idle(reg, key, slot, removing=False):
     return path
 
 
+def reusable(reg, key, slot, cold):
+    path = idle(reg, key, slot)
+    if not cold and slot.get("npm_key"):
+        modules = path / "node_modules"
+        if (modules.is_symlink() or not modules.is_dir()
+                or modules.stat().st_ino != slot.get("npm_inode")):
+            raise Refused("dependency directory replaced")
+    return path
+
+
 def inventory(reg, cleanup=False):
     def inspect_slot(key):
         slot = reg.slots[key]
@@ -264,13 +274,8 @@ def acquire(reg, args):
             before = None
             if action == "reused":
                 with processes.guard_switch(reg, path):
-                    idle(reg, key, previous)
+                    reusable(reg, key, previous, args.cold)
                 before = reg.trees[str(path)]
-                if not args.cold and slot.get("npm_key"):
-                    modules = path / "node_modules"
-                    if (modules.is_symlink() or not modules.is_dir()
-                            or modules.stat().st_ino != slot.get("npm_inode")):
-                        raise Refused("dependency directory replaced")
             elif action == "handoff":
                 with processes.guard_switch(reg, path):
                     before = reg.trees.get(str(path))
@@ -720,7 +725,7 @@ def print_doctor(result, resources):
 def allocation_options(group):
     group.add_argument("--cold", action="store_true", help="prefer unprepared slots for source-only work")
     group.add_argument("--needs", type=components.needs, help="prefer components, e.g. node:apps/web,python:api")
-    group.add_argument("--fresh", action="store_true", help="allocate a new slot without reusing files")
+    group.add_argument("--fresh", action="store_true", help="require a new slot without reusing files")
 
 
 def main():
@@ -761,6 +766,16 @@ def main():
     planner = commands.add_parser("plan", help="preview a task allocation without reserving or installing")
     planner.add_argument("task")
     planner.add_argument("--base", default="HEAD", help="local revision, default HEAD")
+    preview = commands.add_parser("preflight", help="estimate workspace reuse, setup and preview blockers without changes")
+    preview.add_argument("task", nargs="?", default="", help="optional short, non-sensitive task hint")
+    target = preview.add_mutually_exclusive_group()
+    target.add_argument("--base", help="local revision for a new workspace (default HEAD)")
+    target.add_argument("--lease", help="inspect an existing reservation instead of selecting a workspace")
+    allocation_options(preview.add_mutually_exclusive_group())
+    preview.add_argument("--live", action="store_true", help="check preview capacity and service isolation")
+    preview.add_argument("--services", metavar="LIST", help="preview requires postgres, redis, queue or explicitly none")
+    preview.add_argument("--shared", metavar="LIST", help="known shared mutable services (postgres, redis, queue)")
+    preview.add_argument("--json", action="store_true", help="return a machine-readable report")
     agents.add_commands(commands)
     dashboard = commands.add_parser("status", help="show workspaces, agents, processes, resources and reuse")
     dashboard.add_argument("--json", action="store_true", help="return a machine-readable report")
@@ -837,9 +852,15 @@ def main():
         if all(paths.values()):
             print("Open a new chat after running twiggle enable in a chosen clone.")
         return int(args.check and not all(paths.values()))
+    if args.action == "preflight":
+        os.environ["GIT_NO_LAZY_FETCH"] = "1"
+        if args.lease is None and args.base is None:
+            args.base = "HEAD"
+        if args.lease is not None and args.fresh:
+            parser.error("--fresh cannot select a different workspace with --lease")
     base = "HEAD" if args.action == "inspect" else getattr(args, "base", None)
     reg = Registry(args.directory, base)
-    if hasattr(args, "lease"):
+    if getattr(args, "lease", None) is not None:
         if args.lease.startswith("@chat-"):
             from integration import resolve_chat
 
@@ -872,7 +893,14 @@ def main():
 
         print(json.dumps(prepare(reg, args.lease, args.strategy), indent=2))
         return 0
-    if args.action == "plan":
+    if args.action == "preflight":
+        import preflight
+
+        output = preflight.report(reg, args, reusable)
+        if not args.json:
+            preflight.display(output)
+            return 0
+    elif args.action == "plan":
         output = classify(args.task, reg.committed(reg.resolved))
     elif args.action in ("enable", "disable"):
         from integration import configure

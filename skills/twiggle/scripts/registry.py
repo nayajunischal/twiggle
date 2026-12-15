@@ -247,17 +247,19 @@ class Registry:
         return self.home / f"{key}.host"
 
     def host_busy(self, key):
-        return self._held(self.host_lock(key))
+        return self.held(self.host_lock(key))
 
     def busy(self, key):
-        return self._held(self.command_lock(key))
+        return self.held(self.command_lock(key))
 
     @staticmethod
-    def _held(path):
-        if not path.exists():
+    def held(path):
+        """Probe an exclusive writer without creating files or blocking other readers."""
+        try:
+            with path.open("rb") as stream:
+                fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except FileNotFoundError:
             return False
-        stream = reserve(path)
-        if stream is None:
+        except BlockingIOError:
             return True
-        stream.close()
         return False

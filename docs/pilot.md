@@ -95,6 +95,14 @@ and can one stop without interrupting the other?
 
 **Claude Code · fresh chat.** Start with this read-only prompt:
 
+> Run `twiggle preflight "full stack preview" --json` and tell me which
+> dependencies match, which require setup, and whether resource pressure
+> or live capacity would defer a preview. Use `--lease` for an existing
+> reservation. Do not allocate, install or launch anything.
+
+If the result is `defer_live`, keep the preview stopped. Check the reasons.
+Unknown service routing requires the following **read-only** investigation:
+
 > From tracked instructions and example configuration only, identify the
 > smallest foreground command for one complete local preview. Which ports,
 > databases, caches, queues, uploads and external integrations does it use?
@@ -106,6 +114,9 @@ Resolve any shared mutable state before launch. A UI pointing at the same
 developer API as another UI isn't a second isolated environment. Use
 the project's supported disposable configuration. A live permit alone
 doesn't change an application's database or port settings.
+Repeat [preflight](cli.md#environment-preflight) with the known service list.
+For example `--services postgres,redis --shared queue` flags an unresolved
+shared job queue. Confirm application routing independently before proceeding.
 
 **Claude Code · same chat, after reviewing the plan**
 

@@ -81,6 +81,16 @@ notes`. The directory printed by `echo "$lab"` contains this disposable
 repository **and its sibling pool**. Keep it for the examples below or
 discard the lab after closing all work there.
 
+## Can I afford a preview?
+
+From the primary checkout, run `twiggle preflight "full stack preview"
+--services postgres,redis --shared queue`. A `reuse` prediction with a
+missing Python root means the directory is reusable but that setup still
+needs attention. `defer_live` means keep the preview stopped. If only a
+frontend check is needed, use `twiggle preflight --needs node` instead.
+For a held workspace ask its original chat to add `--lease` with its
+private receipt. See [preflight decisions](cli.md#environment-preflight).
+
 ## Two apps in the same repository
 
 Suppose `apps/desk` and `apps/coffee` have separate npm locks, and

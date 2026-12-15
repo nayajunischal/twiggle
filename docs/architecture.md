@@ -42,6 +42,9 @@ flowchart TB
     observation -.->|"report only"| group
     callbacks -->|"verify lease and record session"| registry
     cli --> discovery["Discovery and allocation policy"]
+    cli --> preflight["Read-only environment preflight"]
+    preflight --> discovery
+    preflight --> observation
     discovery --> git
     cli --> setup["Dependency preparation"]
     setup --> snapshot
@@ -136,7 +139,9 @@ The root [shell launcher](../twiggle) delegates to Python.
 
 | Module | Responsibility |
 | --- | --- |
-| [twiggle.py](../skills/twiggle/scripts/twiggle.py) | CLI, base resolution, slot ranking, Git transitions, inspection, reporting, prewarm, command execution and cleanup |
+| [twiggle.py](../skills/twiggle/scripts/twiggle.py) | CLI, base resolution, Git transitions, inspection, reporting, prewarm, command execution and cleanup |
+| [selection.py](../skills/twiggle/scripts/selection.py) | Slot ranking shared by allocation and preflight, without creating directories |
+| [preflight.py](../skills/twiggle/scripts/preflight.py) | Read-only setup estimates, declared isolation risks, pressure and live capacity |
 | [welcome.py](../skills/twiggle/scripts/welcome.py) | Terminal capability checks, pixel logo and static command guide |
 | [dashboard.py](../skills/twiggle/scripts/dashboard.py) | Keyboard navigation, watch mode, public worktree details and confirmed routing changes |
 | [integration.py](../skills/twiggle/scripts/integration.py) | Skill links, conditional personal rules, local opt-in and existing-chat reservations |

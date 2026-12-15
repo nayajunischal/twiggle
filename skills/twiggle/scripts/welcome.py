@@ -30,6 +30,7 @@ COMMANDS = (
     ("twiggle enable", "Use Twiggle in chats in this clone"),
     ("twiggle demo", "Try Twiggle in a temporary repo"),
     ("twiggle doctor", "Check your setup"),
+    ("twiggle preflight", "Preview setup and live blockers"),
     ("twiggle status", "Show worktrees and live previews"),
     ("twiggle current", "Find this chat's reservation"),
     ("twiggle recover", "Return a closed chat's clean workspace"),
@@ -76,5 +77,5 @@ def show():
     print()
     for command, description in COMMANDS:
         suffix = f"  {description}" if width >= 52 else ""
-        print(f"  {mint}{command:<15}{reset}{suffix}".rstrip())
+        print(f"  {mint}{command:<17}{reset}{suffix}".rstrip())
     print()

@@ -57,15 +57,7 @@ def service_file(reg, kind):
 
 
 def held(reg):
-    # Concurrent status/cleanup readers must not mistake another probe for a hold.
-    try:
-        with (reg.home / "services.hold").open() as stream:
-            fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
-    except FileNotFoundError:
-        return False
-    except BlockingIOError:
-        return True
-    return False
+    return reg.held(reg.home / "services.hold")
 
 
 def report(reg):

@@ -122,6 +122,7 @@ See [the measurement guide](../benchmarks/performance.md).
 | `demo` | Human-readable, offline tutorial. Creates and disposes of a temporary Git repo and Python environment. |
 | `inspect` | Worktrees, current checkout's setup profile, predicted npm slots and actual `deps` request counts, plus disk pressure. |
 | `plan TEXT [--base REF]` | Preview the `tier`, `cold` preference and `needs` list for a local commit (default `HEAD`). |
+| `preflight [TEXT] [--base REF \| --lease LEASE] [--needs PARTS \| --cold \| --fresh] [--live] [--services LIST] [--shared LIST] [--json]` | Estimate setup, workspace selection and live blockers. See [environment preflight](#environment-preflight). |
 | `status [--json] [--port PORT] [--disk]` | Owners, worktrees, processes, listeners, usage, permits, queue, pressure, service reservations and reuse counters. |
 | `doctor [--json]` | Readable prerequisite summary, detected project types, scoped installs and issues. `--json` returns the full profile, registry and executable paths; missing executables are `null`. |
 
@@ -148,6 +149,46 @@ pressure; `null` means unknown. `activity` counts completed acquisitions by
 action, releases, requested components and matches at acquisition since the
 upgrade. Matches are hints, not a count of skipped installs. `deps_totals`
 counts actual `deps` results. `queue` uses public slot IDs.
+
+### Environment preflight
+
+```sh
+twiggle preflight "full stack preview" --services postgres,redis --shared queue
+twiggle preflight --needs python:services/api --json
+twiggle preflight --lease "$session" --live
+```
+
+The first two commands estimate a **new** reservation at a local commit,
+default `HEAD`. Match the task hint or selectors you will use for `work`.
+The third checks the **actual** reserved branch, including changed setup
+inputs. Use the original chat for a chat-bound receipt. No fetch, install,
+reservation, Docker query or registry update is needed. Other writers may
+change availability between this snapshot and allocation.
+
+- `workspace.action`: `create`, `reuse`, `current` or `blocked`. Only a
+  public slot ID appears. `reuse` alone says nothing about dependencies.
+- `components`: `matched` checks recorded inputs, context and directory
+  identity. `stale` and `missing` appear in `setup_required`. `unverified`
+  means a directory or whole-project record lacks a matching component
+  record. Check artifacts before relying on them. With no component hint,
+  preflight lists recognized roots for review; `--cold` skips this estimate.
+- `--live`, a `preview` or `live` hint, `--services` or `--shared` requests
+  a live assessment. Declare required services with `--services postgres,redis,queue`
+  or known shared mutable endpoints with `--shared queue`. Here `queue`
+  means application jobs, separate from Twiggle's launch queue.
+  PostgreSQL and Redis routing stays `unverified`; Twiggle does not provision
+  a queue. Omitted services leave application isolation unverified. Use
+  `--services none` only for a known service-free preview. The report doesn't
+  read `.env` or prove that application code consumes injected settings.
+- `decision`: `blocked` means no usable slot. `defer_live` flags unresolved
+  setup, shared or unverified services, unavailable capacity, resource
+  pressure or missing signals. Prefer a targeted local check. For non-live
+  tasks, `review` indicates uncertainty and `setup_required` lists missing
+  work. `ready` means the requested checks found no blocker, not that a
+  launch is authorized. The report is advisory; `run` keeps its normal guards.
+
+All successful reports exit zero. Scripts should read `decision` from
+`--json`. Invalid arguments, failed Git checks and invalid leases exit nonzero.
 
 ### Process inventory
 

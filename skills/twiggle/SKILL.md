@@ -95,6 +95,16 @@ request and returns host JSON. Keep handles and host output private.
 
 ## Decide before allocating
 
+Before costly setup or a live preview, run `twiggle preflight "full stack preview" --json`
+with the relevant task hint or `--needs` keys. For an existing lease, add `--lease LEASE`.
+Declare required services with `--services postgres,redis` and known shared mutable
+endpoints with e.g. `--shared queue`. Use `--services none` only for a known
+service-free preview. Read `decision`, `issues` and `setup_required`. On
+`defer_live`, prefer a targeted check without services. Resolve isolation and
+resource issues before launch. The report does not verify application routing,
+reserve the predicted slot or authorize an install. Never infer a dependency hit
+from workspace reuse alone.
+
 1. Run `twiggle inspect`. Read the relevant project instructions, code and test setup.
    For investigation or review, stop at read-only work. No allocation, installs or services.
 2. If the host already created a dedicated checkout for this task, use it within the

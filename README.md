@@ -51,6 +51,11 @@ typo outside the primary checkout. Codex App shares the Codex setup; its
 desktop flow still needs a manual check. [Host permissions and undo](docs/agent-launchers.md#use-an-existing-chat)
 · [Optional explicit launcher](#launch-an-agent-and-resume-its-conversation)
 
+**Before a costly preview**, try `twiggle preflight "full stack preview"`
+in the project. It estimates workspace reuse, lists missing setup and
+checks resource pressure without reserving a slot or starting services.
+[How to read the report](docs/cli.md#environment-preflight)
+
 ## Try it offline
 
 Run `twiggle` for the interactive menu, even outside a Git repo. Press
