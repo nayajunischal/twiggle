@@ -1,0 +1,78 @@
+"""Local task hints and resource budgets. Neither starts project code or Docker."""
+
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from policy import pressure
+
+LIVE_LIMIT = 3
+
+
+def classify(text, profile):
+    """Infer an allocation preference only. Never store the prompt or authorize a command."""
+    words = set(re.findall(r"[a-z0-9]+", text.lower()))
+    available = profile["component_fingerprints"]
+    full = bool(words & {"fullstack", "e2e", "playwright"} or {"full", "stack"} <= words)
+    front = bool(words & {"frontend", "ui", "react", "vite", "browser", "css", "tsx", "jsx"})
+    back = bool(words & {"backend", "api", "fastapi", "migration", "migrations", "postgres", "redis", "worker", "celery"})
+    node = front or bool(words & {"node", "npm", "typescript", "javascript", "ts", "js"})
+    python = bool(words & {"python", "pytest", "py", "fastapi", "uv", "celery"})
+    source = bool(words & {"readme", "docs", "documentation", "runbook", "markdown", "typo", "md"})
+    if source and not (full or words & {"test", "tests", "check", "build", "preview", "run"}):
+        return {"tier": "source", "cold": True, "needs": []}
+    kinds = set()
+    if node or full:
+        kinds.add("node")
+    if python or full or (back and not node) or (back and front):
+        kinds.add("python")
+    if back and "python" not in available:
+        kinds.add("node")
+    tier = ("full" if full or (front and back) else "backend" if back else
+            "dependencies" if kinds else "unspecified")
+    return {"tier": tier, "cold": False, "needs": sorted(kinds.intersection(available))}
+
+
+def memory_pressure():
+    try:
+        if sys.platform == "darwin":
+            level = subprocess.check_output(["/usr/sbin/sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
+                                            stderr=subprocess.DEVNULL, timeout=1)
+            return int(level) >= 2
+        if sys.platform.startswith("linux"):
+            info = {line.split(":")[0]: int(line.split()[1]) for line in Path("/proc/meminfo").read_text().splitlines()
+                    if line.startswith(("MemTotal:", "MemAvailable:"))}
+            return info["MemAvailable"] < info["MemTotal"] / 10
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def budget(root):
+    try:
+        load = os.getloadavg()[0] / (os.cpu_count() or 1)
+    except OSError:
+        load = None
+    signals = {"memory": memory_pressure(), "cpu": None if load is None else load >= 1.25,
+               "disk": pressure(root)}
+    return {"pressure": signals, "load_per_cpu": round(load, 2) if load is not None else None,
+            "scheduled_limit": 2 if any(signals.values()) else LIVE_LIMIT}
+
+
+def incoming_batch(reg, maximum):
+    """Recent dependency users signal a burst even before their first live request."""
+    cutoff = time.time() - min(15, maximum)
+    with reg.locked(read_only=True):
+        return sum(1 for slot in reg.slots.values() if slot.get("lease") and not slot.get("borrowed")
+                   and slot.get("needs") and slot["updated"] >= cutoff) >= 2
+
+
+def idle_budget(maximum, launches, constrained, incoming=False):
+    # A one-off launch gets a short window to establish repeated demand.
+    window = maximum if launches >= 2 else max(1, maximum // 4)
+    if constrained:
+        window = min(5, window)
+    return max(window, min(15, maximum)) if incoming else window

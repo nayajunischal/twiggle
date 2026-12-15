@@ -201,8 +201,9 @@ def verify_removed(repo, env, ids):
 
 
 @contextmanager
-def hold(repo, env):
-    with subprocess.Popen([CLI, "services", "hold"], cwd=repo, env=env, stdin=subprocess.PIPE,
+def hold(repo, env, idle_seconds=None):
+    flags = ["--idle-seconds", str(idle_seconds)] if idle_seconds else []
+    with subprocess.Popen([CLI, "services", "hold", *flags], cwd=repo, env=env, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as proc:
         try:
             if not select.select([proc.stdout], [], [], 10)[0] or not json.loads(proc.stdout.readline())["held"]:

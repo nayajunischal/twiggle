@@ -29,10 +29,11 @@ while its reservation remains valid.
 | --- | --- |
 | `demo` | Human-readable, offline tutorial. Creates and disposes of a temporary Git repo and Python environment. |
 | `inspect` | Worktrees, current checkout's setup profile, predicted npm slots and actual `deps` request counts, plus disk pressure. |
-| `status [--json]` | Text table of owners, branches, states and locations, or JSON with `worktrees`, `pool`, `pool_limit`, `available`, `live`, `live_limit`, `services`, `deps_totals` and `low_disk`. |
+| `plan TEXT [--base REF]` | Preview the `tier`, `cold` preference and `needs` list for a local commit (default `HEAD`). |
+| `status [--json]` | Owners, worktrees, live permits, queue order and wait time, pressure, service reservations, acquisition and dependency counters. |
 | `doctor` | JSON with Git and Python versions, root and registry paths, host and tool locations, profile and issues. A missing executable is `null`. |
 
-These three reports read local state without creating a pool, fetching,
+The reports after `demo` read local state without creating a pool, fetching,
 installing dependencies or starting a host. `doctor` finds executables on
 `PATH`; it cannot check sign-in, desktop installation, project trust or
 filesystem permissions inside a host sandbox. `codex-app` uses the `codex`
@@ -42,11 +43,18 @@ executable. A Git discovery or registry error can stop the report itself.
 selected `scripts` by name, and `modified_inputs`. A matching
 `preparation_matches` describes recorded setup, not runtime health.
 
+`status --json` distinguishes the hard `live_limit` from
+`resources.scheduled_limit`. `resources.pressure` flags disk, CPU and memory
+pressure; `null` means unknown. `activity` counts completed acquisitions by
+action, releases, requested components and matches at acquisition since the
+upgrade. Matches are hints, not a count of skipped installs. `deps_totals`
+counts actual `deps` results. `queue` uses public slot IDs.
+
 ## Agent lifecycle
 
 ```text
-start HOST BRANCH [--base REF] [--fresh] [--cold | --npm | --needs PARTS] [--reserve-only | --hooks] [--once] [--prompt TEXT]
-resume LEASE [--npm] [--hooks] [--conversation] [--once] [--prompt TEXT]
+start HOST BRANCH [--base REF] [--fresh] [--cold | --npm | --needs PARTS | --task TEXT] [--reserve-only | --hooks] [--once] [--prompt TEXT] [--release-on-success]
+resume LEASE [--npm] [--hooks] [--conversation] [--once] [--prompt TEXT] [--release-on-success]
 pause LEASE --closed
 ```
 
@@ -77,6 +85,10 @@ pause LEASE --closed
   --standalone` (JSONL) with stdin closed. With hooks enabled, a successful
   Codex `thread.started` header is also recorded as `agent.thread_started: true`.
   Host output can contain IDs and tool results. Keep it private.
+- **`--release-on-success`** with `--once` attempts normal release only after
+  the terminal client exits successfully and the host lock closes. Otherwise
+  the normal pause or interruption rules apply. A refused release exits
+  nonzero. Keep the receipt until completion is confirmed.
 - **`pause --closed`** records that the external app or interrupted session
   has actually stopped writing. It refuses a held host lock. It neither kills
   a process nor releases a lease. Use `release` when finished.
@@ -86,7 +98,7 @@ See [host commands, limitations and recovery](agent-launchers.md).
 ## Workspace lifecycle
 
 ```text
-acquire BRANCH --owner OWNER [--base REF] [--cold | --needs PARTS | --fresh | --handoff]
+acquire BRANCH --owner OWNER [--base REF] [--cold | --needs PARTS | --task TEXT | --fresh | --handoff]
 check LEASE
 release LEASE
 ```
@@ -95,6 +107,14 @@ release LEASE
 by default, without pulling into a local branch. Without `origin` they use
 local `main`, then `master`. A failed fetch stops the operation. `--base`
 skips the fetch. `prewarm` also needs a ref preserving that commit.
+
+`--task TEXT` gives `acquire` or `start` a short allocation hint. `start`
+uses the prompt as a fallback when there is no explicit setup preference.
+The local word matcher distinguishes documentation (`source`), targeted
+dependencies, backend and full-stack work. Unclear descriptions use
+`unspecified`. Plans intersect requested ecosystems with committed inputs;
+they never run installers, reserve live permits or enable services. Only
+`--prompt` is sent to the host. Use `--needs` or `--cold` for exact choices.
 
 `--needs node`, `--needs python` or `--needs node,python` ranks candidates
 by matching components, breaking ties in favor of fewer unrequested components.
@@ -127,7 +147,7 @@ checkout's original branch or detached commit. It returns the `id`, `branch`,
 ```text
 deps LEASE [--strategy auto|snapshot]
 prewarm [--base REF] [--count N]
-run [--prepare | --prepare-part PART | --live | --reuse-live | --patch FILE] [--services LIST] LEASE -- PROGRAM [ARG ...]
+run [--prepare | --prepare-part PART | --live | --reuse-live | --patch FILE] [--services LIST] [--wait SECONDS] [--priority LEVEL] [--release-on-success] LEASE -- PROGRAM [ARG ...]
 ```
 
 `deps` supports a single committed root npm package with a v2/v3 lockfile,
@@ -163,12 +183,24 @@ Two successful partial setups do not certify a complete environment. A
 Node-specific custom setup also clears Twiggle's managed npm ownership
 metadata; use `deps` directly for compatible npm snapshots.
 
+Both live modes support `--wait SECONDS` (1–86400) for admission. This
+deadline covers waiting for a permit, not startup or program execution.
+`--priority interactive|normal|background` requires `--wait`; default
+`normal`. Without `--wait`, a full pool or pending queue fails immediately.
+The queue holds the workspace command lock while waiting. A timeout leaves
+the lease reserved. See [admission rules](architecture.md#scheduled-admission).
+
+For a final plain or `--live` check, `--release-on-success` attempts normal
+release after exit 0 and teardown. It requires a managed lease with no
+attached host. Failures, edits or another active command keep the reservation.
+The child owns stdout; inspect `status` for the released slot.
+
 ## Shared services
 
 ```text
 run --live --services postgres LEASE -- PROGRAM [ARG ...]
 run --reuse-live --services postgres,redis LEASE -- PROGRAM [ARG ...]
-services hold
+services hold [--idle-seconds N]
 services gc
 ```
 
@@ -195,8 +227,17 @@ starts nothing and takes no live permit. It retains requested engines, never
 task data, between commands. Enter, EOF or Ctrl+C ends the hold. Existing
 users finish normally. Only one holder is allowed per clone.
 
+With `--idle-seconds N` (1–86400), each idle engine has an expiry target:
+one quarter of N (at least one second) after one launch, N after repeated
+use. Under pressure the target is normally at most five seconds. Two recent
+managed leases requesting dependencies signal another batch: keep the
+engine for up to 15 seconds of idle time during that burst, bounded by N.
+The holder checks roughly once per second. It stays open for the next
+burst. Without the flag engines remain warm for the whole hold.
+
 `status --json` reports `services.held` and `services.pools` (image tag,
-recorded user count and pending creation). This reads the journal without
+recorded users, successful launches on that engine, idle time and pending
+creation). This reads the journal without
 contacting Docker. After a crash, `services gc` rechecks command locks,
 reclaims abandoned logins and removes unused, unheld containers. It returns
 the updated service report. This is separate from worktree `gc`. For a

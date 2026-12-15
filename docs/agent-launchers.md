@@ -157,7 +157,11 @@ required. Then, from a stable checkout:
 
 The branch remains. The ticket expires. The directory may immediately be
 assigned to someone else. A clean terminal exit, by itself, never releases
-the workspace.
+the workspace. For a final noninteractive turn, a coordinator can explicitly
+request `--once --release-on-success` on `start` or `resume`. This attempts
+the same guarded release after exit 0. A failed turn or dirty checkout
+preserves the reservation. Keep the handle for recovery until the command
+succeeds. Desktop and interactive sessions still need explicit release.
 
 ## Recovery and troubleshooting
 

@@ -5,12 +5,14 @@ import hashlib
 import json
 import secrets
 import tempfile
+import time
 from pathlib import Path
 
 from discovery import Refused, changes
+from orchestration import LIVE_LIMIT, budget
 from registry import reserve
 
-LIVE_LIMIT = 3
+PRIORITIES = {"interactive": 10, "normal": 5, "background": 0}
 
 
 def launch_key(lease, command, env, services=()):
@@ -18,15 +20,89 @@ def launch_key(lease, command, env, services=()):
     return hashlib.sha256(json.dumps([lease, command, env, services], sort_keys=True).encode()).hexdigest()
 
 
-def start_live(reg, stack, key, path, env, launch, services=()):
-    for number in range(1, LIVE_LIMIT + 1):
-        permit = reserve(reg.home / f"live-{number}.lock")
-        if permit:
-            stack.enter_context(permit)
-            break
-    else:
-        raise Refused("all three live slots are busy; retry after one exits")
+def queue(reg, prune=False):
+    """Called under the registry lock. A dead scheduler cannot hold up the queue."""
+    rows = []
+    for file in reg.home.glob("wait-*.json"):
+        with file.open() as stream:
+            try:
+                fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                rows.append(json.load(stream))
+            else:
+                if prune:
+                    file.unlink()
+    return sorted(rows, key=lambda row: row["entered"] - PRIORITIES[row["priority"]])
 
+
+def permit(reg, limit):
+    # Existing foreground children may occupy any permit, including number three.
+    free = None
+    busy = 0
+    for number in range(1, LIVE_LIMIT + 1):
+        lock = reserve(reg.home / f"live-{number}.lock")
+        if not lock:
+            busy += 1
+        elif free:
+            lock.close()
+        else:
+            free = number, lock
+    if free and busy >= limit:
+        free[1].close()
+        return None
+    return free
+
+
+def admit(reg, stack, key, token, wait, priority):
+    """The caller holds its command lock. Never sleep under the registry lock."""
+    entered = time.monotonic()
+    ticket = reg.home / f"wait-{key}.json"
+    guard = None
+    refresh = 0
+    limit = LIVE_LIMIT
+    try:
+        while True:
+            now = time.monotonic()
+            if wait and now >= refresh:
+                limit = budget(reg.root)["scheduled_limit"]
+                refresh = now + 2
+            with reg.locked():
+                if wait and time.monotonic() >= entered + wait:
+                    raise Refused("timed out waiting for a live permit; lease retained")
+                rows = queue(reg, prune=True)
+                if wait and guard is None:
+                    guard = reserve(ticket)
+                    if not guard:
+                        raise Refused("another command is queued in this workspace")
+                    guard.truncate(0)
+                    json.dump({"id": key, "priority": priority, "entered": entered}, guard)
+                    guard.flush()
+                    rows = queue(reg)
+                if not rows or rows[0]["id"] == key:
+                    free = permit(reg, limit)
+                    if free:
+                        number, lock = free
+                        stack.enter_context(lock)
+                        lock.truncate(0)
+                        if guard:
+                            ticket.unlink()
+                            guard.close()
+                            guard = None
+                        reg.find_lease(token)  # Recheck Git ownership after any wait.
+                        return number, lock
+                if not wait:
+                    raise Refused("all three live slots are busy or queued; retry with --wait SECONDS")
+            time.sleep(min(0.1, max(0, entered + wait - time.monotonic())))
+    finally:
+        if guard:
+            with reg.locked():
+                guard.close()
+                ticket.unlink(missing_ok=True)
+
+
+def start_live(reg, stack, key, path, env, launch, args):
+    services = args.services
+    number, permit = admit(reg, stack, key, args.lease, args.wait, args.priority or "normal")
     state = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=reg.home, prefix="run-")))
     (state / "cache").mkdir()
     namespace = "tw" + secrets.token_hex(12) if services else f"twiggle-{key}-{state.name}"

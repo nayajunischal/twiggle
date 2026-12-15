@@ -46,6 +46,26 @@ class Components(RepoCase):
             self.assertEqual(task["preparation_matches"], role == "stack")
             self.cli("release", task["session"])
 
+    def test_partial_match_refreshes_existing_tree_instead_of_expanding_a_specialist(self):
+        mixed = self.acquire("full")
+        api = self.acquire("api")
+        ui = self.acquire("ui")
+        root = Path(mixed["path"])
+        (root / "package-lock.json").write_text('{"version":2}')
+        self.git("commit", "-qam", "New lock", cwd=root)
+        self.prepare(mixed)
+        self.prepare(api, "python")
+        self.prepare(ui, "node")
+        for task in (mixed, api, ui):
+            self.cli("release", task["lease"])
+        self.age_slots(mixed["id"])
+        selected = self.acquire("refresh", "--task", "Full stack preview")
+        self.assertEqual(selected["matching_components"], ["python"])
+        self.assertEqual(selected["id"], mixed["id"])
+        self.cli("release", selected["lease"])
+        self.age_slots(api["id"])
+        self.assertEqual(self.acquire("api-only", "--task", "API test")["id"], api["id"])
+
     def test_independent_inputs_and_shared_toolchain_invalidate_only_relevant_marks(self):
         task = self.acquire("mixed", "--needs", "python,node")
         self.prepare(task)

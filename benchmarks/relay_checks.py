@@ -68,7 +68,7 @@ sys.stdin.read()
     return run(task.path, env, "git", "rev-parse", "HEAD")
 
 
-def conflict(repo, task, env, shared=False):
+def conflict(repo, task, env, shared=False, held=False):
     duplicate = task.path / "migrations/002_wrong.sql"
     duplicate.write_text("ALTER TABLE tickets ADD COLUMN conflicting boolean;\n")
     command = task.command(".venv/bin/python", "dev.py", "migrate", live=True,
@@ -77,7 +77,11 @@ def conflict(repo, task, env, shared=False):
     project = re.search(r"Relay Compose project: (relay-[a-f0-9]{20})", stderr)
     if check(task, env)["running"]:
         raise RuntimeError("Failed migration left an active command")
-    if shared:
+    if held:
+        state = json.loads(run(repo, env, CLI, "status", "--json"))
+        if any(row["users"] for row in state["services"]["pools"].values()):
+            raise RuntimeError("Failed migration left service users behind")
+    elif shared:
         pool_ids(repo, env, {})
     elif project:
         verify_cleanup(repo, env, {"failed": {"project": project[1]}})

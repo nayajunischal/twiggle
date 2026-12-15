@@ -82,6 +82,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [discovery.py](../skills/twiggle/scripts/discovery.py) | Git subprocesses, worktree inventory, manifest fingerprints and checkout validation |
 | [components.py](../skills/twiggle/scripts/components.py) | Per-ecosystem preparation records, directory identity and matching against the requested base |
 | [policy.py](../skills/twiggle/scripts/policy.py) | Runtime hints, recent demand, prewarm prediction and idle retirement |
+| [orchestration.py](../skills/twiggle/scripts/orchestration.py) | Local task classification, pressure signals and adaptive retention budgets |
 | [npm_deps.py](../skills/twiggle/scripts/npm_deps.py) | npm eligibility, effective configuration, script-free install and setup records |
 | [snapshots.py](../skills/twiggle/scripts/snapshots.py) | Publication, copying, link validation and metadata stamps |
 | [verification.py](../skills/twiggle/scripts/verification.py) | Disposable clone, patch validation and private warm dependencies |
@@ -103,7 +104,7 @@ records its starting branch and commit, and restores them on release.
   worktrees/<git-name>/twiggle-id   marker for a manager-owned slot
   twiggle/
     registry.lock                  shared readers, exclusive writers
-    registry.json                  version 1: slots, npm_demand, deps_totals
+    registry.json                  version 1: slots, npm_demand, deps_totals, activity
     <nonce>.ticket                 mode 0600, private lease for a host session
     <slot-id>.host                 foreground launcher lock
     <slot-id>.run                  setup, command or verification lock
@@ -113,6 +114,7 @@ records its starting branch and commit, and restores them on release.
     npm-snapshot.lock              exclusive publisher or concurrent readers
     npm-snapshot/                  compatibility marker and node_modules/
     live-1.lock .. live-3.lock     live permits and discovery records
+    wait-<slot-id>.json            locked priority and monotonic arrival record
     service-<kind>.lock, .json     service lock and private creation/user journal
     services.hold                  optional foreground batch lock
     run-<random>/                  cache/, optional app.sqlite and port
@@ -261,6 +263,12 @@ one wins. This leaves the combined worktree free for a full-stack writer.
 Ranking is per reservation, without predicting future arrivals. A component
 match is rechecked after checkout and on `check`.
 
+With equal matches, minimize unrelated recorded components, then favor
+the slot that already has the requested trees. An invalidated Node install
+does not count as a hit, but refreshing it in place can avoid allocating a
+second copy in a Python-only slot. The [development day](../benchmarks/day.md)
+measures this case.
+
 For `deps`, a hash of selected environment settings and tool paths helps
 rank candidates. The authoritative compatibility key also includes effective
 npm configuration, Node versions, platform, architecture, install arguments,
@@ -328,6 +336,48 @@ either private Compose projects or Twiggle's shared services. A `full`
 launch verifies a real Celery job before reporting readiness. `preview`
 starts its worker on the first queued handoff. The live permit covers the
 supervisor's entire lifetime.
+
+### Scheduled admission
+
+```mermaid
+flowchart TD
+    A["Live request"] --> B{"Matching preview on this lease?"}
+    B -->|"reuse-live and ready"| R["Return URL"]
+    B -->|"Workspace free"| C["Take workspace command lock"]
+    C --> D{"Wait requested?"}
+    D -->|No| E["Try immediately behind existing waiters"]
+    D -->|Yes| F["Join priority queue with deadline"]
+    F --> G{"First in queue and capacity available?"}
+    G -->|No| H{"Expired?"}
+    H -->|No| F
+    H -->|Yes| X["Return without starting services"]
+    E -->|Busy| X
+    E -->|Free| I["Reserve permit and recheck lease and branch"]
+    G -->|Yes| I
+    I --> J["Provision requested services and run"]
+```
+
+The [scheduler](../skills/twiggle/scripts/runtime.py) orders requests by
+monotonic arrival time with a ten-second head start for interactive work
+and five seconds for normal work. Background work gets no head start.
+Older requests therefore eventually outrank new ones. Each queued process
+holds a file lock. Reports skip dead waiters; admission removes their
+records. No prompt, command line or lease is written to the queue. There is
+no registry lock held during sleeps, provisioning or program execution.
+
+The [budget](../skills/twiggle/scripts/orchestration.py) reduces scheduled
+concurrency from three to two if any of these signals is active: macOS
+memory warning or worse, Linux `MemAvailable` below 10%, one-minute load
+per logical CPU at least 1.25, or low disk as defined below. A waiter
+refreshes its sample every two seconds. This is a host-level heuristic,
+not a cgroup guarantee. A lower limit never interrupts running work.
+Immediate requests retain the three-permit ceiling. The same pressure
+signals shorten adaptive foreground holds. Two managed leases acquired
+or updated within the last 15 seconds with component requests signal a
+new burst. During that window the holder can bridge up to 15 seconds of
+idle time, still capped by `--idle-seconds`. It samples leases before
+taking the engine lock. Expiry rechecks the service journal under its
+engine lock and cannot remove a live user's engine.
 
 ## Shared PostgreSQL and Redis
 

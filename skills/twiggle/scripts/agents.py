@@ -18,6 +18,8 @@ HOSTS = {"claude": "claude", "codex": "codex", "codex-app": "codex", "opencode":
 
 
 def executable(host, args):
+    if args.release_on_success and not args.once:
+        raise Refused("--release-on-success requires --once")
     if host == "codex-app":
         if args.prompt is not None:
             raise Refused("codex app opens a directory; enter the prompt in the app")
@@ -65,10 +67,13 @@ def add_commands(commands):
     for parser in (start, resume):
         parser.add_argument("--prompt", help="initial message for a terminal host")
         parser.add_argument("--once", action="store_true", help="run one terminal prompt, forwarding host JSON")
+        parser.add_argument("--release-on-success", action="store_true",
+                            help="return a clean lease after a successful --once turn")
         parser.add_argument("--hooks", action="store_true", help="verify the worktree on native host events")
         setup = parser.add_mutually_exclusive_group()
         setup.add_argument("--npm", action="store_true", help="prepare portable npm dependencies first")
         if parser is start:
+            setup.add_argument("--task", help="classify an allocation hint without sending it to the host")
             setup.add_argument("--cold", action="store_true", help="prefer a source-only worktree")
             setup.add_argument("--needs", type=needs, help="prefer prepared node, python or node,python")
     pause = commands.add_parser("pause", help="confirm an external or interrupted host has stopped")
@@ -165,7 +170,7 @@ def run_host(argv, env, guard, args, observe_thread):
     return status, thread
 
 
-def launch(reg, token, args):
+def launch(reg, token, args, release):
     import native
 
     with reg.locked():
@@ -239,11 +244,13 @@ def launch(reg, token, args):
                 print(f"twiggle: no hook callbacks received; {binding}." + hint, file=sys.stderr)
             current["updated"] = int(time.time())
             reg.save()
+    if not status and args.release_on_success:
+        release(reg, token)
     return status
 
 
-def start(reg, args, acquire):
-    if args.reserve_only and (args.prompt is not None or args.hooks or args.once):
+def start(reg, args, acquire, release):
+    if args.reserve_only and (args.prompt is not None or args.hooks or args.once or args.release_on_success):
         raise Refused("supply host options when resuming, not with --reserve-only")
     if not args.reserve_only:
         executable(args.host, args)
@@ -271,4 +278,4 @@ def start(reg, args, acquire):
                 raise
         return {**info, "host": args.host, "session": ticket}
     print(receipt, file=sys.stderr, flush=True)
-    return launch(reg, token, args)
+    return launch(reg, token, args, release)

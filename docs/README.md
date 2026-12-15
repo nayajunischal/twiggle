@@ -51,7 +51,7 @@ every participating writer following the lease protocol.
 | Script-free npm snapshots | Concurrent tasks can share install work | Unsupported setup needs project-specific commands. Changed caches can block cleanup. |
 | Cooperative per-launch runtime state | Live previews can have distinct URLs and databases | Apps must honor the variables. External services need their own isolation. |
 | Explicit local Docker pools | Several previews use one PostgreSQL and one Redis engine | Apps must accept task URLs and prefix Redis keys and channels. Server-wide changes require separate engines. |
-| Pause on terminal exit | Preserves unfinished work and prevents silent reassignment | The user or coordinator must explicitly release completed tasks. |
+| Pause on terminal exit | Preserves unfinished work and prevents silent reassignment | Release explicitly or opt in to a clean release after a successful one-shot turn. |
 
 ## Roadmap
 
@@ -63,6 +63,7 @@ every participating writer following the lease protocol.
 | 4. Agent integration | Terminal clients validated | Four launchers, private handles, optional native callbacks, conversation resume, desktop closure confirmation, `status`, `doctor` and five concurrent [signed-in sessions](../benchmarks/README.md#signed-in-client-validation). |
 | 5. Multi-service validation | Dependency matching validated | [Relay](../examples/relay/) exercises React, FastAPI, PostgreSQL, Redis, Celery and migrations. Five signed-in sessions and the isolation checks passed. |
 | 6. Service reuse | Implemented and measured | Local PostgreSQL and Redis pools, private databases and ACLs, optional batch retention, on-demand Relay workers and [isolation checks](../benchmarks/services.md). |
+| 7. Orchestration | Implemented | Task hints, pressure-aware live queue, timed service holds, opt-in completion, dashboard counters and [six-writer stress test](../benchmarks/day.md). |
 
 ### Phase 4 work still to validate
 

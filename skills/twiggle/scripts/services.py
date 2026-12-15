@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import select
 import signal
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import time
 from contextlib import contextmanager
 
 from discovery import Refused
+from orchestration import LIVE_LIMIT, budget, idle_budget, incoming_batch
 from registry import reserve, write_json
 
 IMAGES = {"postgres": "postgres:17-bookworm", "redis": "redis:7-alpine"}
@@ -75,7 +77,9 @@ def report(reg):
         except FileNotFoundError:
             continue
         pools[kind] = {"image": image, "users": len(state["users"]),
-                       "pending": "id" not in state}
+                       "launches": state.get("launches", 0), "pending": "id" not in state}
+        if "idle_since" in state:
+            pools[kind]["idle_s"] = max(0, round(time.time() - state["idle_since"], 1))
     return {"held": held(reg), "pools": pools}
 
 
@@ -206,13 +210,15 @@ class Pool:
             self.exec("redis-cli", "-e", stdin=f"ACL DELUSER {user}\n" + "".join(
                 f'SELECT {db}\nEVAL "{script}" 0 {user}:*\n' for db in (0, 1)))
 
-    def sweep(self, leaving=None):
+    def sweep(self, leaving=None, idle_limit=None):
         """Forget only stopped commands. A surviving child inherits the slot's run lock."""
         if not self.state:
             return
         users = self.state["users"]
         retired = [key for key in users if key == leaving or not self.reg.busy(key)]
-        if len(retired) == len(users) and (not held(self.reg) or "id" not in self.state):
+        expired = (idle_limit is not None and not users
+                   and time.time() - self.state.get("idle_since", 0) >= idle_limit)
+        if len(retired) == len(users) and (expired or not held(self.reg) or "id" not in self.state):
             # A failed create may have left just the journal.
             selector = "id=" + self.state["id"] if "id" in self.state else f"name=^/{self.name}$"
             found = self.call("ps", "-aq", "--no-trunc", "--filter", selector)
@@ -225,6 +231,8 @@ class Pool:
             for key in retired:
                 self.revoke(users[key])
                 del users[key]
+                if not users:
+                    self.state["idle_since"] = time.time()
                 write_json(self.file, self.state)
 
     @contextmanager
@@ -247,8 +255,11 @@ class Pool:
                         or not 0 < int(ports[0]["HostPort"]) < 65536):
                     raise Refused("expected one loopback service binding")
                 self.state["users"][key] = user
+                self.state.pop("idle_since", None)
                 write_json(self.file, self.state)
                 self.provision(user, password)
+                self.state["launches"] = self.state.get("launches", 0) + 1
+                write_json(self.file, self.state)
                 credentials = f"{user}:{password}@{HOST}:{ports[0]['HostPort']}"
                 if self.kind == "postgres":
                     env["TWIGGLE_POSTGRES_URL"] = f"postgresql://{credentials}/{user}"
@@ -271,7 +282,26 @@ def collect(reg):
     return report(reg)
 
 
-def hold(reg):
+def expire_idle(reg, maximum):
+    """Only a foreground hold owns this timer. Recheck demand under the service lock."""
+    idle = {kind: row for kind, row in report(reg)["pools"].items() if not row["users"] and not row["pending"]}
+    if not idle:
+        return
+    constrained = budget(reg.root)["scheduled_limit"] < LIVE_LIMIT
+    # Check this outside the engine lock. New worktrees may be preparing
+    # dependencies between waves; keep the existing engine briefly for them.
+    incoming = incoming_batch(reg, maximum)
+    for kind, row in idle.items():
+        limit = idle_budget(maximum, row["launches"], constrained, incoming)
+        if row.get("idle_s", maximum) < limit:
+            continue
+        pool = Pool(reg, kind, endpoint())
+        with pool.locked():
+            if pool.state:
+                pool.sweep(idle_limit=idle_budget(maximum, pool.state.get("launches", 0), constrained, incoming))
+
+
+def hold(reg, idle_seconds=None):
     """Retain only engines actually requested while a foreground batch is open."""
     reg.home.mkdir(mode=0o700, exist_ok=True)
     owner = reserve(reg.home / "services.hold")
@@ -286,7 +316,11 @@ def hold(reg):
     try:
         with owner:
             print(json.dumps({"held": True}), flush=True)
-            sys.stdin.readline()
+            if idle_seconds is None:
+                sys.stdin.readline()
+            else:
+                while not select.select([sys.stdin], [], [], 1)[0]:
+                    expire_idle(reg, idle_seconds)
     except KeyboardInterrupt:
         pass
     finally:

@@ -60,6 +60,26 @@ notes`. The directory printed by `echo "$lab"` contains this disposable
 repository **and its sibling pool**. Keep it for the examples below or
 discard the lab after closing all work there.
 
+## Queue a fourth live check
+
+When two previews and a migration are active, keep editing on the remaining
+leases. A fourth live check can wait for capacity without allocating services.
+For a prepared Relay checkout with its changes already committed, the
+coordinator can make a migration check the last step:
+
+```sh
+./twiggle -C "$repo" plan "Test the Postgres migration"
+./twiggle -C "$repo" run --live --wait 90 --priority background \
+  --services postgres --release-on-success "$session" -- .venv/bin/python dev.py migrate
+./twiggle -C "$repo" status
+```
+
+If the deadline expires or a migration fails, use `check` on the same
+handle. A successful check returns a clean workspace and expires the
+handle. For bursts, keep `services hold --idle-seconds 60` open in another
+terminal. The holder retires empty engines during breaks and starts nothing
+by itself. See the [six-writer exercise](../benchmarks/day.md).
+
 ## Five writers, two live applications
 
 | Task | Host example | Preparation | Verification |

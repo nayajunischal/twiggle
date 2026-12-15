@@ -100,3 +100,22 @@ class ServiceRecovery(RepoCase):
             with self.assertRaisesRegex(Refused, "image changed"), self.pool.use("a" * 16, {"TWIGGLE_NAMESPACE": self.user}):
                 self.fail("unexpected reuse")
             self.assertEqual(json.loads(self.pool.file.read_text()), self.state)
+
+    def test_expiry_rechecks_new_users_and_new_idle_window_under_engine_lock(self):
+        expired = dict(self.state, users={}, launches=2, idle_since=1)
+        with reserve(self.reg.home / "services.hold"), reserve(self.reg.command_lock(self.key)), \
+                patch.object(services.time, "time", return_value=120), \
+                patch.object(services, "budget", return_value={"scheduled_limit": 3}), \
+                patch.object(services, "docker") as docker:
+            for replacement in (self.state, dict(expired, idle_since=119)):
+                write_json(self.pool.file, expired)
+
+                def renew(state=replacement):
+                    write_json(self.pool.file, state)
+                    return self.pool.host
+
+                with patch.object(services, "endpoint", side_effect=renew) as endpoint:
+                    services.expire_idle(self.reg, 60)
+                    endpoint.assert_called_once()
+                docker.assert_not_called()
+                self.assertEqual(json.loads(self.pool.file.read_text()), replacement)

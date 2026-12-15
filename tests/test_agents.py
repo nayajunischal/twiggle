@@ -149,6 +149,18 @@ class Agents(RepoCase):
         self.assertEqual(self.cli("doctor")["host_executables"]["codex-app"], str(self.bin / "codex"))
         self.assertFalse((self.repo / ".git/twiggle").exists())
 
+    def test_one_shot_completion_is_explicit_and_requires_preserved_work(self):
+        self.cli("start", "codex", "invalid", "--release-on-success", error="requires --once")
+        flags = ["--prompt", "Check npm tests", "--once", "--release-on-success"]
+        row = self.cli("start", "codex", "finished", *flags)
+        self.assertEqual(row["check"]["requested_components"], ["node"])
+        self.cli("check", row["session"], error="expired")
+        task = self.cli("start", "codex", "draft", "--reserve-only")
+        (Path(task["path"]) / "README").write_text("keep")
+        self.cli("resume", task["session"], *flags, error="changes")
+        self.assertEqual(self.cli("check", task["session"])["agent"]["state"], "paused")
+        self.assertEqual((Path(task["path"]) / "README").read_text(), "keep")
+
     def test_finishing_deps_preserves_concurrent_desktop_handoff(self):
         (self.repo / "package-lock.json").write_text('{"lockfileVersion":3,"packages":{"":{}}}')
         self.git("commit", "-qam", "eligible root package")

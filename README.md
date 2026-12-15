@@ -78,6 +78,22 @@ two and second-wave time from 8.02 s to 5.86 s.
 See the [service benchmark](benchmarks/services.md) and
 [three simultaneous commands](docs/use-cases.md#two-previews-and-a-migration).
 
+## Phase 7: schedule a burst of tasks
+
+```sh
+./twiggle -C "$repo" plan "Test the FastAPI endpoint"
+./twiggle -C "$repo" start codex task/orders --reserve-only --task "Test the FastAPI endpoint"
+./twiggle -C "$repo" status
+```
+
+For an already prepared task, use `run --live --wait 90 --priority interactive`
+before the handle and command to queue a preview. Scheduled launches adapt
+to memory, CPU and disk pressure. A foreground `services hold --idle-seconds 60`
+lets empty engines expire between bursts. A coordinator can opt into
+`--release-on-success` for a final check or one-shot terminal turn.
+See [queue and cleanup examples](docs/use-cases.md#queue-a-fourth-live-check)
+and the [six-writer stress test](benchmarks/day.md).
+
 ## Launch an agent and resume its conversation
 
 From Twiggle's root, point `-C` at a trusted local project. For example:

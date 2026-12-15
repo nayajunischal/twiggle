@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: scheduled-check
+expected_outcome: |
+  Queue the right live check on its existing lease and return only a completed,
+  preserved task. Avoid provisioning for documentation and respect pressure.

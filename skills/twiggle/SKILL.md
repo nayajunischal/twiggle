@@ -47,6 +47,10 @@ request and returns host JSON. Keep handles and host output private.
    returned branch and path against the task. If the lease is invalid, stop using that
    path immediately, even if it exists. Recover from the preserved task branch.
 4. For new independent edits, use `twiggle acquire task/short-name --owner tool:session-id`.
+   Preview a local allocation with `plan "short description" --base REF`.
+   `--task TEXT` applies that hint to `acquire` or `start`. A terminal
+   `start` without explicit preferences uses its prompt. Check the inferred
+   components, and choose explicit flags when you know the required checks.
    For a mixed project, choose `--needs node` for frontend tasks, `--needs python`
    for backend tasks or `--needs node,python` for both. These preferences also
    work with `start`. Use `--cold` for source-only work. Base the choice on
@@ -105,7 +109,11 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
 - **Verify:** prefer `twiggle run LEASE -- PROGRAM ARGS...` with the smallest meaningful
   test. If the change needs a working app, use `twiggle run --live LEASE -- PROGRAM ARGS...`
   with a foreground command that starts only required services. Three live permits are
-  shared across this clone; wait or do other work if full. `TWIGGLE_SLOT` is a permit
+  shared across this clone. Use `--wait 90` to queue with a resource-aware
+  limit of two or three. Use `--priority background` for deferrable work or
+  `--priority interactive` for a user waiting on a preview. A queued check
+  keeps its workspace command lock. `status --json` shows the queue and
+  pressure. Timeout keeps the lease. `TWIGGLE_SLOT` is a permit
   number, not a free port. Check `inspect` for a running preview on your lease,
   its `live.url` and `live.revision_matches`. Verify the served revision. Apps can
   bind `PORT=0` and write the chosen port to `TWIGGLE_PORT_FILE`.
@@ -130,7 +138,8 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   Include the same `--services` list with `--reuse-live`.
 - **Repeated waves:** overlapping service users share engines automatically.
   For a known batch the coordinator can keep `twiggle services hold` open in
-  one foreground terminal until Enter or EOF. Each launch still gets empty
+   one foreground terminal until Enter or EOF. Add `--idle-seconds 60` to
+   expire unused engines during breaks. Each launch still gets empty
   data. End the hold when done; the last user then removes each engine.
   After interruption check `status --json` and use `services gc` to collect
   abandoned service reservations. Never stop a container by name or port.
@@ -145,6 +154,12 @@ writer has stopped should use `pause LEASE --closed`. This does not kill a proce
 When work is safely preserved and no host is attached, run `twiggle release LEASE`. It leaves a named branch
 and returns the clean pool directory, or restores the explicitly borrowed checkout.
 After release, do not write to that path, even from a resumed session.
+
+When the coordinator knows a check or one-shot terminal turn is the last
+step, `run --release-on-success LEASE -- PROGRAM ARGS...` or
+`resume LEASE --once --prompt TEXT --release-on-success` attempts a normal
+release after exit 0. Never use this inside an attached session or while
+another writer still needs the checkout. On refusal, inspect the reservation.
 
 Release may retire one older eligible idle pool slot. For wider cleanup run
 `twiggle gc` first and read `retire_reason`. `twiggle gc --apply` applies the

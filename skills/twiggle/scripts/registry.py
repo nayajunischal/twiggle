@@ -78,6 +78,7 @@ class Registry:
         self.slots = {}
         self.history = []
         self.totals = {}
+        self.activity = {}
         if self.file.exists():
             data = json.loads(self.file.read_text())
             if data.get("version") != 1 or not isinstance(data.get("slots"), dict):
@@ -85,6 +86,7 @@ class Registry:
             self.slots = data["slots"]
             self.history = data.get("npm_demand", [])
             self.totals = data.get("deps_totals", {})
+            self.activity = data.get("activity", {})
 
     @property
     def trees(self):
@@ -101,7 +103,7 @@ class Registry:
 
     def save(self):
         write_json(self.file, {"version": 1, "slots": self.slots, "npm_demand": self.history,
-                               "deps_totals": self.totals})
+                               "deps_totals": self.totals, "activity": self.activity})
 
     def begin_setup(self, slot, part=None):
         """An interrupted or failed install must not inherit a previous success."""
@@ -122,7 +124,7 @@ class Registry:
         self.save()
         return pending
 
-    def finish(self, key, pending, replacement):
+    def finish(self, key, pending, replacement, *, counts=None):
         """Compare and replace just our entry, preserving concurrent reservations."""
         with self.locked():
             if self.slots.get(key) != pending:
@@ -131,6 +133,8 @@ class Registry:
                 del self.slots[key]
             else:
                 self.slots[key] = replacement
+            for name, count in (counts or {}).items():
+                self.activity[name] = self.activity.get(name, 0) + count
             self.save()
 
     @contextmanager

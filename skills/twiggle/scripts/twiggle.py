@@ -29,9 +29,10 @@ from discovery import (
     verify_switch,
     worktrees,
 )
+from orchestration import LIVE_LIMIT, budget, classify
 from policy import POOL_LIMIT, npm_context, predicted, pressure, retirement
 from registry import Registry, reserve, write_json
-from runtime import LIVE_LIMIT, discover_live, launch_key, reuse_live, start_live
+from runtime import PRIORITIES, discover_live, launch_key, queue, reuse_live, start_live
 
 
 def resolve(root, ref):
@@ -159,9 +160,11 @@ def choose(reg, summary, primary, skipped, *, handoff=False, cold=False, fresh=F
             return None
         if requested:
             matches = components.matching(slot, summary, contexts)
-            # Prefer a narrow match to consuming a full stack for one ecosystem.
-            # On a miss, protect unrelated warm slots when a blank one is free.
-            return (len(requested & matches), -len(matches - requested), int(not warm))
+            # Even an invalidated install occupies disk. On equivalent matches
+            # prefer a specialist, then refresh in place before growing another tree.
+            recorded = set(slot.get("components", {}))
+            return (len(requested & matches), -len(recorded - requested),
+                    len(recorded & requested), int(not warm))
         if slot.get("npm_key"):
             return (3,)
         if slot.get("prepared") == fingerprint:
@@ -220,6 +223,11 @@ def acquire(reg, args):
     summary = profile(reg.root, base)
     fingerprint = summary["fingerprint"]
     needs = args.needs or []
+    hint = args.task or getattr(args, "prompt", None)
+    plan = None
+    if hint and not (needs or args.cold or getattr(args, "npm", False)):
+        plan = classify(hint, summary)
+        needs, args.cold = plan["needs"], plan["cold"]
     if not set(needs).issubset(summary["component_fingerprints"]):
         raise Refused("requested component has no recognized setup inputs at the selected base")
     primary = Path(next(iter(worktrees(reg.root))))
@@ -276,9 +284,12 @@ def acquire(reg, args):
     env = environment(reg, path, clean_base=summary)
     if slot.get("prepared") != fingerprint:
         slot.pop("prepared", None)
-    reg.finish(key, pending, slot)
+    report = components.report(slot, env)
+    counts = {action: 1, "requested": len(needs),
+              "matched": len(set(needs).intersection(report["matching_components"]))}
+    reg.finish(key, pending, slot, counts=counts)
     return {"action": action, "id": key, "path": str(path), "lease": token,
-            "branch": branch, "base": base, "profile": env, **components.report(slot, env)}
+            "branch": branch, "base": base, "profile": env, "plan": plan, **report}
 
 
 def check(reg, token):
@@ -324,7 +335,7 @@ def release(reg, token):
         slot.update(lease=None, owner=None, updated=int(time.time()), head=info["HEAD"])
         slot.pop("needs", None)
         slot.pop("npm_used", None)
-    reg.finish(key, pending, None if borrowed else slot)
+    reg.finish(key, pending, None if borrowed else slot, counts={"released": 1})
     result = {"action": "restored" if borrowed else "released", "id": key,
               "branch": slot["branch"], "commit": info["HEAD"]}
     if agent:
@@ -348,6 +359,12 @@ def run(reg, args):
         raise Refused("supply a command after --")
     if args.services and not (args.live or args.reuse_live):
         raise Refused("--services requires --live or --reuse-live")
+    if args.wait is not None and (not (args.live or args.reuse_live) or not 1 <= args.wait <= 86400):
+        raise Refused("--wait requires a live command and 1 to 86400 seconds")
+    if args.priority and not args.wait:
+        raise Refused("--priority requires --wait")
+    if args.release_on_success and (args.reuse_live or args.prepare or args.prepare_part or args.patch):
+        raise Refused("--release-on-success requires a final check or --live command")
     preparing = args.prepare or args.prepare_part
     with ExitStack() as stack:
         env = os.environ.copy()
@@ -356,6 +373,9 @@ def run(reg, args):
         descriptors = []
         with reg.locked(read_only=not preparing):
             key, slot = reg.find_lease(args.lease)
+            if args.release_on_success and (slot.get("borrowed") or reg.host_busy(key)
+                                            or slot.get("agent", {}).get("state", "paused") != "paused"):
+                raise Refused("automatic release requires a managed lease with no attached host")
             path = Path(slot["path"])
             env["PWD"] = str(path)
             if args.live or args.reuse_live:
@@ -369,8 +389,6 @@ def run(reg, args):
                     return 0
                 raise Refused("another command is running in this workspace")
             descriptors.append(stack.enter_context(running).fileno())
-            if args.live or args.reuse_live:
-                descriptors.append(start_live(reg, stack, key, path, env, launch, args.services))
             if preparing:
                 before = environment(reg, path)
                 if before["modified_inputs"] or not before["inputs"]:
@@ -379,6 +397,8 @@ def run(reg, args):
                     raise Refused("no recognized setup inputs for this component")
                 reg.begin_setup(slot, args.prepare_part)
         # Keep only the workspace and optional live permit locked while the child runs.
+        if args.live or args.reuse_live:
+            descriptors.append(start_live(reg, stack, key, path, env, launch, args))
         if args.services:
             host = services.endpoint()
             # Leave the PostgreSQL lock free for API-only peers during Redis startup.
@@ -400,7 +420,9 @@ def run(reg, args):
                 if args.prepare:
                     slot["prepared"] = after["fingerprint"]
                 reg.save()
-        return result.returncode
+    if args.release_on_success and not result.returncode:
+        release(reg, args.lease)
+    return result.returncode
 
 
 def remove(reg, key, automatic=False):
@@ -535,15 +557,25 @@ def prewarm(reg, args):
 def status(reg):
     rows = inventory(reg)
     pool = [row for row in rows if row["kind"] == "pool"]
+    resources = budget(reg.root)
+    waiting = queue(reg)
+    for row in waiting:
+        row["wait_s"] = round(time.monotonic() - row.pop("entered"), 2)
     return {"worktrees": rows, "pool": len(pool), "pool_limit": POOL_LIMIT,
             "available": sum(row["state"] == "available" for row in pool),
             "live": sum("live" in row for row in rows), "live_limit": LIVE_LIMIT,
-            "deps_totals": reg.totals, "low_disk": pressure(reg.root), "services": services.report(reg)}
+            "resources": resources, "queue": waiting, "activity": reg.activity,
+            "deps_totals": reg.totals, "low_disk": resources["pressure"]["disk"], "services": services.report(reg)}
 
 
 def print_status(report):
     print(f"Twiggle   pool {report['pool']}/{report['pool_limit']}   "
           f"available {report['available']}   live {report['live']}/{report['live_limit']}")
+    resources = report["resources"]
+    signals = ", ".join(name for name, active in resources["pressure"].items() if active)
+    print(f"Scheduled limit {resources['scheduled_limit']}   pressure: {signals or 'none detected'}   "
+          f"queued {len(report['queue'])}")
+    waiting = {item["id"]: item for item in report["queue"]}
     print(f"{'OWNER':<22} {'BRANCH':<30} {'STATE':<14} LOCATION")
     for row in report["worktrees"]:
         owner = row.get("owner") or row["kind"]
@@ -551,6 +583,8 @@ def print_status(report):
         state = row.get("agent", {}).get("state", row["state"])
         if row["state"] == "running":
             state = "live" if "live" in row else "running"
+            if item := waiting.get(row["id"]):
+                state = f"{item['priority']} {item['wait_s']:.0f}s"
         location = row.get("live", {}).get("url", row["path"])
         if "live" in row and not row["live"]["revision_matches"]:
             location += " (revision unverified)"
@@ -559,10 +593,14 @@ def print_status(report):
             location += " (hooks active)" if agent["events"] else " (no hook callbacks)"
         print(f"{owner:<22} {branch:<30} {state:<14} {location}")
     totals = report["deps_totals"]
+    activity = report["activity"]
+    print(f"Worktrees reused: {activity.get('reused', 0)}   released: {activity.get('released', 0)}   "
+          f"component matches: {activity.get('matched', 0)}/{activity.get('requested', 0)}")
     print("npm requests: " + ", ".join(f"{totals.get(k, 0)} {k}" for k in ("installed", "restored", "reused")))
     state = report["services"]
     if state["held"] or state["pools"]:
-        users = ", ".join(f"{kind}: {pool['users']}" for kind, pool in state["pools"].items())
+        users = ", ".join(f"{kind}: {pool['users']} active, {pool['launches']} launches"
+                          for kind, pool in state["pools"].items())
         print(f"Service reservations: {users or 'none'}" + (" (batch hold)" if state["held"] else ""))
     if report["low_disk"]:
         print("Low disk space: prewarming disabled")
@@ -602,6 +640,9 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("demo", help="try two tasks in a disposable offline repository")
     commands.add_parser("inspect", help="read-only inventory and environment discovery")
+    planner = commands.add_parser("plan", help="preview a task allocation without reserving or installing")
+    planner.add_argument("task")
+    planner.add_argument("--base", default="HEAD", help="local revision, default HEAD")
     agents.add_commands(commands)
     dashboard = commands.add_parser("status", help="show workspaces, agents, live previews and npm reuse")
     dashboard.add_argument("--json", action="store_true", help="return a machine-readable report")
@@ -611,6 +652,7 @@ def main():
     claim.add_argument("--owner", required=True, help="tool:session identifier")
     claim.add_argument("--base", help="use a local revision instead of fetching origin HEAD")
     allocation = claim.add_mutually_exclusive_group()
+    allocation.add_argument("--task", help="infer setup preferences from a short task description")
     allocation.add_argument("--cold", action="store_true", help="prefer unprepared slots for source-only work")
     allocation.add_argument("--needs", type=components.needs, help="prefer prepared node, python or node,python")
     allocation.add_argument("--fresh", action="store_true", help="allocate a new slot without reusing files")
@@ -632,13 +674,17 @@ def main():
                        help="reuse a matching preview on this lease, or start it in the foreground")
     flags.add_argument("--patch", metavar="FILE", help="check a patch in a scratch copy of a warm npm slot")
     task.add_argument("--services", type=services.requested, default=(), metavar="LIST",
-                      help="live only: isolated postgres, redis or postgres,redis on local Docker")
+                       help="live only: isolated postgres, redis or postgres,redis on local Docker")
+    task.add_argument("--wait", type=int, metavar="SECONDS", help="queue for a resource-aware live permit")
+    task.add_argument("--priority", choices=PRIORITIES, help="queue priority with --wait (default normal)")
+    task.add_argument("--release-on-success", action="store_true", help="return a clean lease after a final check")
     task.add_argument("lease")
     task.add_argument("command", nargs=argparse.REMAINDER)
     commands.add_parser("release", help="return a clean checkout; preserve the branch").add_argument("lease")
     service = commands.add_parser("services", help="manage opt-in local Docker pools")
     service.add_argument("operation", choices=("hold", "gc"),
                          help="retain engines until stdin closes or collect stopped users")
+    service.add_argument("--idle-seconds", type=int, help="hold only: maximum adaptive idle time per engine")
     gc = commands.add_parser("gc", help="preview or apply idle retention policy")
     cleanup = gc.add_mutually_exclusive_group()
     cleanup.add_argument("--remove", metavar="ID")
@@ -653,21 +699,23 @@ def main():
     if hasattr(args, "lease"):
         args.lease = agents.resolve_ticket(reg, args.lease)
     if args.action == "start":
-        result = agents.start(reg, args, acquire)
+        result = agents.start(reg, args, acquire, release)
         if isinstance(result, int):
             return result
         print(json.dumps(result, indent=2))
         return 0
     if args.action == "resume":
-        return agents.launch(reg, args.lease, args)
+        return agents.launch(reg, args.lease, args, release)
     if args.action == "pause":
         print(json.dumps(agents.pause(reg, args.lease), indent=2))
         return 0
     if args.action == "run":
         return run(reg, args)
     if args.action == "services":
+        if args.idle_seconds is not None and (args.operation != "hold" or not 1 <= args.idle_seconds <= 86400):
+            raise Refused("--idle-seconds requires hold and 1 to 86400 seconds")
         if args.operation == "hold":
-            services.hold(reg)
+            services.hold(reg, args.idle_seconds)
         else:
             print(json.dumps(services.collect(reg), indent=2))
         return 0
@@ -676,7 +724,9 @@ def main():
 
         print(json.dumps(prepare(reg, args.lease, args.strategy), indent=2))
         return 0
-    if args.action == "acquire":
+    if args.action == "plan":
+        output = classify(args.task, profile(reg.root, resolve(reg.root, args.base)))
+    elif args.action == "acquire":
         output = acquire(reg, args)
     elif args.action == "release":
         output = release(reg, args.lease)
