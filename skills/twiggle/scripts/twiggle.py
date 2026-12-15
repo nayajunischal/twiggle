@@ -192,14 +192,16 @@ def choose(reg, summary, primary, skipped, *, handoff=False, cold=False, fresh=F
 def create_worktree(reg, key, slot, base, branch=None):
     flags = ["--no-track", "-b", branch] if branch else ["--detach"]
     path = Path(slot["path"])
-    # Another add may be between creating its admin directory and writing
-    # commondir. Never replay a transition with evidence of our own writes.
+    # Another add can leave commondir missing or briefly empty (Darwin's
+    # "Undefined error: 0"). Never replay a transition with our own writes.
     for attempt in range(3):
         try:
             git(reg.root, "worktree", "add", *flags, str(path), base)
             break
         except Refused as error:
-            if (attempt == 2 or "/commondir: No such file or directory" not in str(error)
+            transient = str(error).endswith(("/commondir: No such file or directory",
+                                             "/commondir: Undefined error: 0"))
+            if (attempt == 2 or not transient
                     or os.path.lexists(path) or (branch and git(reg.root, "branch", "--list", branch))):
                 raise
             time.sleep(0.025 * (attempt + 1))

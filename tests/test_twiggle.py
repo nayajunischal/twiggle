@@ -162,6 +162,37 @@ class Workspaces(RepoCase):
         self.assertEqual(sum(t["state"] == "reserved" for t in listing["worktrees"]), 6)
         self.assertNotIn(tasks[0]["lease"], json.dumps(listing))
 
+    def test_empty_peer_commondir_retries_only_before_local_writes(self):
+        shim = self.repo.parent / "git"
+        attempts = self.repo.parent / "attempts"
+        self.env.update(REAL_GIT=shutil.which("git"), ATTEMPTS=str(attempts),
+                        PATH=str(shim.parent) + os.pathsep + self.env["PATH"])
+        shim.write_text("""#!/bin/sh
+case " $* " in
+  *" worktree add "*)
+    echo add >> "$ATTEMPTS"
+    if [ "$(wc -l < "$ATTEMPTS")" -eq 1 ]; then
+      case "$PARTIAL" in
+        branch) "$REAL_GIT" -C "$3" branch preserved ;;
+        path) for arg do prev=$last; last=$arg; done; mkdir "$prev" ;;
+      esac
+      echo "fatal: failed to read .git/worktrees/peer/commondir: Undefined error: 0" >&2
+      exit 128
+    fi ;;
+esac
+exec "$REAL_GIT" "$@"
+""")
+        shim.chmod(0o755)
+        self.assertTrue(Path(self.acquire("retry")["path"]).is_dir())
+        self.assertEqual(attempts.read_text().splitlines(), ["add", "add"])
+        for partial in ("branch", "path"):
+            attempts.unlink()
+            self.env["PARTIAL"] = partial
+            branch = "preserved" if partial == "branch" else "path-created"
+            self.cli("acquire", branch, "--owner", "test", error="commondir")
+            self.assertEqual(attempts.read_text().splitlines(), ["add"])
+        self.assertEqual(self.git("rev-parse", "preserved"), self.git("rev-parse", "main"))
+
     def checkout_gate(self):
         hook = self.repo / ".git/hooks/post-checkout"
         hook.write_text('#!/bin/sh\nif [ "$TWIGGLE_TEST_GATE" ]; then\n'

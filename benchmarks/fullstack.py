@@ -42,7 +42,9 @@ def add_worktree(repo, env, branch, path):
         try:
             return run(repo, env, "git", "worktree", "add", "--no-track", "-b", branch, path, "main")
         except RuntimeError as error:
-            if (attempt == 2 or "/commondir: No such file or directory" not in str(error)
+            transient = str(error).strip().endswith(("/commondir: No such file or directory",
+                                                     "/commondir: Undefined error: 0"))
+            if (attempt == 2 or not transient
                     or os.path.lexists(path) or run(repo, env, "git", "branch", "--list", branch)):
                 raise
             time.sleep(0.025 * (attempt + 1))
