@@ -36,6 +36,18 @@ def run(cwd, env, *cmd):
     return result.stdout.strip()
 
 
+def add_worktree(repo, env, branch, path):
+    """A parallel Git registration can briefly lack its commondir file."""
+    for attempt in range(3):
+        try:
+            return run(repo, env, "git", "worktree", "add", "--no-track", "-b", branch, path, "main")
+        except RuntimeError as error:
+            if (attempt == 2 or "/commondir: No such file or directory" not in str(error)
+                    or os.path.lexists(path) or run(repo, env, "git", "branch", "--list", branch)):
+                raise
+            time.sleep(0.025 * (attempt + 1))
+
+
 def copy_app(path, large):
     # Never import local databases, credentials, or an existing dependency tree.
     path.mkdir(parents=True)
@@ -144,7 +156,7 @@ def wave(repo, env, managed, number, resources=None, sessions=False):
                                   "--owner", f"bench:{i}", *flags))
             return Task(branch, Path(info["path"]), info["lease"])
         path = repo.parent / branch
-        run(repo, env, "git", "worktree", "add", "--no-track", "-b", branch, path, "main")
+        add_worktree(repo, env, branch, path)
         return Task(branch, path)
 
     def prepare(task):

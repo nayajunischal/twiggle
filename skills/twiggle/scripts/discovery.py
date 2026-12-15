@@ -61,6 +61,7 @@ MANIFESTS = {
     "toolchain": (".tool-versions", "mise.toml", ".mise.toml"),
 }
 KIND = {name: kind for kind, files in MANIFESTS.items() for name in files}
+COMPONENTS = {"node": "node_modules", "python": ".venv"}
 
 
 def kind_of(path):
@@ -83,10 +84,16 @@ def profile(root, revision):
             if kind_of(path):
                 inputs[path] = meta
     fingerprint = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+    detected = {kind_of(path) for path in inputs}
+    components = {}
+    for kind in COMPONENTS.keys() & detected:
+        subset = {name: meta for name, meta in inputs.items() if kind_of(name) in (kind, "toolchain")}
+        components[kind] = hashlib.sha256(json.dumps(subset, sort_keys=True).encode()).hexdigest()
     return {
         "fingerprint": fingerprint,
+        "component_fingerprints": components,
         "inputs": sorted(inputs),
-        "detected": sorted({kind_of(path) for path in inputs}),
+        "detected": sorted(detected),
     }
 
 

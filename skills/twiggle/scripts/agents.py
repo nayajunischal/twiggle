@@ -10,6 +10,7 @@ import sys
 import time
 from pathlib import Path
 
+from components import needs
 from discovery import Refused
 from registry import reserve
 
@@ -69,6 +70,7 @@ def add_commands(commands):
         setup.add_argument("--npm", action="store_true", help="prepare portable npm dependencies first")
         if parser is start:
             setup.add_argument("--cold", action="store_true", help="prefer a source-only worktree")
+            setup.add_argument("--needs", type=needs, help="prefer prepared node, python or node,python")
     pause = commands.add_parser("pause", help="confirm an external or interrupted host has stopped")
     pause.add_argument("lease")
     pause.add_argument("--closed", action="store_true", required=True,

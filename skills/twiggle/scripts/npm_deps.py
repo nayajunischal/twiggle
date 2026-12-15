@@ -8,6 +8,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import components
 from discovery import Refused, changes, git, kind_of, profile
 from policy import npm_context, record_use, shared_install
 from registry import SETUP_FIELDS, reserve
@@ -116,6 +117,7 @@ def provision(home, slot, running, before, digest, share, before_install):
         slot.pop("prepared", None)
         slot.update(npm_key=digest, npm_inode=modules.stat().st_ino, npm_stamp=directory_stamp(modules))
     slot.update(npm_context=npm_context(), npm_fingerprint=fingerprint)
+    components.record(slot, before, "node")
     if set(before["detected"]) <= {"node", "toolchain"}:
         slot["prepared"] = fingerprint
     if result["action"] == "installed":
@@ -144,7 +146,7 @@ def prepare(reg, lease, strategy="auto"):
         def before_install():
             with reg.locked():
                 _, current = reg.find_lease(lease)
-                reg.begin_setup(current)
+                reg.begin_setup(current, "node")
 
         result = provision(reg.home, slot, running, before, digest, share, before_install)
         if strategy == "snapshot" and result["action"] == "installed":

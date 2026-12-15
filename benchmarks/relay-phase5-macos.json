@@ -1,0 +1,473 @@
+{
+  "system": [
+    "Darwin",
+    "arm64"
+  ],
+  "docker": "29.8.2",
+  "images": [
+    "sha256:2108dbb856c681dee6811a0bba8d92fad8a84225f447599118e8275547fb32a3",
+    "sha256:80dd823f4d2bf93dd5e418a0ae2817319a1ba279953e234082e54a5a18306223"
+  ],
+  "compose": "5.5.0",
+  "node": "v26.14.0",
+  "npm": "11.21.3",
+  "uv": "uv 0.12.15 (Homebrew 2026-09-15 aarch64-apple-darwin)",
+  "python": "Python 3.13.15",
+  "tasks": [
+    "ui",
+    "api",
+    "docs",
+    "migrate",
+    "full"
+  ],
+  "runs": [
+    {
+      "mode": "git",
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 10.598545458982699,
+          "child_cpu_s": 15.805364999999998,
+          "containers": 4,
+          "acquire_s": 0.07508224993944168,
+          "prepare_s": 1.9553484170464799,
+          "edit_s": 0.12078837491571903,
+          "startup_s": 5.616922207991593,
+          "verify_s": 0.36298512504436076,
+          "teardown_s": 1.7790474590146914,
+          "release_s": 0.6883716250304133,
+          "npm_installs": 2,
+          "venv_creations": 3
+        },
+        {
+          "wave": 2,
+          "total_s": 10.034776125103235,
+          "child_cpu_s": 15.391559,
+          "containers": 4,
+          "acquire_s": 0.07707129104528576,
+          "prepare_s": 2.211300625000149,
+          "edit_s": 0.1056663750205189,
+          "startup_s": 4.840573417022824,
+          "verify_s": 0.33653558301739395,
+          "teardown_s": 1.7733704169513658,
+          "release_s": 0.6902584170456976,
+          "npm_installs": 2,
+          "venv_creations": 3
+        }
+      ],
+      "worktrees": 10
+    },
+    {
+      "mode": "manual",
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 9.932836625026539,
+          "child_cpu_s": 15.052477999999994,
+          "containers": 4,
+          "acquire_s": 0.09945670899469405,
+          "prepare_s": 2.067294582957402,
+          "edit_s": 0.10839212499558926,
+          "startup_s": 5.509877750067972,
+          "verify_s": 0.35229141695890576,
+          "teardown_s": 1.7503197500482202,
+          "release_s": 0.045204291003756225,
+          "npm_installs": 2,
+          "venv_creations": 3
+        },
+        {
+          "wave": 2,
+          "total_s": 5.4830957079539075,
+          "child_cpu_s": 5.162608999999996,
+          "containers": 4,
+          "acquire_s": 0.04563970793969929,
+          "prepare_s": 0.35701712500303984,
+          "edit_s": 0.09410012501757592,
+          "startup_s": 2.8848016670672223,
+          "verify_s": 0.3372080000117421,
+          "teardown_s": 1.71622112498153,
+          "release_s": 0.04810795793309808,
+          "npm_installs": 0,
+          "venv_creations": 0
+        }
+      ],
+      "worktrees": 5
+    },
+    {
+      "mode": "twiggle",
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 10.393272791989148,
+          "child_cpu_s": 17.49463800000001,
+          "containers": 4,
+          "acquire_s": 0.3142008329741657,
+          "prepare_s": 2.3747324999421835,
+          "edit_s": 0.18795433407649398,
+          "startup_s": 5.087977082934231,
+          "verify_s": 0.3141235000221059,
+          "teardown_s": 1.8882953750435263,
+          "release_s": 0.22598916699644178,
+          "npm_installs": 2,
+          "venv_creations": 3
+        },
+        {
+          "wave": 2,
+          "total_s": 9.692119665909559,
+          "child_cpu_s": 12.369821000000002,
+          "containers": 4,
+          "acquire_s": 0.34769333293661475,
+          "prepare_s": 1.7604025419568643,
+          "edit_s": 0.10505908308550715,
+          "startup_s": 5.139412333024666,
+          "verify_s": 0.3414602499688044,
+          "teardown_s": 1.7762722090119496,
+          "release_s": 0.2218199159251526,
+          "npm_installs": 1,
+          "venv_creations": 1
+        }
+      ],
+      "worktrees": 5
+    },
+    {
+      "mode": "manual",
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 9.42169070802629,
+          "child_cpu_s": 14.68281300000001,
+          "containers": 4,
+          "acquire_s": 0.07538258307613432,
+          "prepare_s": 1.9952055829344317,
+          "edit_s": 0.10864445904735476,
+          "startup_s": 5.089811999932863,
+          "verify_s": 0.34659254108555615,
+          "teardown_s": 1.7228768339846283,
+          "release_s": 0.08317670796532184,
+          "npm_installs": 2,
+          "venv_creations": 3
+        },
+        {
+          "wave": 2,
+          "total_s": 5.881739582982846,
+          "child_cpu_s": 5.680802,
+          "containers": 4,
+          "acquire_s": 0.11944254103582352,
+          "prepare_s": 0.4815494589274749,
+          "edit_s": 0.14801762497518212,
+          "startup_s": 2.998538291081786,
+          "verify_s": 0.3749482500134036,
+          "teardown_s": 1.712679999996908,
+          "release_s": 0.04656341695226729,
+          "npm_installs": 0,
+          "venv_creations": 0
+        }
+      ],
+      "worktrees": 5
+    },
+    {
+      "mode": "twiggle",
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 13.589388540945947,
+          "child_cpu_s": 18.56872700000001,
+          "containers": 4,
+          "acquire_s": 0.40744487498886883,
+          "prepare_s": 2.7766010409686714,
+          "edit_s": 0.1293052500113845,
+          "startup_s": 7.818363334052265,
+          "verify_s": 0.3289272909751162,
+          "teardown_s": 1.7764390419470146,
+          "release_s": 0.3523077080026269,
+          "npm_installs": 2,
+          "venv_creations": 3
+        },
+        {
+          "wave": 2,
+          "total_s": 10.18902408296708,
+          "child_cpu_s": 14.003060000000005,
+          "containers": 4,
+          "acquire_s": 0.3594895829446614,
+          "prepare_s": 1.9891985419671983,
+          "edit_s": 0.11209545808378607,
+          "startup_s": 5.224933041958138,
+          "verify_s": 0.31688641605433077,
+          "teardown_s": 1.9480358338914812,
+          "release_s": 0.2383852080674842,
+          "npm_installs": 2,
+          "venv_creations": 1
+        }
+      ],
+      "worktrees": 5
+    },
+    {
+      "mode": "git",
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 10.209076915984042,
+          "child_cpu_s": 16.022042999999996,
+          "containers": 4,
+          "acquire_s": 0.07874600007198751,
+          "prepare_s": 2.213743165950291,
+          "edit_s": 0.12363133404869586,
+          "startup_s": 4.961234415997751,
+          "verify_s": 0.33163212495855987,
+          "teardown_s": 1.7851679170271382,
+          "release_s": 0.7149219579296187,
+          "npm_installs": 2,
+          "venv_creations": 3
+        },
+        {
+          "wave": 2,
+          "total_s": 10.267234125058167,
+          "child_cpu_s": 15.999650000000031,
+          "containers": 4,
+          "acquire_s": 0.07989758299663663,
+          "prepare_s": 2.2620386669877917,
+          "edit_s": 0.12011754210107028,
+          "startup_s": 5.118069540942088,
+          "verify_s": 0.33932949998416007,
+          "teardown_s": 1.619022584054619,
+          "release_s": 0.7287587079918012,
+          "npm_installs": 2,
+          "venv_creations": 3
+        }
+      ],
+      "worktrees": 10
+    },
+    {
+      "mode": "twiggle",
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 10.508153125061654,
+          "child_cpu_s": 18.039018999999996,
+          "containers": 4,
+          "acquire_s": 0.3282702500000596,
+          "prepare_s": 2.4201701669953763,
+          "edit_s": 0.12032775010447949,
+          "startup_s": 5.205001874943264,
+          "verify_s": 0.345287875039503,
+          "teardown_s": 1.8299864999717101,
+          "release_s": 0.25910870800726116,
+          "npm_installs": 2,
+          "venv_creations": 3
+        },
+        {
+          "wave": 2,
+          "total_s": 9.741193042020313,
+          "child_cpu_s": 15.503287999999998,
+          "containers": 4,
+          "acquire_s": 0.3327857500407845,
+          "prepare_s": 2.038412249996327,
+          "edit_s": 0.12420091696549207,
+          "startup_s": 4.9150871250312775,
+          "verify_s": 0.31321637495420873,
+          "teardown_s": 1.781758249970153,
+          "release_s": 0.2357323750620708,
+          "npm_installs": 2,
+          "venv_creations": 2
+        }
+      ],
+      "worktrees": 5
+    },
+    {
+      "mode": "git",
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 10.186044292058796,
+          "child_cpu_s": 15.891053999999997,
+          "containers": 4,
+          "acquire_s": 0.07427487499080598,
+          "prepare_s": 2.257546875043772,
+          "edit_s": 0.12264612503349781,
+          "startup_s": 4.831305457977578,
+          "verify_s": 0.3250462500145659,
+          "teardown_s": 1.7627104999264702,
+          "release_s": 0.8125142090721056,
+          "npm_installs": 2,
+          "venv_creations": 3
+        },
+        {
+          "wave": 2,
+          "total_s": 10.074628665926866,
+          "child_cpu_s": 15.969066999999995,
+          "containers": 4,
+          "acquire_s": 0.08639929094351828,
+          "prepare_s": 2.138087584055029,
+          "edit_s": 0.11025012494064867,
+          "startup_s": 4.891919207992032,
+          "verify_s": 0.35307387507054955,
+          "teardown_s": 1.7767063329229131,
+          "release_s": 0.7181922500021756,
+          "npm_installs": 2,
+          "venv_creations": 3
+        }
+      ],
+      "worktrees": 10
+    },
+    {
+      "mode": "manual",
+      "waves": [
+        {
+          "wave": 1,
+          "total_s": 10.259398582973517,
+          "child_cpu_s": 14.457094999999981,
+          "containers": 4,
+          "acquire_s": 0.12813099997583777,
+          "prepare_s": 2.246436665998772,
+          "edit_s": 0.1127061250153929,
+          "startup_s": 5.552459916914813,
+          "verify_s": 0.35637487506028265,
+          "teardown_s": 1.7291987920179963,
+          "release_s": 0.13409120799042284,
+          "npm_installs": 2,
+          "venv_creations": 3
+        },
+        {
+          "wave": 2,
+          "total_s": 5.596252749906853,
+          "child_cpu_s": 5.262748000000045,
+          "containers": 4,
+          "acquire_s": 0.0583626659354195,
+          "prepare_s": 0.3766781670274213,
+          "edit_s": 0.10109725000802428,
+          "startup_s": 2.830907457973808,
+          "verify_s": 0.3420730419456959,
+          "teardown_s": 1.8369666250655428,
+          "release_s": 0.050167541950941086,
+          "npm_installs": 0,
+          "venv_creations": 0
+        }
+      ],
+      "worktrees": 5
+    }
+  ],
+  "resources": [
+    {
+      "mode": "git",
+      "waves": [
+        {
+          "wave": 1,
+          "container_memory_mib": 266.14,
+          "container_cpu_s": 2.298222,
+          "dependency_files": 8439,
+          "allocated_mib_counting_clones": 285.09,
+          "unique_apfs_mib": 285.09,
+          "peak_child_rss_mib": 546.53,
+          "rss_samples": 126
+        },
+        {
+          "wave": 2,
+          "container_memory_mib": 203.07,
+          "container_cpu_s": 2.165887,
+          "dependency_files": 8439,
+          "allocated_mib_counting_clones": 285.09,
+          "unique_apfs_mib": 285.09,
+          "peak_child_rss_mib": 550.92,
+          "rss_samples": 129
+        }
+      ]
+    },
+    {
+      "mode": "manual",
+      "waves": [
+        {
+          "wave": 1,
+          "container_memory_mib": 202.63,
+          "container_cpu_s": 2.0407,
+          "dependency_files": 8439,
+          "allocated_mib_counting_clones": 285.08,
+          "unique_apfs_mib": 285.08,
+          "peak_child_rss_mib": 573.16,
+          "rss_samples": 118
+        },
+        {
+          "wave": 2,
+          "container_memory_mib": 203.75,
+          "container_cpu_s": 2.087042,
+          "dependency_files": 8439,
+          "allocated_mib_counting_clones": 285.08,
+          "unique_apfs_mib": 285.08,
+          "peak_child_rss_mib": 523.83,
+          "rss_samples": 77
+        }
+      ]
+    },
+    {
+      "mode": "twiggle",
+      "waves": [
+        {
+          "wave": 1,
+          "container_memory_mib": 240.62,
+          "container_cpu_s": 2.91673,
+          "dependency_files": 8439,
+          "allocated_mib_counting_clones": 285.12,
+          "unique_apfs_mib": 285.12,
+          "peak_child_rss_mib": 633.77,
+          "rss_samples": 135
+        },
+        {
+          "wave": 2,
+          "container_memory_mib": 202.69,
+          "container_cpu_s": 2.252475,
+          "dependency_files": 13190,
+          "allocated_mib_counting_clones": 440.37,
+          "unique_apfs_mib": 440.37,
+          "peak_child_rss_mib": 655.33,
+          "rss_samples": 131
+        }
+      ]
+    }
+  ],
+  "median_totals": {
+    "git": {
+      "total_s": 20.476,
+      "child_cpu_s": 31.86,
+      "containers": 8,
+      "acquire_s": 0.159,
+      "prepare_s": 4.396,
+      "edit_s": 0.233,
+      "startup_s": 10.079,
+      "verify_s": 0.678,
+      "teardown_s": 3.539,
+      "release_s": 1.444,
+      "npm_installs": 4,
+      "venv_creations": 6,
+      "worktrees": 10
+    },
+    "manual": {
+      "total_s": 15.416,
+      "child_cpu_s": 20.215,
+      "containers": 8,
+      "acquire_s": 0.186,
+      "prepare_s": 2.477,
+      "edit_s": 0.214,
+      "startup_s": 8.383,
+      "verify_s": 0.698,
+      "teardown_s": 3.467,
+      "release_s": 0.13,
+      "npm_installs": 2,
+      "venv_creations": 3,
+      "worktrees": 5
+    },
+    "twiggle": {
+      "total_s": 20.249,
+      "child_cpu_s": 32.572,
+      "containers": 8,
+      "acquire_s": 0.662,
+      "prepare_s": 4.459,
+      "edit_s": 0.245,
+      "startup_s": 10.227,
+      "verify_s": 0.656,
+      "teardown_s": 3.665,
+      "release_s": 0.495,
+      "npm_installs": 4,
+      "venv_creations": 4,
+      "worktrees": 5
+    }
+  }
+}

@@ -1,0 +1,27 @@
+:root {
+  --paper: #f5f4ee;
+  --sheet: #fffefa;
+  --ink: #20241f;
+  --muted: #62655b;
+  --rule: #d9d9ce;
+  --signal: #fa6225;
+  --urgent: #af3508;
+  --resolved: #336448;
+  --sans: "IBM Plex Sans", sans-serif;
+  --mono: "IBM Plex Mono", monospace;
+  --small: .8125rem;
+  --body: 1rem;
+  --heading: 1.375rem;
+  --display: clamp(2rem, 4vw, 3.25rem);
+  --s1: .25rem;
+  --s2: .5rem;
+  --s3: .75rem;
+  --s4: 1rem;
+  --s5: 1.5rem;
+  --s6: 2rem;
+  --s7: 3rem;
+  --corner: 5px;
+  font: var(--body)/1.5 var(--sans);
+  color: var(--ink);
+  background: var(--paper);
+}

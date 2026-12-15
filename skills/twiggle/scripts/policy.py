@@ -43,6 +43,7 @@ def shared_install(reg, fingerprint):
     if predicted(reg.history, fingerprint) > 1:
         return True
     return sum(bool(s.get("lease") and not s.get("borrowed") and not s.get("cold")
+                    and (not s.get("needs") or "node" in s["needs"] or s.get("npm_used"))
                     and s.get("setup") == fingerprint) for s in reg.slots.values()) > 1
 
 
@@ -56,7 +57,7 @@ def retirement(slots, low_disk):
     now = time.time()
     managed = [(k, s) for k, s in slots.items() if not s.get("borrowed")]
     idle = [(k, s) for k, s in managed if not s.get("lease") and not s.get("pending")]
-    idle.sort(key=lambda pair: (bool(pair[1].get("prepared") or pair[1].get("npm_key")),
+    idle.sort(key=lambda pair: (bool(pair[1].get("prepared") or pair[1].get("npm_key") or pair[1].get("components")),
                                 pair[1]["updated"]))
     plan = {}
     for key, slot in idle:

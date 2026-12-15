@@ -78,6 +78,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [OpenCode plugin](../skills/twiggle/scripts/opencode/index.js) | Translates V2 prompt, before-tool and unload events to the callback protocol |
 | [registry.py](../skills/twiggle/scripts/registry.py) | Clone discovery, atomic state writes, locks, transition records and ownership checks |
 | [discovery.py](../skills/twiggle/scripts/discovery.py) | Git subprocesses, worktree inventory, manifest fingerprints and checkout validation |
+| [components.py](../skills/twiggle/scripts/components.py) | Per-ecosystem preparation records, directory identity and matching against the requested base |
 | [policy.py](../skills/twiggle/scripts/policy.py) | Runtime hints, recent demand, prewarm prediction and idle retirement |
 | [npm_deps.py](../skills/twiggle/scripts/npm_deps.py) | npm eligibility, effective configuration, script-free install and setup records |
 | [snapshots.py](../skills/twiggle/scripts/snapshots.py) | Publication, copying, link validation and metadata stamps |
@@ -146,9 +147,10 @@ sequenceDiagram
 1. Resolve the base to a commit. Concurrent default-base requests can share a
    successful `origin` fetch. A later request fetches again. A pinned `--base`
    needs no network access.
-2. Rank idle candidates. Prefer compatible npm setup, then a matching general
-   setup, then unprepared slots. Prefer recent returns on ties. Source-only
-   tasks favor unprepared or new slots. `--fresh` deliberately skips reuse.
+2. Rank idle candidates. With `--needs`, maximize matching dependencies and
+   minimize unused ones. Otherwise prefer compatible npm setup, then a
+   matching general setup, then unprepared slots. Prefer recent returns on
+   ties. Source-only tasks favor unprepared or new slots. `--fresh` skips reuse.
 3. Under the registry writer lock, reserve a slot before Git writes. Save
    through a temporary file, flush, `fsync` and atomically replace JSON.
    Expensive Git operations run outside this lock, so another agent can work
@@ -233,6 +235,27 @@ inputs. Working edits to those inputs invalidate preparation hints.
 `run --prepare` clears prior success first and records only successful setup
 with unchanged recognized inputs. It does not snapshot arbitrary environments.
 
+[Component matching](../skills/twiggle/scripts/components.py) tracks root
+`node_modules` and `.venv` separately. Each record ties a successful setup
+to the component's Git inputs plus shared toolchain pins, a digest of local
+tool paths and environment settings, and the physical directory's device and
+inode. A Python virtual environment also needs a regular `pyvenv.cfg`. No
+installer runs during selection. These are hints: a dependency can be edited
+in place or a tool upgraded at the same path.
+
+`run --prepare-part` invalidates the selected record and complete setup
+before executing. Failures cannot retain the previous success. A changed
+Node lockfile invalidates the Node match without erasing a valid Python
+environment. Shared toolchain changes affect both. `deps` also records a
+Node component, while retaining its stricter snapshot compatibility checks.
+Component marks alone never grant permission to delete ignored files.
+
+For a mixed batch the skill requests the dependencies needed for each task.
+When both a Python-only and a combined slot can serve the API, the Python-only
+one wins. This leaves the combined worktree free for a full-stack writer.
+Ranking is per reservation, without predicting future arrivals. A component
+match is rechecked after checkout and on `check`.
+
 For `deps`, a hash of selected environment settings and tool paths helps
 rank candidates. The authoritative compatibility key also includes effective
 npm configuration, Node versions, platform, architecture, install arguments,
@@ -293,6 +316,15 @@ Discovery verifies a held lock. `--reuse-live` also checks the clean revision,
 launch hash and loopback connection. Connectivity does not prove application
 health or database compatibility. The original foreground process owns the
 preview. Temporary state is removed on normal exit.
+
+The [Relay example](../examples/relay/README.md#what-runs-where) demonstrates
+how an application can own a longer lifecycle. Its foreground supervisor
+creates a private Compose project, applies transactional SQL migrations and
+only advertises a full preview after a Celery job returns. It shuts down
+its worker and servers before removing the project. The Twiggle permit
+covers that entire lifetime. Redis queue names and result keys include
+`TWIGGLE_NAMESPACE`. The [isolation checks](../benchmarks/relay_checks.py)
+exercise two full previews alongside a third migration permit.
 
 ## Retention and recovery
 

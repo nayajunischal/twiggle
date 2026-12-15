@@ -49,7 +49,7 @@ def turn(repo, env, host, ticket, resume, prompt):
     return answer(host, output)
 
 
-def exercise(repo, env, task):
+def exercise(repo, env, task, *, release=True):
     host = task["host"]
     ticket = task["session"]
     probe = Path(task["path"]) / "probe.txt"
@@ -85,7 +85,8 @@ def exercise(repo, env, task):
             break
         report["conversation"] = resume
     probe.unlink()
-    run(repo, env, CLI, "release", ticket)
+    if release:
+        run(repo, env, CLI, "release", ticket)
     return report
 
 

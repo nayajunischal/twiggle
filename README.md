@@ -30,6 +30,34 @@ or [benchmark five parallel tasks](benchmarks/README.md) in disposable repositor
 python3 benchmarks/fullstack.py
 ```
 
+## Phase 5: test a multi-service stack
+
+[Relay](examples/relay/) is a disposable React and FastAPI support desk.
+Its handoffs go through a Celery worker, Redis and PostgreSQL. The
+[Phase 5 benchmark](benchmarks/relay.md) runs five concurrent tasks against
+fresh Git worktrees, a manually reused pool and Twiggle. It starts two
+previews and one isolated migration, then checks that all three projects
+shut down and every saved branch survives.
+
+With a local Docker engine, Compose, Python 3.13, uv, Node 22.12+ and npm:
+
+```sh
+docker pull postgres:17-bookworm
+docker pull redis:7-alpine
+python3 benchmarks/relay.py --waves 2
+python3 benchmarks/relay_checks.py
+```
+
+The drivers use temporary repositories and synthetic data. The second
+command also tests two independent Redis queues, a conflicting migration,
+an interrupted writer and lockfile changes. Both use scripted tasks by default.
+
+**Local result with dependency matching:** all three warm waves reused five
+worktrees with zero npm installs and zero new virtual environments. Ten tasks
+took 18.46 s with Twiggle, 22.59 s with fresh Git and 15.45 s with the manual
+pool (three-trial medians). Twiggle still used more peak host memory.
+See [timings, disk and memory](benchmarks/relay.md#dependency-matching-results).
+
 ## Launch an agent and resume its conversation
 
 From Twiggle's root, point `-C` at a trusted local project. For example:
@@ -268,6 +296,9 @@ writer needs its own preview. The port check cannot verify application data.
 
 ### Choosing a base and checkout
 
+- For a mixed repo, pass `--needs node`, `--needs python` or `--needs node,python`
+  to `acquire` or `start`. A Python task prefers a Python-only environment over
+  a combined one. Twiggle can still return a cold slot if nothing matches.
 - Add `--cold` for syntax-only or documentation tasks. It uses an unprepared
   slot or creates one when possible so another task can reuse the warm one.
 - Use `--fresh` to request a new managed checkout when an existing setup is
@@ -283,6 +314,23 @@ writer needs its own preview. The port check cannot verify application data.
 - Existing developer or host-managed checkouts are protected from automatic reuse.
   If a host already allocated a dedicated worktree, the skill can direct the agent
   to use that checkout under the host's lifecycle instead of allocating another.
+
+### Record just the dependencies a task needs
+
+For a Python task in a mixed repository that uses uv and a root `.venv/`:
+
+```sh
+task=$(./twiggle -C "$repo" acquire task/api --owner codex:api --needs python)
+lease=$(echo "$task" | python3 -c 'import json,sys; print(json.load(sys.stdin)["lease"])')
+./twiggle -C "$repo" run --prepare-part python "$lease" -- uv sync --locked
+./twiggle -C "$repo" check "$lease"
+```
+
+`matching_components` should include `python`. A project-specific frontend
+install can use `run --prepare-part node` for root `node_modules/`. Eligible
+`deps` installs record Node automatically. Use `run --prepare` only for a
+complete setup. A partial setup leaves `preparation_matches` false even if
+the requested component matches. Verify the actual dependencies before use.
 
 ## Give the skill to an agent
 
@@ -314,7 +362,7 @@ explicit `start` launcher when Twiggle should select the directory first.
 | Resource | Policy |
 | --- | --- |
 | Source | Up to eight managed slots per clone, created on demand beside the main checkout in `.twiggle-<hash>/`. One active reservation per slot. |
-| Dependencies | Prefer a slot with a successful `run --prepare` and matching committed manifests, lockfiles and toolchain pins. Keep recognized ignored cache directories in place. |
+| Dependencies | Match requested components to recorded setup, committed inputs, local tool context and directory identity. Keep recognized ignored cache directories in place. |
 | Environment profile | Discover common Node, Python, Go, Rust, Ruby, Java, PHP, Compose and Docker files; cache script names and a fingerprint of setup inputs on acquisition. |
 | Runtime | Up to three concurrent `run --live` commands per clone. Each gets a `TWIGGLE_SLOT` number (1–3). One foreground command at a time per checkout. |
 | State | Cooperating apps get per-run local database and cache paths, a namespace, and OS port allocation. |

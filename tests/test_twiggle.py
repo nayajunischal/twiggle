@@ -359,6 +359,23 @@ class Workspaces(RepoCase):
         self.assertFalse(self.cli("check", third["lease"])["preparation_matches"])
 
     @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
+    def test_python_only_peer_does_not_trigger_npm_snapshot(self):
+        self.npm_fixture()
+        (self.repo / "uv.lock").write_text("version = 1\n")
+        (self.repo / ".gitignore").write_text("node_modules/\n.venv/\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "Mixed project")
+        self.acquire("python-only", "--needs", "python")
+        task = self.acquire("mixed", "--needs", "node,python")
+        lease = task["lease"]
+        self.assertFalse(self.cli("deps", lease)["published"])
+        self.cli("run", "--prepare-part", "python", lease, "--", sys.executable, "-c",
+                 "from pathlib import Path; Path('.venv').mkdir(); Path('.venv/pyvenv.cfg').touch()")
+        self.assertEqual(self.cli("deps", lease)["action"], "reused")
+        self.assertEqual(self.cli("check", lease)["matching_components"], ["node", "python"])
+        self.assertFalse(self.cli("check", lease)["preparation_matches"])
+
+    @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
     def test_solo_install_skips_snapshot_and_preserves_incompatible_trees(self):
         self.npm_fixture()
         self.acquire("syntax", "--cold")

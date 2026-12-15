@@ -47,6 +47,10 @@ request and returns host JSON. Keep handles and host output private.
    returned branch and path against the task. If the lease is invalid, stop using that
    path immediately, even if it exists. Recover from the preserved task branch.
 4. For new independent edits, use `twiggle acquire task/short-name --owner tool:session-id`.
+   For a mixed project, choose `--needs node` for frontend tasks, `--needs python`
+   for backend tasks or `--needs node,python` for both. These preferences also
+   work with `start`. Use `--cold` for source-only work. Base the choice on
+   the checks you will run, not on which agent is writing.
    Choose a fresh branch and a unique session label. The default base is the fetched
    default branch of origin, or local main/master for repositories without origin.
    Use `--base REF` for an explicitly selected local commit, stacked work, or offline use.
@@ -77,7 +81,10 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   `preparation_matches` means a prior setup succeeded with matching committed inputs.
   Check the actual interpreter, package versions, paths and relevant artifacts before
   relying on it. For required setup use `twiggle run --prepare LEASE -- PROGRAM ARGS...`.
-  Only mark a complete, successful dependency setup. For partial setup use plain `run`.
+   Only mark complete setup with `--prepare`. Use `run --prepare-part node` for
+   setup limited to root `node_modules/`, or `run --prepare-part python` for
+   root `.venv/`. For other partial layouts use plain `run`. Compare `check`'s
+   `matching_components` with `requested_components`. Revalidate even on a hit.
   Use the project's locked install and package cache; never link writable dependency
   directories between agents. A changed lockfile or toolchain requires revalidation.
 - **Parallel npm tasks:** if the project has a single portable root package, committed

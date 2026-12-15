@@ -22,6 +22,7 @@ Allocating those resources separately is the main design decision.
 | What happens during a parallel batch, patch check or interrupted session? | [Use cases and recovery](use-cases.md) |
 | What should the coding agent do? | [Portable agent skill](../skills/twiggle/SKILL.md) |
 | How much work does it save? | [Benchmark setup, historical results and raw measurements](../benchmarks/README.md) |
+| Can I test a multi-service stack in isolation? | [Relay application](../examples/relay/) and [three-way benchmark](../benchmarks/relay.md) |
 
 ## Why a pool of ordinary Git worktrees?
 
@@ -58,7 +59,8 @@ every participating writer following the lease protocol.
 | 2. Dependency and runtime isolation | Implemented | npm snapshots, parallel Git transitions, live permits, port discovery, local SQLite/cache paths, scratch patch checks and the Finch benchmark. |
 | 3. Adaptive pool | Implemented | Demand-based installs, prewarming, disk-aware retention, whole-directory APFS clones, preview reuse on the same lease and usage counters. |
 | 4. Agent integration | Terminal clients validated | Four launchers, private handles, optional native callbacks, conversation resume, desktop closure confirmation, `status`, `doctor` and five concurrent [signed-in sessions](../benchmarks/README.md#signed-in-client-validation). |
-| 5. Multi-service validation | Planned | A disposable React/Python system with PostgreSQL, Redis, Docker Compose and migrations, exercised by multiple actual agent hosts. |
+| 5. Multi-service validation | Dependency matching validated | [Relay](../examples/relay/) exercises React, FastAPI, PostgreSQL, Redis, Celery and migrations. Five signed-in sessions and the isolation checks passed. |
+| 6. Service reuse | Next experiment | Measure shared service startup with task-private state and the same isolation and recovery checks. |
 
 ### Phase 4 work still to validate
 
@@ -74,22 +76,19 @@ every participating writer following the lease protocol.
   it. The Phase 3 Mac run acquired all five warm slots in about 305 ms,
   below the 500 ms target.
 
-### Phase 5 validation plan
+### Phase 5 validation
 
-Build the next fixture outside existing development environments. Start
-with seeded, disposable data. Give each live task a distinct database or
-schema, Redis key prefix, service ports and Compose project identity. Verify
-isolation before running migrations. Exercise one frontend-only change, one
-backend-only change, two independent previews and one review or syntax
-check. Repeat with a changed lockfile, an interrupted writer, a running
-worker and a conflicting migration.
+The [Relay benchmark](../benchmarks/relay.md) uses disposable Git repos,
+synthetic tickets and a separate Compose project per database. Only the
+full application starts Redis and Celery. An additional isolation pass
+starts two full applications and checks that neither can retrieve the
+other's queued result. It also checks interruptions, conflicting migrations
+and invalidation after a lockfile change.
 
-Measure cold and warm elapsed time, child CPU, sampled peak RSS, actual
-dependency allocation where supported, install counts, readiness and cleanup
-costs against fresh worktrees. Report setup ahead of dispatch separately.
-Require zero leaked writes between applications, no changes to protected
-checkouts, no duplicate writer assignments and recovery of every saved
-branch before trying an existing project.
+The adoption criteria are zero leaked writes, no changes to protected
+checkouts, no duplicate writer assignments, clean service teardown and
+recovery of every saved branch. Compare elapsed time, CPU, memory, disk
+and dependency work against both baselines before trying an existing project.
 
 ## Evidence so far
 
@@ -98,6 +97,12 @@ In the [Phase 3 comparison](../benchmarks/README.md#phase-3-results-on-apple-sil
 fresh Git worktrees. The 67-package fixture took 5.39 s versus 5.11 s.
 Those are macOS/APFS measurements with a populated npm cache. They exclude
 model inference and do not predict all projects or filesystems.
+
+The [Phase 5 Relay rerun](../benchmarks/relay.md#dependency-matching-results)
+matched Node and Python dependencies separately. Every second wave avoided
+reinstalling npm packages or creating Python environments. For ten tasks
+Twiggle took 18.46 s, fresh Git 22.59 s and manual reuse 15.45 s. Peak host
+memory remained higher than either baseline.
 
 The [tests](../tests/) cover repository protection, leases, concurrency,
 failed transitions, interrupted launches, isolated dependency copies and

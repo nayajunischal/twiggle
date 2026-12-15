@@ -15,7 +15,9 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import agents
+import components
 from discovery import (
+    COMPONENTS,
     Refused,
     changes,
     describe,
@@ -59,7 +61,7 @@ def environment(reg, root, clean_base=None):
     summary = clean_base or profile(root, "HEAD")
     cache = reg.home / "profile.json"
     saved = json.loads(cache.read_text()) if cache.exists() else {}
-    if saved.get("fingerprint") != summary["fingerprint"]:
+    if saved.get("fingerprint") != summary["fingerprint"] or "component_fingerprints" not in saved:
         saved = describe(root, summary)
         if clean_base:
             write_json(cache, saved)
@@ -106,9 +108,11 @@ def inventory(reg, cleanup=False):
         known.add(slot["path"])
         row = {name: slot.get(name) for name in ("path", "branch", "owner", "updated")}
         row.update(id=key, kind="borrowed" if slot.get("borrowed") else "pool")
+        row["recorded_components"] = sorted(slot.get("components", {}))
         try:
             if slot.get("lease"):
                 reg.find_lease(slot["lease"])
+                row["requested_components"] = slot.get("needs", [])
                 if slot.get("agent"):
                     row["agent"] = agents.public_state(reg, key, slot)
                 row["state"] = "running" if reg.busy(key) else "reserved"
@@ -132,35 +136,46 @@ def inventory(reg, cleanup=False):
     return slots
 
 
-def choose(reg, fingerprint, primary, skipped, *, handoff=False, cold=False, fresh=False):
+def choose(reg, summary, primary, skipped, *, handoff=False, cold=False, fresh=False, needs=()):
     if handoff:
         path = str(reg.root)
         if any(slot["path"] == path for slot in reg.slots.values()):
             raise Refused("checkout already registered; use its lease")
         return secrets.token_hex(8), {"path": path, "borrowed": True}, "handoff"
 
-    context = npm_context()
+    fingerprint = summary["fingerprint"]
+    requested = set(needs)
+    contexts = components.contexts() if requested else {"node": npm_context()}
 
     def rank(slot):
+        warm = bool(slot.get("prepared") or slot.get("npm_key") or slot.get("components"))
         if cold:
-            return int(not (slot.get("prepared") or slot.get("npm_key")))
+            return (int(not warm), -len(slot.get("components", {})))
+        if slot.get("npm_key") and (
+            slot.get("npm_fingerprint", slot.get("prepared")) != fingerprint
+            or slot.get("npm_context", contexts["node"]) != contexts["node"]
+        ):
+            return None
+        if requested:
+            matches = components.matching(slot, summary, contexts)
+            # Prefer a narrow match to consuming a full stack for one ecosystem.
+            # On a miss, protect unrelated warm slots when a blank one is free.
+            return (len(requested & matches), -len(matches - requested), int(not warm))
         if slot.get("npm_key"):
-            if (slot.get("npm_fingerprint", slot.get("prepared")) != fingerprint
-                    or slot.get("npm_context", context) != context):
-                return -1
-            return 3
+            return (3,)
         if slot.get("prepared") == fingerprint:
-            return 2
-        return int(not slot.get("prepared"))
+            return (2,)
+        return (int(not slot.get("prepared")),)
 
     size = sum(not s.get("borrowed") for s in reg.slots.values())
     if not fresh:
-        candidates = [(k, s) for k, s in reg.slots.items() if k not in skipped and
-                      not (s.get("lease") or s.get("pending") or s.get("borrowed")) and rank(s) >= 0]
+        candidates = [(score, s["updated"], k) for k, s in reg.slots.items() if k not in skipped and
+                      not (s.get("lease") or s.get("pending") or s.get("borrowed"))
+                      and (score := rank(s)) is not None]
         if candidates:
-            key, slot = max(candidates, key=lambda item: (rank(item[1]), item[1]["updated"]))
-            if not cold or rank(slot) or size >= POOL_LIMIT:
-                return key, slot, "reused"
+            score, _, key = max(candidates)
+            if not cold or score[0] or size >= POOL_LIMIT:
+                return key, reg.slots[key], "reused"
     if size >= POOL_LIMIT:
         raise Refused("pool full; inspect reservations and review blocked slots")
     key = secrets.token_hex(8)
@@ -176,7 +191,17 @@ def choose(reg, fingerprint, primary, skipped, *, handoff=False, cold=False, fre
 def create_worktree(reg, key, slot, base, branch=None):
     flags = ["--no-track", "-b", branch] if branch else ["--detach"]
     path = Path(slot["path"])
-    git(reg.root, "worktree", "add", *flags, str(path), base)
+    # Another add may be between creating its admin directory and writing
+    # commondir. Never replay a transition with evidence of our own writes.
+    for attempt in range(3):
+        try:
+            git(reg.root, "worktree", "add", *flags, str(path), base)
+            break
+        except Refused as error:
+            if (attempt == 2 or "/commondir: No such file or directory" not in str(error)
+                    or os.path.lexists(path) or (branch and git(reg.root, "branch", "--list", branch))):
+                raise
+            time.sleep(0.025 * (attempt + 1))
     gitdir = Path(git(path, "rev-parse", "--absolute-git-dir"))
     (gitdir / f"{reg.home.name}-id").write_text(key)
     slot["gitdir"] = str(gitdir)
@@ -191,6 +216,9 @@ def acquire(reg, args):
     base = resolve(reg.root, args.base) if args.base else default_base(reg)
     summary = profile(reg.root, base)
     fingerprint = summary["fingerprint"]
+    needs = args.needs or []
+    if not set(needs).issubset(summary["component_fingerprints"]):
+        raise Refused("requested component has no recognized setup inputs at the selected base")
     primary = Path(next(iter(worktrees(reg.root))))
     skipped = set()
     token = secrets.token_hex(16)
@@ -198,11 +226,11 @@ def acquire(reg, args):
         with reg.locked():
             if any(s.get("lease") and s["branch"] == branch for s in reg.slots.values()):
                 raise Refused("task branch is already reserved")
-            key, candidate, action = choose(reg, fingerprint, primary, skipped, handoff=args.handoff,
-                                            cold=args.cold, fresh=args.fresh)
+            key, candidate, action = choose(reg, summary, primary, skipped, handoff=args.handoff,
+                                            cold=args.cold, fresh=args.fresh, needs=needs)
             previous = reg.slots.get(key)
             slot = dict(candidate, branch=branch, owner=args.owner, lease=token,
-                        updated=int(time.time()), base=base, setup=fingerprint, cold=args.cold)
+                         updated=int(time.time()), base=base, setup=fingerprint, cold=args.cold, needs=needs)
             if args.action == "start":
                 slot["agent"] = args.agent
             pending = reg.begin(key, slot, "acquire")
@@ -247,8 +275,7 @@ def acquire(reg, args):
         slot.pop("prepared", None)
     reg.finish(key, pending, slot)
     return {"action": action, "id": key, "path": str(path), "lease": token,
-            "branch": branch, "base": base, "profile": env,
-            "preparation_matches": slot.get("prepared") == fingerprint}
+            "branch": branch, "base": base, "profile": env, **components.report(slot, env)}
 
 
 def check(reg, token):
@@ -257,8 +284,7 @@ def check(reg, token):
     running = reg.busy(key)
     return {"id": key, "path": slot["path"], "branch": slot["branch"], "profile": env,
             "agent": agents.public_state(reg, key, slot),
-            "preparation_matches": not env["modified_inputs"] and
-            slot.get("prepared") == env["fingerprint"], "running": running,
+            **components.report(slot, env), "running": running,
             "live": discover_live(reg, key, slot) if running else None}
 
 
@@ -293,6 +319,7 @@ def release(reg, token):
     agent = slot.pop("agent", None)
     if not borrowed:
         slot.update(lease=None, owner=None, updated=int(time.time()), head=info["HEAD"])
+        slot.pop("needs", None)
         slot.pop("npm_used", None)
     reg.finish(key, pending, None if borrowed else slot)
     result = {"action": "restored" if borrowed else "released", "id": key,
@@ -316,10 +343,11 @@ def release(reg, token):
 def run(reg, args):
     if not args.command:
         raise Refused("supply a command after --")
+    preparing = args.prepare or args.prepare_part
     with ExitStack() as stack:
         env = os.environ.copy()
         descriptors = []
-        with reg.locked(read_only=not args.prepare):
+        with reg.locked(read_only=not preparing):
             key, slot = reg.find_lease(args.lease)
             path = Path(slot["path"])
             env["PWD"] = str(path)
@@ -334,11 +362,13 @@ def run(reg, args):
             descriptors.append(stack.enter_context(running).fileno())
             if args.live or args.reuse_live:
                 descriptors.append(start_live(reg, stack, key, path, env, launch))
-            if args.prepare:
+            if preparing:
                 before = environment(reg, path)
                 if before["modified_inputs"] or not before["inputs"]:
                     raise Refused("preparation requires committed, recognized setup inputs")
-                reg.begin_setup(slot)
+                if args.prepare_part and args.prepare_part not in before["component_fingerprints"]:
+                    raise Refused("no recognized setup inputs for this component")
+                reg.begin_setup(slot, args.prepare_part)
         # Keep only the workspace and optional live permit locked while the child runs.
         if args.patch:
             from verification import patched_checkout
@@ -346,13 +376,15 @@ def run(reg, args):
             path = stack.enter_context(patched_checkout(slot, reg.trees[str(path)], args.patch))
             env["PWD"] = str(path)
         result = subprocess.run(args.command, cwd=path, env=env, pass_fds=descriptors, check=False)
-        if args.prepare and result.returncode == 0:
+        if preparing and result.returncode == 0:
             with reg.locked():
                 _, slot = reg.find_lease(args.lease)
                 after = environment(reg, path)
                 if after["fingerprint"] != before["fingerprint"] or after["modified_inputs"]:
                     raise Refused("setup inputs changed during preparation; not recorded")
-                slot["prepared"] = after["fingerprint"]
+                components.record(slot, after, args.prepare_part)
+                if args.prepare:
+                    slot["prepared"] = after["fingerprint"]
                 reg.save()
         return result.returncode
 
@@ -429,7 +461,7 @@ def prewarm(reg, args):
             if pressure(reg.root):
                 raise Refused("low disk space; stopping prewarm")
             with reg.locked():
-                key, candidate, action = choose(reg, fingerprint, primary, seen)
+                key, candidate, action = choose(reg, summary, primary, seen)
                 seen.add(key)
                 previous = reg.slots.get(key)
                 slot = dict(candidate, branch=None, owner=None, lease=None,
@@ -559,6 +591,7 @@ def main():
     claim.add_argument("--base", help="use a local revision instead of fetching origin HEAD")
     allocation = claim.add_mutually_exclusive_group()
     allocation.add_argument("--cold", action="store_true", help="prefer unprepared slots for source-only work")
+    allocation.add_argument("--needs", type=components.needs, help="prefer prepared node, python or node,python")
     allocation.add_argument("--fresh", action="store_true", help="allocate a new slot without reusing files")
     allocation.add_argument("--handoff", action="store_true", help="explicitly lend the current checkout")
     commands.add_parser("check", help="validate a reservation before editing").add_argument("lease")
@@ -572,6 +605,7 @@ def main():
     task = commands.add_parser("run", help="run one foreground command in a reserved checkout")
     flags = task.add_mutually_exclusive_group()
     flags.add_argument("--prepare", action="store_true", help="record successful dependency setup")
+    flags.add_argument("--prepare-part", choices=COMPONENTS, help="record just one prepared dependency tree")
     flags.add_argument("--live", action="store_true", help="reserve one of three local runtime slots")
     flags.add_argument("--reuse-live", action="store_true",
                        help="reuse a matching preview on this lease, or start it in the foreground")

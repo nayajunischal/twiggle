@@ -45,7 +45,7 @@ selected `scripts` by name, and `modified_inputs`. A matching
 ## Agent lifecycle
 
 ```text
-start HOST BRANCH [--base REF] [--fresh] [--cold | --npm] [--reserve-only | --hooks] [--once] [--prompt TEXT]
+start HOST BRANCH [--base REF] [--fresh] [--cold | --npm | --needs PARTS] [--reserve-only | --hooks] [--once] [--prompt TEXT]
 resume LEASE [--npm] [--hooks] [--conversation] [--once] [--prompt TEXT]
 pause LEASE --closed
 ```
@@ -53,7 +53,8 @@ pause LEASE --closed
 - **`start`** acquires a private managed slot. When launching a host, it prints
   the branch, path and private `@` handle on stderr before setup. The host
   inherits the terminal. `--npm` requests `deps` before launch. `--cold` prefers a
-  source-only slot. `--fresh` bypasses reuse. No flag lends the primary checkout.
+  source-only slot. `--needs` selects compatible components as for `acquire`.
+  `--fresh` bypasses reuse. No flag lends the primary checkout.
 - **`--reserve-only`** skips host execution and the executable check. It
   returns the acquisition JSON with `host` and `session` instead of a raw
   lease. With `--npm`, it also performs setup and includes `deps`. The
@@ -85,7 +86,7 @@ See [host commands, limitations and recovery](agent-launchers.md).
 ## Workspace lifecycle
 
 ```text
-acquire BRANCH --owner OWNER [--base REF] [--cold | --fresh | --handoff]
+acquire BRANCH --owner OWNER [--base REF] [--cold | --needs PARTS | --fresh | --handoff]
 check LEASE
 release LEASE
 ```
@@ -94,6 +95,18 @@ release LEASE
 by default, without pulling into a local branch. Without `origin` they use
 local `main`, then `master`. A failed fetch stops the operation. `--base`
 skips the fetch. `prewarm` also needs a ref preserving that commit.
+
+`--needs node`, `--needs python` or `--needs node,python` ranks candidates
+by matching components, breaking ties in favor of fewer unrequested components.
+The selected revision must contain recognized inputs for each request.
+This is a preference, not a guarantee or an install command. If the pool
+has no exact match, a partial or cold checkout can still be assigned.
+
+`acquire`, `start --reserve-only` and `check` report `requested_components`
+and `matching_components` as lists. Match results describe recorded setup
+at the time of the check. Run `check` again after preparation. `status --json`
+and `inspect` show historical `recorded_components` per slot and requests
+on active leases. The inventory alone does not verify compatibility.
 
 `acquire` returns `action` (`created`, `reused` or `handoff`), `id`, `path`,
 `lease`, `branch`, `base`, `profile` and `preparation_matches`. `--handoff`
@@ -114,7 +127,7 @@ checkout's original branch or detached commit. It returns the `id`, `branch`,
 ```text
 deps LEASE [--strategy auto|snapshot]
 prewarm [--base REF] [--count N]
-run [--prepare | --live | --reuse-live | --patch FILE] LEASE -- PROGRAM [ARG ...]
+run [--prepare | --prepare-part PART | --live | --reuse-live | --patch FILE] LEASE -- PROGRAM [ARG ...]
 ```
 
 `deps` supports a single committed root npm package with a v2/v3 lockfile,
@@ -139,10 +152,16 @@ can run per lease. The options are mutually exclusive.
 | Mode | Behavior |
 | --- | --- |
 | Default | Run the requested command without recording preparation. |
-| `--prepare` | Clear the old setup mark. Record successful complete setup only if recognized committed inputs remain unchanged. |
+| `--prepare` | Clear the old setup marks. Record successful complete setup and identifiable Node and Python directories only if recognized committed inputs remain unchanged. |
+| `--prepare-part node` or `--prepare-part python` | Clear the selected mark and whole-project success before running. Record that component on success. Requires a real root `node_modules/` or `.venv/` with `pyvenv.cfg`, respectively. |
 | `--patch FILE` | Apply a source-only Git diff to a temporary clone of a clean managed task with matching `deps`. Copy private dependencies. Reject setup changes, links and submodules. Resolve `FILE` from the caller's directory. |
 | `--live` | Hold one of three live permits and provide the [runtime environment](architecture.md#live-runtime). |
 | `--reuse-live` | Start when idle. If busy, return `{"action":"reused","live":...}` only for a compatible, reachable preview on this lease. |
+
+Use `--prepare-part` only for commands that set up that component alone.
+Two successful partial setups do not certify a complete environment. A
+Node-specific custom setup also clears Twiggle's managed npm ownership
+metadata; use `deps` directly for compatible npm snapshots.
 
 ## Cleanup
 

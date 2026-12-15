@@ -9,8 +9,8 @@ from pathlib import Path
 
 from discovery import Refused, git, worktrees
 
-SETUP_FIELDS = ("prepared", "npm_key", "npm_inode", "npm_stamp", "npm_fingerprint",
-                "npm_context", "npm_used")
+NPM_FIELDS = ("npm_key", "npm_inode", "npm_stamp", "npm_fingerprint", "npm_context", "npm_used")
+SETUP_FIELDS = ("prepared", "components", *NPM_FIELDS)
 
 
 def write_json(path, value):
@@ -103,10 +103,16 @@ class Registry:
         write_json(self.file, {"version": 1, "slots": self.slots, "npm_demand": self.history,
                                "deps_totals": self.totals})
 
-    def begin_setup(self, slot):
+    def begin_setup(self, slot, part=None):
         """An interrupted or failed install must not inherit a previous success."""
-        for field in SETUP_FIELDS:
-            slot.pop(field, None)
+        slot.pop("prepared", None)
+        if part is None:
+            slot.pop("components", None)
+        else:
+            slot.get("components", {}).pop(part, None)
+        if part in (None, "node"):
+            for field in NPM_FIELDS:
+                slot.pop(field, None)
         self.save()
 
     def begin(self, key, slot, operation):

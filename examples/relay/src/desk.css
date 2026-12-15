@@ -1,0 +1,67 @@
+* { box-sizing: border-box; }
+body, h1, h2, p, ol { margin: 0; }
+h1, h2, strong { font-weight: 600; }
+h1 { font-size: var(--display); letter-spacing: -.045em; line-height: 1.1; }
+h2 { font-size: var(--heading); line-height: 1.25; }
+button, input { font: inherit; color: inherit; border: 1px solid var(--rule); border-radius: var(--corner); }
+button { min-height: 44px; padding: var(--s2) var(--s4); background: transparent; cursor: pointer; font-weight: 600; }
+button:hover:enabled { border-color: currentColor; }
+button:disabled { cursor: default; opacity: .6; }
+:focus-visible { outline: 3px solid var(--signal); outline-offset: 3px; }
+.primary { color: var(--sheet); background: var(--ink); border-color: var(--ink); }
+.new { background: var(--signal); border-color: transparent; }
+.wrap { max-width: 74rem; width: 92%; margin: auto; }
+.bar { background: var(--ink); color: var(--sheet); }
+.bar .wrap, .bar strong, .title, header, footer, .filters { display: flex; align-items: center; gap: var(--s3); }
+.bar .wrap { padding-block: var(--s3); gap: var(--s5); }
+.bar strong { font-size: var(--heading); }
+.bar svg { color: var(--signal); }
+.bar span { border-left: 1px solid var(--muted); padding-left: var(--s5); }
+.bar button { margin-left: auto; border-color: var(--muted); }
+.title, header { justify-content: space-between; }
+.title { padding: var(--s7) 0 var(--s6); }
+.columns { display: grid; grid-template-columns: minmax(0, 2.35fr) minmax(17rem, 1fr); gap: var(--s7); padding-bottom: var(--s7); }
+.filters { border-bottom: 2px solid var(--ink); gap: var(--s5); }
+.filters button { padding-inline: 0; border: none; color: var(--muted); border-radius: 0; }
+.filters [aria-pressed=true] { color: var(--ink); box-shadow: inset 0 -4px var(--signal); }
+.filters span, .number, .label { font: 500 var(--small)/1.4 var(--mono); }
+.filters span { margin-left: var(--s1); }
+article { display: grid; align-items: center; grid-template-columns: auto 1fr auto; gap: var(--s5); border-bottom: 1px solid var(--rule); padding-block: var(--s5); }
+article h2 { font-size: 1.125rem; margin-top: var(--s1); }
+article, li { overflow-wrap: anywhere; }
+.number, .client, .sheet p, .label { color: var(--muted); }
+.client { font-size: .9375rem; }
+.urgent { color: var(--urgent); font-size: var(--small); }
+.client .urgent { margin-left: var(--s3); }
+.client .urgent::before { content: "● "; }
+article button { font-size: .875rem; }
+article button:hover:enabled { color: var(--resolved); background: var(--sheet); }
+.sheet { padding: var(--s5); background: var(--sheet); border: 1px solid var(--rule); border-top: 5px solid var(--signal); }
+header { border-bottom: 1px dashed var(--rule); padding-bottom: var(--s3); margin-bottom: var(--s5); }
+.label { text-transform: uppercase; letter-spacing: .09em; }
+.sheet p, section p, [role=alert] { margin-block: var(--s4); }
+.sheet button { width: 100%; margin-top: var(--s2); }
+.sheet [role=status]:not(:empty) { margin-top: var(--s3); }
+ol { list-style: none; padding: 0 0 var(--s3); }
+li { border-top: 1px dashed var(--rule); padding-block: var(--s3); font-size: .9375rem; }
+dialog { border: 0; padding: var(--s6); background: var(--sheet); color: inherit; width: min(92%, 28rem); }
+dialog::backdrop { background: #20241f88; }
+form { display: grid; gap: var(--s4); }
+input:not([type=checkbox]) { display: block; width: 100%; padding: var(--s3); margin-top: var(--s1); }
+input[type=checkbox] { accent-color: var(--ink); }
+footer { justify-content: end; }
+[role=alert] { color: var(--urgent); }
+.sr { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+@media (max-width: 52rem) {
+  .columns { grid-template-columns: 1fr; gap: var(--s6); }
+  .title { padding-block: var(--s5); }
+}
+@media (max-width: 34rem) {
+  .bar span { display: none; }
+  .title, .filters { gap: var(--s2); }
+  .filters { justify-content: space-between; font-size: .9rem; }
+  .filters span { margin-left: 0; }
+  article { grid-template-columns: 1fr auto; gap: var(--s1) var(--s3); padding-block: var(--s4); }
+  article button { grid-column: 2; grid-row: 1 / 3; }
+  button { padding-inline: var(--s3); }
+}
