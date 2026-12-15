@@ -680,6 +680,7 @@ def doctor(reg, report):
 def main():
     parser = argparse.ArgumentParser(prog="twiggle", description=__doc__)
     parser.add_argument("-C", dest="directory", default=".", help="target Git checkout")
+    parser.add_argument("--timings", action="store_true", help="report command, child and lock timings on stderr")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("demo", help="try two tasks in a disposable offline repository")
     commands.add_parser("inspect", help="read-only inventory and environment discovery")
@@ -739,6 +740,10 @@ def main():
     cleanup.add_argument("--remove", metavar="ID")
     cleanup.add_argument("--apply", action="store_true", help="retire eligible idle slots")
     args = parser.parse_args()
+    if args.timings:
+        from timings import enable
+
+        enable(args.action)
     if args.action == "demo":
         from demo import demonstrate
 

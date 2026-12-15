@@ -1,0 +1,78 @@
+"""Opt-in, process-local CLI instrumentation. Never log argv, paths or program output."""
+
+import atexit
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import time
+
+GIT = {"branch", "cat-file", "check-ignore", "check-ref-format", "checkout", "clone", "fetch", "for-each-ref",
+       "ls-files", "ls-tree", "remote", "rev-parse", "status", "switch", "worktree", "apply", "--version"}
+TOOLS = {"docker", "du", "lsof", "node", "npm", "ps", "sysctl", "xcrun"}
+PREFIX = "twiggle-timing: "
+
+
+def label(argv):
+    if not isinstance(argv, (tuple, list)) or not argv:
+        return "program"
+    name = os.path.basename(os.fsdecode(argv[0]))
+    if name == "git" and len(argv) > 4 and tuple(argv[1:3]) == ("--no-optional-locks", "-C"):
+        return "git." + argv[4] if argv[4] in GIT else "git"
+    return name if name in TOOLS else "program"
+
+
+def enable(action):
+    """Installed only in a one-shot CLI (or guardian), after argument parsing."""
+    start = time.perf_counter_ns()
+    events = []
+
+    def record(name, began):
+        events.append([name, round((began - start) / 1e6, 3), round((time.perf_counter_ns() - began) / 1e6, 3)])
+
+    class Child(subprocess.Popen):
+        def __init__(self, args, *more, **kwargs):
+            self.began = time.perf_counter_ns()
+            self.name = label(args)
+            try:
+                super().__init__(args, *more, **kwargs)
+            except OSError:
+                record(self.name, self.began)
+                raise
+
+        def finished(self, code):
+            if code is not None and self.began is not None:
+                record(self.name, self.began)
+                self.began = None
+            return code
+
+        def wait(self, *args, **kwargs):
+            return self.finished(super().wait(*args, **kwargs))
+
+        def poll(self):
+            return self.finished(super().poll())
+
+    def timed(name, call):
+        def invoke(*args, **kwargs):
+            began = time.perf_counter_ns()
+            try:
+                return call(*args, **kwargs)
+            finally:
+                record(name, began)
+        return invoke
+
+    # run(), check_output() and all direct Popen uses share the same factory.
+    # No environment variables, persistent hooks or changes to child interpreters.
+    subprocess.Popen = Child
+    fcntl.flock = timed("flock", fcntl.flock)
+    os.fsync = timed("fsync", os.fsync)
+
+    @atexit.register
+    def report():
+        data = {"action": action, "elapsed_ms": round((time.perf_counter_ns() - start) / 1e6, 3),
+                "events": sorted(events, key=lambda event: event[1])}
+        try:
+            print(PREFIX + json.dumps(data, separators=(",", ":")), file=sys.stderr, flush=True)
+        except OSError:
+            pass

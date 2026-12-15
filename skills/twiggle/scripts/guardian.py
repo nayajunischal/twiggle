@@ -20,7 +20,7 @@ def supervise(reg, args, env, key, launch, number, permit, running):
     """Hand off the locked descriptors, keeping the sole write end of a private pipe."""
     read, write = os.pipe()
     request = {"root": str(reg.root), "key": key, "lease": args.lease, "command": args.command,
-               "launch": launch, "services": args.services, "number": number,
+               "launch": launch, "services": args.services, "number": number, "timings": args.timings,
                "permit": permit.fileno(), "running": running.fileno(), "grace": args.orphan_grace or 30}
     with os.fdopen(write, "wb") as controller:
         try:
@@ -50,6 +50,11 @@ def terminate(app):
 
 
 def watch(controller, request):
+    if request["timings"]:
+        from timings import enable
+
+        enable("guardian")
+
     stopping = False
 
     def stop(*_):
