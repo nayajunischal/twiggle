@@ -96,6 +96,13 @@ both leases returned in sequence. A verifier's success covers only what
 it checked. If the second chat reports `review`, investigate the setting
 categories locally. Do not adopt the new record again.
 
+**If Claude reports Python or pyenv changes:** Stop before reserving.
+Compare how the two clients were launched. Use the same project-approved
+interpreter selection and import paths, then repeat read-only preflight.
+The [signed-in fixture](../benchmarks/README.md#signed-in-codex-to-claude-handoff)
+passed after aligning those settings. A project may depend on them, so
+do not remove settings just to obtain a match.
+
 ### Resource guard check
 
 **In the chat holding the backend reservation, before release:**

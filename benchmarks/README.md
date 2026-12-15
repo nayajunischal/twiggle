@@ -246,6 +246,40 @@ locks with controlled pressure signals. A known or unknown pressure signal
 blocked new setup and previews while an existing targeted test could run.
 The named-service case exercised declarations only, without Docker.
 
+### Signed-in Codex to Claude handoff
+
+On macOS, Codex CLI 0.177.4 (`exec`, workspace-write) and Claude Code
+2.1.347 (restricted print mode) each invoked a fixed fixture helper
+using installed pilot `655574b`. The helper ran the [pilot sequence](../docs/pilot.md#optional-legacy-verification-without-reinstalling)
+with the client's own session identity. This checks execution and
+receipt recovery, not whether a model selects the right commands unaided.
+The disposable clone used an ordinary `.git` directory. An initial
+`--separate-git-dir` fixture reported the metadata path as the first Git
+worktree and `work` refused to reserve from that checkout.
+
+`591e2fa` seeded one isolated Python environment with a pinned local
+module. Codex upgraded the legacy record with a trusted script checking
+the interpreter prefix, module location, version and behavior. On the
+first handoff Claude saw `review` in the Python and pyenv categories
+and stopped **before reserving**. For a fresh trial, both helpers omitted
+`PYTHONPATH` and `PYENV_ROOT` from their subprocess environments. This
+fixture needed neither setting. No matching rule or user shell changed.
+
+| Successful trial | Result | Helper wall | Child CPU | Max child RSS |
+| --- | --- | ---: | ---: | ---: |
+| Codex | `review` → `exact`, passed and released | 2.804 s | 1.618 s | 29.05 MiB |
+| Claude | `exact`, guarded test passed and released | 2.162 s | 1.420 s | 28.67 MiB |
+
+These are single observations from `current` through release and the
+final receipt check, excluding model time. CPU and RSS use the helper's
+`RUSAGE_CHILDREN`, not the entire host. Both clients recovered their
+own chat-bound handle, reused the same slot and ran the same script
+without installing. All 16 environment entries retained their identities,
+sizes and modification times; regular file contents matched. Allocation
+stayed at **32 KiB**. Both saw `ready` for the targeted test and `defer_live`
+for a full preview with no headroom and undeclared routing. The slot
+returned with zero live permits, no queue and the primary note intact.
+
 ## Routed preview validation
 
 ```sh
