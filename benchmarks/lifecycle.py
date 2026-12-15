@@ -122,6 +122,7 @@ def exercise(repo, env, args):
     if args.extra_branches:
         # Reproduce a long-lived clone without timing the creation of the refs.
         run(repo, env, "git", "config", "gc.auto", "0")
+        run(repo, env, "git", "config", "maintenance.auto", "false")
         base = run(repo, env, "git", "rev-parse", "HEAD")
         seeded = {f"refs/heads/history/{i}": base for i in range(args.extra_branches)}
         updates = "".join(f"create {ref} {oid}\n" for ref, oid in seeded.items())
@@ -183,6 +184,8 @@ def exercise(repo, env, args):
         history = run(repo, env, "git", "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/history")
         if dict(line.split() for line in history.splitlines()) != seeded:
             raise RuntimeError("Seeded branch history changed")
+        if not all((repo / ".git" / ref).is_file() for ref in seeded):
+            raise RuntimeError("Expected loose branches throughout the rotation")
     home = repo / ".git/twiggle"
     if (final["live"] or final["available"] != 8 or final["usage"]["processes"] or final["usage"]["scan"] != "ok"
             or any(home.glob("run-*")) or any(home.glob("*.ticket")) or (repo / "private.txt").read_text() != "protected"

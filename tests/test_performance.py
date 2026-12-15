@@ -66,8 +66,13 @@ class Performance(RepoCase):
         self.git("replace", task["base"], replacement)
         replaced = self.cli("check", task["lease"])["profile"]
         self.assertEqual(replaced["scripts"], {"package.json": ["start"]})
+        self.git("pack-refs", "--all")
+        self.assertEqual(self.cli("check", task["lease"])["profile"], replaced)
         self.git("replace", "-d", task["base"])
         self.assertEqual(self.cli("check", task["lease"])["profile"], task["profile"])
+        self.env["GIT_REPLACE_REF_BASE"] = "refs/custom/"
+        self.git("update-ref", "refs/custom/" + task["base"], replacement)
+        self.assertEqual(self.cli("check", task["lease"])["profile"], replaced)
 
     def test_branch_collisions_preserve_both_pooled_and_primary_checkouts(self):
         self.git("branch", "already")

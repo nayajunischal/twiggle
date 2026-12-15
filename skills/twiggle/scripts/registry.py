@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 from contextlib import contextmanager
+from functools import cached_property
 from pathlib import Path
 
 from discovery import Refused, digest, git, overlaps, preserved, profile, worktrees
@@ -37,16 +38,14 @@ class Registry:
         if any(os.getenv(key) for key in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE",
                                          "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY")):
             raise Refused("unset Git directory and index overrides first")
-        # One Git invocation also pins an explicit base. Replacement refs can
-        # change the contents of a commit without changing its object ID.
+        # One Git invocation also pins an explicit base.
         revision = ["--verify", "--end-of-options", f"{base}^{{commit}}"] if base is not None else []
         paths = git(directory, "rev-parse", "--path-format=absolute", "--show-toplevel",
-                    "--git-common-dir", "--glob=refs/replace/*", *revision).split("\n")
+                    "--git-common-dir", *revision).split("\n")
         self.resolved = paths.pop() if revision else None
-        self.cacheable = len(paths) == 2 and "GIT_REPLACE_REF_BASE" not in os.environ
         if len(paths) == 2:
             root, common = paths
-        else:  # Replacement refs, or paths containing newlines: disambiguate.
+        else:  # Paths containing newlines: disambiguate.
             root = git(directory, "rev-parse", "--show-toplevel")
             common = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
         self.root = Path(root)
@@ -61,11 +60,19 @@ class Registry:
             raise Refused("registry cannot be a symlink")
         self.file = self.home / "registry.json"
 
-    def committed(self, commit):
+    @cached_property
+    def cacheable(self):
+        # Replacement refs change content without changing a commit's ID.
+        # rev-parse --glob walks unrelated loose refs. Query just this namespace
+        # and only for commands that actually need to read or publish a cache.
+        return "GIT_REPLACE_REF_BASE" not in os.environ and not git(
+            self.root, "for-each-ref", "--count=1", "--format=%(refname)", "refs/replace/")
+
+    def committed(self, commit, *, for_publication=False):
         """One bounded cache of immutable inputs. Never cache refs or working files."""
-        if not self.cacheable:
-            return profile(self.root, commit)
         cache = self.home / "inputs.json"
+        if (not for_publication and not cache.exists()) or not self.cacheable:
+            return profile(self.root, commit)
         # Bump the format when manifest recognition or fingerprint semantics change.
         key = f"1:{commit}"
         try:

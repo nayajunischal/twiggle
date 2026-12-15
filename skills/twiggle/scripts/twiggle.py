@@ -74,8 +74,8 @@ def describe_base(reg, root, summary, *, publish=False):
         saved = json.loads(cache.read_text())
     except (OSError, ValueError):
         saved = {}
-    if (not reg.cacheable or not isinstance(saved, dict) or saved.get("fingerprint") != summary["fingerprint"]
-            or saved.get("component_fingerprints") != summary["component_fingerprints"]):
+    if (not isinstance(saved, dict) or saved.get("fingerprint") != summary["fingerprint"]
+            or saved.get("component_fingerprints") != summary["component_fingerprints"] or not reg.cacheable):
         saved = describe(root, summary)
         if publish and reg.cacheable:
             write_json(cache, saved)
@@ -255,7 +255,7 @@ def acquire(reg, args):
         raise Refused("use a literal new branch name")
     # switch -c and worktree add -b atomically reject existing branches.
     base = reg.resolved or default_base(reg)
-    summary = reg.committed(base)
+    summary = reg.committed(base, for_publication=True)
     fingerprint = summary["fingerprint"]
     needs = args.needs or []
     hint = args.task or getattr(args, "prompt", None)
@@ -530,7 +530,7 @@ def prewarm(reg, args):
         raise Refused("low disk space; skipping prewarm")
     base = reg.resolved or default_base(reg)
     preserved(reg.root, base, prewarmed=True)
-    summary = reg.committed(base)
+    summary = reg.committed(base, for_publication=True)
     fingerprint = summary["fingerprint"]
     if not {"package.json", "package-lock.json"}.issubset(summary["inputs"]):
         raise Refused("prewarm requires a committed root npm project")
