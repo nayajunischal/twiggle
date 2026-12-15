@@ -161,6 +161,10 @@ acquisition fell from 1,072 to 774 ms and median release from 732 to 602 ms
 against Phase 8.5 with timing enabled. All 288 branches survived. Both
 versions ran under CPU and memory pressure on one Mac.
 
+In [full-stack tests](benchmarks/performance.md#does-the-coordination-cost-pay-off),
+the 417-package project took 10.93 s for 15 tasks versus 29.79 s with
+fresh Git worktrees. The smaller 67-package project saved just 0.46 s.
+
 ## Launch an agent and resume its conversation
 
 From Twiggle's root, point `-C` at a trusted local project. For example:

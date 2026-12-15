@@ -150,6 +150,12 @@ control, median acquisition went from 1,072 to 774 ms and median release
 from 732 to 602 ms. The 95th-percentile release fell from 1,658 to 820 ms.
 The two phases used different runs on a shared machine.
 
+The [Phase 8.6 full-stack reruns](../benchmarks/performance.md#does-the-coordination-cost-pay-off)
+took 10.93 s versus 29.79 s for fresh Git on the large npm fixture.
+The small fixture was close at 10.08 s versus 10.54 s. Held Relay engines
+finished ten tasks in 16.05 s, compared with 17.75 s for manual pooling and
+22.12 s for fresh Git. The manual pool still used less host CPU and memory.
+
 The [tests](../tests/) cover repository protection, leases, concurrency,
 failed transitions, interrupted launches, isolated dependency copies and
 runtime limits. [Skill evaluation prompts](../skills/twiggle/evals/) cover

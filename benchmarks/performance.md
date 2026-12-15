@@ -105,6 +105,80 @@ their matching paths in the second wave. These trials compare inspection
 against unmodified Phase 8.5, not against the older Phase 6 baseline in
 the [original monorepo experiment](monorepo.md).
 
+## Does the coordination cost pay off?
+
+The following comparisons use Phase 8.6 with timing traces **off**. Each
+strategy starts with an empty pool and populated offline package caches.
+Elapsed and CPU columns are medians of three trials per strategy. Resource
+columns come from a separate pass, so sampling and disk walks do not
+inflate those timings. The scripted writers perform real setup, edits,
+commits, checks and teardown. They do not measure model inference.
+
+### Finch: five writers, three waves, two live previews
+
+[67 packages](performance-finch-macos.json) · [417 packages](performance-large-macos.json)
+· [Workload and resource methodology](README.md)
+
+| Fixture and approach | 15 tasks | Child CPU | Warm wave | Peak child RSS | APFS dependencies |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 67 packages, fresh Git | 10.54 s | 23.64 s | 2.83 s | 510 MiB | 50 MiB |
+| 67 packages, Twiggle | 10.08 s | 23.23 s | 2.99 s | 351 MiB | 13 MiB |
+| 417 packages, fresh Git | 29.79 s | 87.25 s | 10.04 s | 1,204 MiB | 466 MiB |
+| 417 packages, Twiggle | 10.93 s | 25.37 s | 2.46 s | 450 MiB | 116 MiB |
+
+Each Twiggle trial used five directories, one install, three private
+restores and eight in-place reuses. Fresh Git used 15 directories and 12
+installs. The large fixture saved **63% elapsed time and 71% child CPU**.
+The small fixture saved just 0.46 s at the median and its median warm wave
+was slower. The small-fixture totals overlap across trials. Warm time is
+the median of waves two and three across all runs. APFS allocation is the
+largest sample after deduplicating fully shared files. A release keeps
+reusable files; fresh Git removes each worktree.
+
+### Relay: five writers, two waves, three live commands
+
+[Five-strategy results](performance-relay-macos.json) · [Assignments](relay.md#five-simultaneous-assignments)
+· [Engine lifetimes](services.md)
+
+| Approach | 10 tasks | Child CPU | Starts | Peak child RSS | Container memory, wave 2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fresh Git + Compose | 22.12 s | 31.18 s | 8 | 575 MiB | 203 MiB |
+| Manual role pool + Compose | 17.75 s | 21.55 s | 8 | 583 MiB | 205 MiB |
+| Twiggle + Compose | 17.96 s | 27.99 s | 8 | 715 MiB | 203 MiB |
+| Twiggle + overlapping engines | 17.72 s | 28.30 s | 4 | 658 MiB | 115 MiB |
+| Twiggle + batch hold | 16.05 s | 26.93 s | 2 | 711 MiB | 182 MiB |
+
+The batch hold had the lowest median elapsed time: **27% below fresh Git**
+and **10% below the manual pool**. The manual pool had the lowest host
+child CPU and used less peak host RSS than any Twiggle strategy. Sharing
+only while commands overlapped had the lowest second-wave container
+memory. The engine samples are cgroup readings at verification, not peak
+Docker VM usage. Host RSS can double-count shared pages and host child
+CPU excludes the Docker engine. All five strategies used 285–290 MiB of
+dependency allocation in their separate resource runs.
+
+Every pooled strategy avoided new npm installs and Python environments in
+the second wave. The manual pool already knew the repeating role-to-path
+mapping. Twiggle chose paths and enforced lease, process and cleanup checks.
+The small difference between manual and overlapping elapsed times is not
+evidence that either is consistently faster.
+
+### Ten bursts with interruptions and a queue
+
+The [compressed day](performance-day-macos.json) preserved **60/60
+branches**, returned all six slots and completed ten queued checks. It
+took 88.64 s including a 15.10 s idle gap, with 54 reuses, 43 of 45 warm
+component hits and four container starts. Warm medians were 389 ms to
+acquire six slots, 1.59 s for startup and 2.01 s for a queued check including
+release. Peak sampled child RSS was 739 MiB; container memory ranged from
+115 to 138 MiB. The [seeded faults](day.md#workload) exercised interrupted
+writers, conflicting migrations and lockfile changes.
+
+Only memory pressure was flagged in these ten samples. The paired
+three-server rotation saw CPU **and** memory pressure. The 389 ms and
+774 ms medians describe different workloads and host conditions. The
+historical Phase 7 run is also a separate observation, not a paired control.
+
 ## Reproduce
 
 Run from the Twiggle root with populated npm and uv caches. See the
