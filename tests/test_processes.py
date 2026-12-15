@@ -1,0 +1,178 @@
+"""Real local listeners and live launch recovery, entirely inside disposable repos."""
+
+import json
+import os
+import select
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import unittest
+from contextlib import contextmanager
+
+from test_twiggle import CLI, RepoCase
+
+SERVER = """
+import json, os, pathlib, signal, socket, sys
+server = socket.socket()
+server.bind(("127.0.0.1", 0))
+server.listen()
+port = server.getsockname()[1]
+if "TWIGGLE_PORT_FILE" in os.environ:
+    pathlib.Path(os.environ["TWIGGLE_PORT_FILE"]).write_text(str(port))
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+print(json.dumps([os.getpid(), port]), flush=True)
+sys.stdin.read()
+"""
+
+
+class Lifecycle(RepoCase):
+    @contextmanager
+    def server(self, cwd, *prefix, wrapped=False):
+        command = [sys.executable, "-c", SERVER, "secret-flag"]
+        if wrapped:
+            command = [sys.executable, "-c", "import subprocess, sys; subprocess.run(sys.argv[1:])", *command]
+        with subprocess.Popen([*prefix, *command], cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              env=dict(self.env, PRIVATE_SETTING="private-value"), text=True) as proc:
+            try:
+                self.assertTrue(select.select([proc.stdout], [], [], 15)[0])
+                pid, port = json.loads(proc.stdout.readline())
+                yield proc, pid, port
+            finally:
+                proc.communicate(timeout=12)
+
+    @unittest.skipUnless(shutil.which("lsof"), "listener detection requires lsof")
+    def test_unmanaged_nested_and_outside_listeners_are_private_and_block_switches(self):
+        folder = self.repo / "example with spaces"
+        folder.mkdir()
+        with self.server(folder) as (proc, pid, port), self.server(self.repo.parent) as (_, outside, other):
+            report = self.cli("status", "--json", "--disk", "--port", str(port))
+            usage = report["usage"]
+            self.assertEqual(usage["scan"], "ok")
+            self.assertTrue(usage["port"]["listening"])
+            self.assertGreater(report["worktrees"][0]["allocated_kib"], 0)
+            self.assertGreater(usage["disk_free_kib"], 0)
+            self.assertEqual([p["pid"] for p in usage["processes"]], [pid])
+            item = usage["processes"][0]
+            self.assertEqual((item["path"], item["cwd"]), (str(self.repo), str(folder)))
+            self.assertFalse(item["managed"])
+            self.assertIsNone(item["owner"])
+            self.assertGreater(item["rss_kib"], 0)
+            self.assertGreaterEqual(item["cpu_pct"], 0)
+            self.assertIn({"host": "127.0.0.1", "port": port}, item["listeners"])
+            status = self.cli("status", "--json", "--port", str(other))["usage"]
+            self.assertTrue(status["port"]["listening"])
+            self.assertNotIn(outside, [p["pid"] for p in status["processes"]])
+            self.assertNotIn("secret-flag", json.dumps(report))
+            self.assertNotIn("private-value", json.dumps(report))
+            self.assertTrue(any("unmanaged" in s for s in self.cli("doctor")["issues"]))
+            self.assertFalse((self.repo / ".git/twiggle").exists())
+            self.cli("acquire", "loan", "--owner", "test", "--handoff", error="TCP listener")
+            self.assertEqual(self.git("branch", "--show-current"), "main")
+            self.assertIsNone(proc.poll())
+
+    @unittest.skipUnless(shutil.which("lsof"), "listener detection requires lsof")
+    def test_listener_keeps_reserved_or_detached_worktree_out_of_rotation(self):
+        task = self.acquire("first")
+        with self.server(task["path"]):
+            self.cli("stop", task["lease"], error="no supervised")
+            self.cli("release", task["lease"], error="TCP listener")
+            self.assertEqual(self.cli("check", task["lease"])["branch"], "first")
+        self.cli("release", task["lease"])
+        with self.server(task["path"]) as (proc, _, _):
+            status = self.cli("status", "--json")
+            self.assertEqual(status["available"], 0)
+            self.assertEqual(status["worktrees"][0]["state"], "review")
+            second = self.acquire("second")
+            self.assertNotEqual(second["path"], task["path"])
+            self.assertIsNone(proc.poll())
+        self.assertEqual(self.acquire("third")["path"], task["path"])
+
+    @unittest.skipUnless(shutil.which("lsof"), "listener detection requires lsof")
+    def test_stop_targets_only_its_private_group_and_never_releases_on_cancellation(self):
+        task = self.cli("start", "codex", "preview", "--reserve-only")
+        handle = task["session"]
+        other = self.acquire("peer")
+        with self.server(task["path"]) as (unmanaged, sibling, _), self.server(
+            self.repo, CLI, "run", "--live", "--release-on-success", handle, "--", wrapped=True
+        ) as (proc, pid, port):
+            report = self.cli("status", "--json")
+            by_pid = {p["pid"]: p for p in report["usage"]["processes"]}
+            live = self.cli("check", handle)["live"]
+            self.assertNotEqual(live["pid"], pid)
+            self.assertTrue(by_pid[pid]["managed"])
+            self.assertTrue(by_pid[live["pid"]]["managed"])
+            self.assertTrue(by_pid[pid]["owner"].startswith("codex:"))
+            self.assertFalse(by_pid[sibling]["managed"])
+            self.assertIsNone(by_pid[sibling]["owner"])
+            self.assertNotIn(handle, json.dumps(report))
+            self.cli("stop", other["lease"], error="no supervised")
+            self.assertEqual(self.cli("stop", handle)["action"], "stop_requested")
+            self.assertEqual(proc.wait(timeout=8), 143)
+            self.assertTrue(select.select([proc.stdout], [], [], 5)[0])
+            self.assertEqual(proc.stdout.read(), "")
+            self.assertIsNone(unmanaged.poll())
+            self.assertFalse(self.cli("status", "--json", "--port", str(port))["usage"]["port"]["listening"])
+        self.assertFalse(self.cli("check", handle)["running"])
+        self.cli("release", handle)
+        self.cli("stop", handle, error="expired")
+
+    def test_orphan_grace_protects_launch_then_reclaims_permit_and_temp_state(self):
+        task = self.acquire("lost")
+        token = task["lease"]
+        with self.server(self.repo, CLI, "run", "--live", "--orphan-grace", "3", token, "--") as (proc, _, port):
+            reg = self.repo / ".git/twiggle"
+            state, = reg.glob("run-*")
+            proc.kill()
+            proc.wait(timeout=5)
+            deadline = time.monotonic() + 2.5
+            while self.cli("check", token)["live"]["state"] != "orphaned":
+                self.assertLess(time.monotonic(), deadline)
+            self.cli("release", token, error="still running")
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                pass
+            self.assertTrue(select.select([proc.stdout], [], [], 8)[0])
+            self.assertEqual(proc.stdout.read(), "")
+            self.assertFalse(state.exists())
+            self.assertFalse(self.cli("check", token)["running"])
+        self.cli("release", token)
+
+    def test_borrowed_and_unsupervised_commands_cannot_be_stopped(self):
+        lease = self.acquire("borrow", "--handoff")["lease"]
+        self.cli("run", "--live", "--orphan-grace", "1", lease, "--", "true", error="managed pool")
+        self.cli("run", "--orphan-grace", "1", lease, "--", "true", error="requires a live")
+        for flags in ([], ["--live"]):
+            with self.server(self.repo, CLI, "run", *flags, lease, "--") as (proc, _, _):
+                self.cli("stop", lease, error="no supervised")
+                self.assertIsNone(proc.poll())
+        self.cli("release", lease)
+
+    def test_dead_guardian_cannot_authorize_stop_or_preview_reuse(self):
+        task = self.acquire("guard")
+        lease = task["lease"]
+        with self.server(self.repo, CLI, "run", "--live", lease, "--") as (proc, _, _):
+            live = self.cli("check", lease)["live"]
+            os.kill(live["guardian_pid"], signal.SIGKILL)
+            proc.wait(timeout=5)
+            self.assertEqual(self.cli("check", lease)["live"]["state"], "unattended")
+            self.cli("stop", lease, error="no supervised")
+            self.cli("release", lease, error="still running")
+            self.env.update(PRIVATE_SETTING="private-value")
+            self.cli("run", "--reuse-live", lease, "--", sys.executable, "-c", SERVER, "secret-flag",
+                     error="no ready preview")
+        self.cli("release", lease)
+
+    def test_failed_probe_reports_unknown_instead_of_free(self):
+        binary = self.repo.parent / "lsof"
+        binary.write_text("#!/bin/sh\nexit 2\n")
+        binary.chmod(0o755)
+        self.env["PATH"] = str(binary.parent) + os.pathsep + self.env["PATH"]
+        self.cli("status", "--port", "65536", error="TCP port")
+        report = self.cli("status", "--json", "--port", "4310")["usage"]
+        self.assertIsNone(report["port"]["listening"])
+        self.assertIn("lsof", report["scan"])
+        task = self.acquire("first")
+        self.cli("release", task["lease"], error="lsof")
+        self.assertEqual(self.cli("check", task["lease"])["branch"], "first")

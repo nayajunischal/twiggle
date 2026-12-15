@@ -16,6 +16,7 @@ from pathlib import Path
 
 import agents
 import components
+import processes
 import services
 from discovery import (
     Refused,
@@ -31,7 +32,16 @@ from discovery import (
 from orchestration import LIVE_LIMIT, budget, classify
 from policy import POOL_LIMIT, npm_context, predicted, pressure, retirement
 from registry import Registry, reserve, write_json
-from runtime import PRIORITIES, discover_live, launch_key, queue, reuse_live, start_live
+from runtime import (
+    PRIORITIES,
+    admit,
+    discover_live,
+    launch_key,
+    prepare_live,
+    queue,
+    reuse_live,
+    stop_live,
+)
 
 
 def resolve(root, ref):
@@ -250,6 +260,7 @@ def acquire(reg, args):
             before = None
             if action == "reused":
                 idle(reg, key, previous)
+                processes.ensure_free(path)
                 before = reg.trees[str(path)]
                 if not args.cold and slot.get("npm_key"):
                     modules = path / "node_modules"
@@ -259,6 +270,7 @@ def acquire(reg, args):
             elif action == "handoff":
                 before = reg.trees.get(str(path))
                 validate_checkout(path, before, pooled=False)
+                processes.ensure_free(path)
                 slot.update(original_branch=before.get("branch"), original_head=before["HEAD"])
                 # Persist restoration details before touching a borrowed checkout.
                 updated = dict(slot, pending="acquire")
@@ -316,6 +328,7 @@ def release(reg, token):
     try:
         info = reg.confirm_branch(key, slot)
         validate_checkout(path, info, pooled=not borrowed, verified_gitdir=slot["gitdir"])
+        processes.ensure_free(path)
         if original and resolve(path, original) != slot["original_head"]:
             raise Refused("original branch moved; inspect before restoring")
     except (Refused, OSError):
@@ -363,6 +376,8 @@ def run(reg, args):
         raise Refused("--wait requires a live command and 1 to 86400 seconds")
     if args.priority and not args.wait:
         raise Refused("--priority requires --wait")
+    if args.orphan_grace is not None and (not (args.live or args.reuse_live) or not 1 <= args.orphan_grace <= 3600):
+        raise Refused("--orphan-grace requires a live command and 1 to 3600 seconds")
     if args.release_on_success and (args.reuse_live or args.prepare or args.prepare_part or args.patch):
         raise Refused("--release-on-success requires a final check or --live command")
     preparing = args.prepare or args.prepare_part
@@ -381,6 +396,8 @@ def run(reg, args):
             if args.live or args.reuse_live:
                 if args.services and slot.get("borrowed"):
                     raise Refused("shared services require a managed pool workspace")
+                if args.orphan_grace and slot.get("borrowed"):
+                    raise Refused("automatic retirement requires a managed pool workspace")
                 launch = launch_key(args.lease, args.command, env, args.services)
             running = reserve(reg.command_lock(key))
             if not running:
@@ -399,20 +416,24 @@ def run(reg, args):
                     components.dependency_path(path, args.prepare_part)
                 reg.begin_setup(slot, args.prepare_part)
         # Keep only the workspace and optional live permit locked while the child runs.
+        supervised = (args.live or args.reuse_live) and not slot.get("borrowed")
         if args.live or args.reuse_live:
-            descriptors.append(start_live(reg, stack, key, path, env, launch, args))
-        if args.services:
-            host = services.endpoint()
-            # Leave the PostgreSQL lock free for API-only peers during Redis startup.
-            for kind in reversed(args.services):
-                stack.enter_context(services.Pool(reg, kind, host).use(key, env))
+            number, permit = admit(reg, stack, key, args.lease, args.wait, args.priority or "normal")
+            if not supervised:
+                prepare_live(reg, stack, key, path, env, launch, (), number, permit)
+                descriptors.append(permit.fileno())
         if args.patch:
             from verification import patched_checkout
 
             path = stack.enter_context(patched_checkout(slot, reg.trees[str(path)], args.patch))
             env["PWD"] = str(path)
-        result = subprocess.run(args.command, cwd=path, env=env, pass_fds=descriptors, check=False)
-        if preparing and result.returncode == 0:
+        if supervised:
+            from guardian import supervise
+
+            code = supervise(reg, args, env, key, launch, number, permit, running)
+        else:
+            code = subprocess.run(args.command, cwd=path, env=env, pass_fds=descriptors, check=False).returncode
+        if preparing and code == 0:
             with reg.locked():
                 _, slot = reg.find_lease(args.lease)
                 after = environment(reg, path)
@@ -423,9 +444,9 @@ def run(reg, args):
                 if args.prepare:
                     slot["prepared"] = after["fingerprint"]
                 reg.save()
-    if args.release_on_success and not result.returncode:
+    if args.release_on_success and not code:
         release(reg, args.lease)
-    return result.returncode
+    return code
 
 
 def remove(reg, key, automatic=False):
@@ -512,6 +533,7 @@ def prewarm(reg, args):
             if previous:
                 try:
                     idle(reg, key, previous)
+                    processes.ensure_free(path)
                     before = reg.trees[str(path)]
                     modules = path / "node_modules"
                     if os.path.lexists(modules):
@@ -589,6 +611,11 @@ def print_status(report):
             if item := waiting.get(row["id"]):
                 state = f"{item['priority']} {item['wait_s']:.0f}s"
         location = row.get("live", {}).get("url", row["path"])
+        if row.get("live", {}).get("state") in ("orphaned", "stopping", "unattended"):
+            state = row["live"]["state"]
+        if "allocated_kib" in row:
+            size = row["allocated_kib"]
+            location += f"  [{size / 1024:.1f} MiB]" if size is not None else "  [disk unknown]"
         if "live" in row and not row["live"]["revision_matches"]:
             location += " (revision unverified)"
         agent = row.get("agent", {})
@@ -607,11 +634,12 @@ def print_status(report):
         print(f"Service reservations: {users or 'none'}" + (" (batch hold)" if state["held"] else ""))
     if report["low_disk"]:
         print("Low disk space: prewarming disabled")
+    processes.display(report)
 
 
-def doctor(reg):
-    report = status(reg)
-    tools = {name: shutil.which(name) for name in ("node", "npm", "lsof", "pnpm", "yarn", "uv", "poetry", "docker")}
+def doctor(reg, report):
+    tools = {name: shutil.which(name) for name in ("node", "npm", "lsof", "ps", "du", "pnpm",
+                                                   "yarn", "uv", "poetry", "docker")}
     hosts = {name: shutil.which(binary) for name, binary in agents.HOSTS.items()}
     env = environment(reg, reg.root)
     issues = []
@@ -622,7 +650,14 @@ def doctor(reg):
     if report["low_disk"]:
         issues.append("low disk space; review gc before prewarming")
     if not tools["lsof"]:
-        issues.append("install lsof to enable safe removal")
+        issues.append("install lsof for TCP listener checks and safe removal")
+    usage = report["usage"]
+    if usage["scan"] != "ok":
+        issues.append("incomplete process inventory; check status")
+    if any(not p["managed"] for p in usage["processes"]):
+        issues.append("unmanaged TCP listeners in checkout; inspect status before switching")
+    if any(r.get("live", {}).get("state") in ("orphaned", "stopping", "unattended") for r in report["worktrees"]):
+        issues.append("interrupted live command; check status before release")
     if any(row["state"] == "review" for row in report["worktrees"]):
         issues.append("inspect blocked worktrees before recovery")
     if not report["available"] and report["pool"] >= POOL_LIMIT:
@@ -647,8 +682,10 @@ def main():
     planner.add_argument("task")
     planner.add_argument("--base", default="HEAD", help="local revision, default HEAD")
     agents.add_commands(commands)
-    dashboard = commands.add_parser("status", help="show workspaces, agents, live previews and npm reuse")
+    dashboard = commands.add_parser("status", help="show workspaces, agents, processes, resources and reuse")
     dashboard.add_argument("--json", action="store_true", help="return a machine-readable report")
+    dashboard.add_argument("--disk", action="store_true", help="also measure disk allocation per checkout")
+    dashboard.add_argument("--port", type=int, help="check for a visible TCP listener on this local port")
     commands.add_parser("doctor", help="check repository, host executables and cleanup prerequisites")
     claim = commands.add_parser("acquire", help="reserve a checkout on a new task branch")
     claim.add_argument("branch")
@@ -681,10 +718,13 @@ def main():
                        help="live only: isolated postgres, redis or postgres,redis on local Docker")
     task.add_argument("--wait", type=int, metavar="SECONDS", help="queue for a resource-aware live permit")
     task.add_argument("--priority", choices=PRIORITIES, help="queue priority with --wait (default normal)")
+    task.add_argument("--orphan-grace", type=int, metavar="SECONDS",
+                      help="managed live launches: grace after losing the CLI (default 30)")
     task.add_argument("--release-on-success", action="store_true", help="return a clean lease after a final check")
     task.add_argument("lease")
     task.add_argument("command", nargs=argparse.REMAINDER)
     commands.add_parser("release", help="return a clean checkout; preserve the branch").add_argument("lease")
+    commands.add_parser("stop", help="ask this lease's guardian to stop its live command").add_argument("lease")
     service = commands.add_parser("services", help="manage opt-in local Docker pools")
     service.add_argument("operation", choices=("hold", "gc"),
                          help="retain engines until stdin closes or collect stopped users")
@@ -730,6 +770,8 @@ def main():
         return 0
     if args.action == "plan":
         output = classify(args.task, profile(reg.root, resolve(reg.root, args.base)))
+    elif args.action == "stop":
+        output = stop_live(reg, args.lease)
     elif args.action == "acquire":
         output = acquire(reg, args)
     elif args.action == "release":
@@ -738,16 +780,23 @@ def main():
         output = prewarm(reg, args)
     elif args.action == "gc" and args.remove:
         output = remove(reg, args.remove)
+    elif args.action in ("status", "doctor"):
+        port = getattr(args, "port", None)
+        if port is not None and not 1 <= port <= 65535:
+            raise Refused("expected a TCP port from 1 to 65535")
+        with reg.locked(read_only=True):
+            report = status(reg)
+        processes.observe(report, reg.root, disk=getattr(args, "disk", False), port=port)
+        if args.action == "doctor":
+            output = doctor(reg, report)
+        elif args.json:
+            output = report
+        else:
+            print_status(report)
+            return 0
     else:
         with reg.locked(read_only=True):
-            if args.action == "status":
-                output = status(reg)
-                if not args.json:
-                    print_status(output)
-                    return 0
-            elif args.action == "doctor":
-                output = doctor(reg)
-            elif args.action == "inspect":
+            if args.action == "inspect":
                 env = environment(reg, reg.root)
                 output = {"worktrees": inventory(reg), "profile": env,
                           "predicted_npm_slots": predicted(reg.history, env["fingerprint"]),

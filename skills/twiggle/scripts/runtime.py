@@ -3,6 +3,7 @@
 import fcntl
 import hashlib
 import json
+import re
 import secrets
 import tempfile
 import time
@@ -100,9 +101,7 @@ def admit(reg, stack, key, token, wait, priority):
                 ticket.unlink(missing_ok=True)
 
 
-def start_live(reg, stack, key, path, env, launch, args):
-    services = args.services
-    number, permit = admit(reg, stack, key, args.lease, args.wait, args.priority or "normal")
+def prepare_live(reg, stack, key, path, env, launch, services, number, permit):
     state = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=reg.home, prefix="run-")))
     (state / "cache").mkdir()
     namespace = "tw" + secrets.token_hex(12) if services else f"twiggle-{key}-{state.name}"
@@ -113,14 +112,36 @@ def start_live(reg, stack, key, path, env, launch, args):
     # Let the server atomically bind an available port. Never probe and drop a socket.
     env.setdefault("PORT", "0")
     record = {"id": key, "state": state.name, "commit": reg.trees[str(path)]["HEAD"],
-              "clean": not changes(path), "launch": launch, "services": services}
+               "clean": not changes(path), "launch": launch, "services": services,
+               "supervised": not reg.slots[key].get("borrowed")}
     permit.truncate(0)
     json.dump(record, permit)
     permit.flush()
-    return permit.fileno()
+    return state
 
 
-def discover_live(reg, key, slot, launch=None):
+def process_info(state):
+    try:
+        file = state / "process.json"
+        if not state.is_symlink() and not file.is_symlink() and file.stat().st_size <= 1024:
+            data = json.loads(file.read_text())
+            if (isinstance(data, dict) and data.get("state") in ("running", "orphaned", "stopping")
+                    and all(isinstance(data.get(k), int) for k in ("guardian_pid", "pid", "grace_s"))):
+                # The app inherits the command lock and permit, never this one.
+                with (state / "guardian.lock").open() as guard:
+                    try:
+                        fcntl.flock(guard, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        if (state / "stop").exists():
+                            data["state"] = "stopping"
+                        return {k: data[k] for k in ("guardian_pid", "pid", "grace_s", "state")}
+                return {"state": "unattended"}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def discover_live(reg, key, slot, launch=None, *, stop=False):
     """A file alone is not a live permit. Confirm the lock and the starting revision."""
     for number in range(1, LIVE_LIMIT + 1):
         lock = reg.home / f"live-{number}.lock"
@@ -146,7 +167,24 @@ def discover_live(reg, key, slot, launch=None):
         result = {"slot": number, "commit": record["commit"], "revision_matches": matches}
         if record.get("services"):
             result["services"] = record["services"]
-        file = reg.home / record["state"] / "port"
+        if not re.fullmatch(r"run-[a-zA-Z0-9_-]+", record["state"]):
+            raise Refused("invalid live state directory")
+        state = reg.home / record["state"]
+        result.update(process_info(state))
+        if record.get("supervised"):
+            result.setdefault("state", "starting")
+        if stop:
+            if slot.get("borrowed") or "guardian_pid" not in result:
+                raise Refused("no supervised pool command on this lease")
+            # A request belongs to exactly one random launch directory.
+            # Only its guardian can signal its own unreaped child's group.
+            try:
+                with (state / "stop").open("x"):
+                    pass
+            except FileExistsError:
+                pass
+            return {"action": "stop_requested", "id": key, "slot": number}
+        file = state / "port"
         try:
             if file.is_file() and not file.is_symlink() and file.stat().st_size <= 8:
                 port = int(file.read_text())
@@ -158,12 +196,23 @@ def discover_live(reg, key, slot, launch=None):
     return None
 
 
+def stop_live(reg, token):
+    with reg.locked(read_only=True):
+        key, slot = reg.find_lease(token)
+        if reg.busy(key):
+            result = discover_live(reg, key, slot, stop=True)
+            if result:
+                return result
+    raise Refused("no supervised pool command on this lease")
+
+
 def reuse_live(reg, key, slot, launch):
     import socket
     from urllib.parse import urlsplit
 
     live = discover_live(reg, key, slot, launch)
-    if not live or not live["revision_matches"] or "url" not in live:
+    if (not live or not live["revision_matches"] or "url" not in live
+            or live.get("state", "running") != "running"):
         raise Refused("no ready preview at the same clean revision")
     port = urlsplit(live["url"]).port
     try:
