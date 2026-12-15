@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Twiggle — one Git root, two growing branches</title>
+  <defs>
+    <linearGradient id="ink" x1="0" y1="0" x2=".65" y2="1">
+      <stop stop-color="#15443c"/>
+      <stop offset="1" stop-color="#071f1d"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ink)" d="M45 0h38c16 0 24 1.6 31 6.7 3 2.1 5.2 4.3 7.3 7.3 5.1 7 6.7 15 6.7 31v38c0 16-1.6 24-6.7 31-2.1 3-4.3 5.2-7.3 7.3-7 5.1-15 6.7-31 6.7H45c-16 0-24-1.6-31-6.7-3-2.1-5.2-4.3-7.3-7.3C1.6 107 0 99 0 83V45c0-16 1.6-24 6.7-31C8.8 11 11 8.8 14 6.7 21 1.6 29 0 45 0Z"/>
+  <path fill="#72e5b9" d="M18 28h10c15.5 0 26 10.5 26 26v3l12 12-7 7-12-12h-3C28.5 64 18 53.5 18 38Z"/>
+  <path fill="#dcfa73" d="M59 90V62l11-11v-3c0-17 12-29 29-29h11v11c0 17-12 29-29 29h-5l-7 7v24Z"/>
+  <circle cx="64" cy="95" r="15" fill="#dcfa73"/>
+  <g fill="#0c2b25">
+    <circle cx="64" cy="95" r="6"/>
+    <circle cx="36" cy="46" r="6"/>
+    <circle cx="90" cy="39" r="6"/>
+  </g>
+</svg>

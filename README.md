@@ -1,3 +1,5 @@
+<img src="skills/twiggle/assets/twiggle.svg" alt="" width="88" height="88" align="right">
+
 # Twiggle
 
 A portable agent skill and local CLI for sharing **prepared Git worktrees** across

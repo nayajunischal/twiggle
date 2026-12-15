@@ -1,0 +1,6 @@
+interface:
+  display_name: "Twiggle"
+  short_description: "Reuse Git worktrees and isolate parallel agent previews"
+  icon_small: "./assets/twiggle-small.png"
+  icon_large: "./assets/twiggle.svg"
+  brand_color: "#16765D"
