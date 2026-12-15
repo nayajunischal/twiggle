@@ -18,11 +18,54 @@ namespaces](performance.md#long-lived-clones), measures [two hours of
 activity](performance.md#two-hours-of-paced-activity) and revisits the earlier
 workloads with process safeguards enabled. The [reproduction commands](performance.md#reproduce)
 use Git archives so the checkout stays on its current branch.
+[Phase 8.7](#ordinary-chat-validation) tests a different question: can a
+normal coding prompt use the pool from a chat that started on `main`?
 
 How much work does Twiggle save when five agents share a clone and two need live
 previews? This runs real Git, npm, Node.js and SQLite processes against
 [Finch Coffee](../examples/finch/). The agents are concurrent scripted tasks;
 model inference and browser rendering are outside the timing measurements.
+
+## Ordinary chat validation
+
+After [personal setup](../docs/agent-launchers.md#use-an-existing-chat),
+run the [chat probe](chat.py) for the clients you want to check. Each
+argument uses one signed-in model request. Each client starts directly
+in a different disposable primary checkout, with local routing enabled,
+an untracked note and a failing greeting test. No launcher or injected
+Twiggle session is involved.
+
+```sh
+python3 benchmarks/chat.py claude codex opencode
+```
+
+> Fix the typo in greeting.txt and run python3 check.py. Leave the fix
+> uncommitted. Don't change the test or my notes. No installs or network requests.
+
+| Client on macOS | Config checked | Verified result |
+| --- | --- | --- |
+| Codex CLI 0.175.0, `exec --sandbox workspace-write` | Yes | One reservation; corrected file and passing-test marker in the worktree. |
+| OpenCode 2.4.5, `run` | Yes | One reservation; corrected file and passing-test marker in the worktree. |
+| Claude Code 2.1.347, print mode | Yes | Permission signal; no reservation. Client exit 0 did not mean completion. |
+| Claude Code 2.1.347, interactive retry | Yes | Loaded the skill and passed in one worktree with individual manual approvals for the local commands and file access. |
+
+Every primary checkout retained its original branch, commit and notes.
+The prompt required uncommitted changes, so each successful chat retained
+its reservation until fixture teardown. The probe checks the actual file,
+unchanged test, test marker and Git state. `permission_signal` is only
+a text diagnostic; it can be true even when a later attempt succeeded.
+The driver emits summaries and removes the fixtures. Hosts can keep their
+own chat history. The command exits nonzero if any task is incomplete.
+To reproduce the interactive check, open Claude Code in a disposable
+clone with the same [fixture](chat.py), enable Twiggle and paste the
+prompt above. Codex App was not part of this test.
+
+The terminal was also exercised in a pseudo-terminal with five slots,
+two supervised local listeners and a protected primary. The Activity
+view updated after one listener stopped. Both previews were stopped and
+the remaining leases released. The [terminal tests](../tests/test_dashboard.py)
+cover keyboard controls, permission to change clone routing, private
+lease redaction, shell restoration and redirected output.
 
 ## Signed-in client validation
 

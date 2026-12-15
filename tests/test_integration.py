@@ -1,0 +1,104 @@
+"""Normal chats opt in per clone and never own the user's working directory."""
+
+import subprocess
+from pathlib import Path
+
+from test_twiggle import CLI, RepoCase
+
+
+class ChatRouting(RepoCase):
+    def setUp(self):
+        super().setUp()
+        self.home = self.repo.parent / "fake home"
+        self.home.mkdir()
+        self.env.update(HOME=str(self.home))
+        for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "TWIGGLE_SESSION"):
+            self.env.pop(key, None)
+
+    def setup_cli(self, *args, fail=False):
+        result = subprocess.run([CLI, "setup", *args], env=self.env, cwd=self.home,
+                                text=True, capture_output=True, timeout=10, check=False)
+        self.assertEqual(result.returncode, int(fail), result.stderr)
+        return result
+
+    def test_setup_preserves_personal_content_and_opencode_fallback(self):
+        claude = self.home / ".claude/CLAUDE.md"
+        codex = self.home / ".codex/AGENTS.md"
+        opencode = self.home / ".config/opencode/AGENTS.md"
+        original = b"# Other skills\r\nDo not edit this text."
+        for path in (claude, codex):
+            path.parent.mkdir()
+            path.write_bytes(original)
+        self.setup_cli("--check", fail=True)
+        self.assertEqual(claude.read_bytes(), original)
+        self.setup_cli()
+        self.setup_cli()
+        self.setup_cli("--check")
+        self.assertFalse(opencode.exists())
+        for folder in (".agents", ".claude"):
+            link = self.home / folder / "skills/twiggle"
+            self.assertTrue((link / "SKILL.md").samefile(CLI.parent / "skills/twiggle/SKILL.md"))
+        for path in (claude, codex):
+            self.assertEqual(path.read_bytes().count(b"twiggle:begin"), 1)
+            with path.open("ab") as stream:
+                stream.write(b"\nLater edits")
+        self.setup_cli("--remove")
+        for path in (claude, codex):
+            self.assertEqual(path.read_bytes(), original + b"\nLater edits")
+        self.assertFalse((self.home / ".agents/skills/twiggle").is_symlink())
+
+    def test_setup_conflict_is_detected_before_writing(self):
+        other = self.home / ".agents/skills/twiggle"
+        other.mkdir(parents=True)
+        self.setup_cli(fail=True)
+        self.assertFalse((self.home / ".claude").exists())
+        self.assertTrue(other.is_dir())
+        other.rmdir()
+        file = self.home / ".config/opencode/AGENTS.md"
+        file.parent.mkdir(parents=True)
+        file.write_text("Other instructions")
+        self.setup_cli()
+        self.assertIn("twiggle.enabled", file.read_text())
+        file.write_text(file.read_text().replace("twiggle.enabled", "modified"))
+        self.setup_cli("--remove", fail=True)
+        self.assertIn("modified", file.read_text())
+        self.assertTrue(other.is_symlink())
+
+    def test_work_respects_an_explicit_handoff(self):
+        self.cli("enable")
+        handoff = self.acquire("borrowed", "--handoff")
+        self.cli("work", "codex", "nested", error="primary checkout already leased")
+        self.assertEqual(self.cli("check", handoff["lease"])["branch"], "borrowed")
+        self.cli("release", handoff["lease"])
+
+    def test_chat_uses_local_head_and_does_not_nest_or_claim_other_worktrees(self):
+        self.git("switch", "-qc", "feature")
+        self.git("commit", "--allow-empty", "-qm", "feature starting point")
+        base = self.git("rev-parse", "HEAD")
+        (self.repo / "README").write_text("unfinished developer notes")
+        self.cli("work", "claude", "task/one", error="off for this clone")
+        self.assertTrue(self.cli("enable")["enabled"])
+        self.assertFalse((self.repo / ".git/twiggle").exists())
+        first = self.cli("work", "claude", "task/one", "--task", "fix README typo")
+        self.assertEqual(first["base"], base)
+        self.assertTrue(first["plan"]["cold"])
+        path = Path(first["path"])
+        self.assertEqual((path / "README").read_text(), "base")
+        self.cli("work", "codex", "nested", cwd=path, error="existing task checkout")
+        other = self.home / "host"
+        self.git("worktree", "add", "-qb", "native", other)
+        self.cli("work", "codex-app", "nested", cwd=other, error="existing task checkout")
+        self.env["TWIGGLE_SESSION"] = "@inherited"
+        self.cli("work", "codex", "nested", error="existing session")
+        del self.env["TWIGGLE_SESSION"]
+        second = self.cli("work", "opencode", "task/two", "--task", "greeting typo", "--cold")
+        self.assertIsNone(second["plan"])
+        self.assertNotEqual(first["path"], second["path"])
+        self.assertFalse(self.cli("disable")["enabled"])
+        self.cli("work", "codex", "task/three", error="off for this clone")
+        self.assertEqual(self.cli("check", first["lease"])["path"], str(path))
+        for task in (first, second):
+            self.cli("release", task["lease"])
+        self.assertEqual((self.repo / "README").read_text(), "unfinished developer notes")
+        self.assertEqual(self.git("status", "--porcelain"), "M README")
+        self.assertEqual(self.git("branch", "--show-current"), "feature")

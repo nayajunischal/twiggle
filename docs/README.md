@@ -16,7 +16,8 @@ Allocating those resources separately is the main design decision.
 | Question | Read |
 | --- | --- |
 | Can I see two independent tasks reuse a directory? | [Finch Coffee tutorial](use-cases.md#tutorial-two-tasks-one-prepared-workspace) or `./twiggle demo` |
-| How do I start Claude Code, Codex CLI, Codex App or OpenCode? | [Launch, pause, resume and release](agent-launchers.md) |
+| How do I use my usual coding chat? | [Enable a project](agent-launchers.md#use-an-existing-chat), [ask two agents](use-cases.md#ask-two-agents-to-build-features) and [watch the terminal](cli.md#interactive-terminal) |
+| How do I start a new client in a chosen worktree? | [Launch, pause, resume and release](agent-launchers.md#launch-a-separate-agent) |
 | How do the components fit together? | [System diagram](architecture.md#system-diagram), [allocation sequence](architecture.md#allocation-and-release) and [state machine](architecture.md#workspace-and-host-states) |
 | Which commands and flags are available? | [CLI reference](cli.md) |
 | What happens during a parallel batch, patch check or interrupted session? | [Use cases and recovery](use-cases.md) |
@@ -49,7 +50,7 @@ every participating writer following the lease protocol.
 | Skill plus a standard-library Python CLI | One workflow across local hosts, no resident Twiggle service | Each invocation pays process startup and discovery costs. |
 | Per-clone registry with short locks | Concurrent transitions on different slots | Separate clones and other machines have independent capacity. |
 | Branches survive directory reuse | Work stays recoverable in Git | Old branch cleanup is the developer's responsibility. |
-| Explicit host launch before editing | The host starts in a leased directory | Existing host-managed worktrees remain under host control. |
+| Personal skill and clone-local setting | A normal prompt can reserve a checkout without starting another client | Host instructions and access must be available. Use `start` for pre-launch selection. |
 | Script-free npm snapshots | Concurrent tasks can share install work | Unsupported setup needs project-specific commands. Changed caches can block cleanup. |
 | Cooperative per-launch runtime state | Live previews can have distinct URLs and databases | Apps must honor the variables. External services need their own isolation. |
 | One guardian per live pool command | Loss of the CLI can retire its own process group while leaving the lease intact | One extra Python process per launch. Standalone servers remain under their original owner's control. |
@@ -70,13 +71,15 @@ every participating writer following the lease protocol.
 | 8. Monorepo compatibility | Implemented for npm and uv | Locked nested roots, workspace member invalidation, path-aware hints, batched discovery and [mixed-repository benchmark](../benchmarks/monorepo.md). |
 | 8.5. Process lifecycle | Implemented | Listener and resource inventory, checkout guards, lease-scoped shutdown, orphan grace and [sustained rotation](../benchmarks/lifecycle.md). |
 | 8.6. Performance engineering | Implemented and measured | Redacted timings, pinned setup metadata, concurrent inspection, shared listener scans, targeted ref lookups, [paired results](../benchmarks/performance.md#final-comparison) and [two-hour validation](../benchmarks/performance.md#two-hours-of-paced-activity). |
+| 8.7. Existing chats and terminal UI | Implemented; three terminal clients verified | Personal setup, per-clone routing, `work` for ordinary prompts, [signed-in results](../benchmarks/README.md#ordinary-chat-validation) and a [keyboard dashboard](cli.md#interactive-terminal) with opt-in monitoring. |
 | 9. Controlled project pilot | Planned | With explicit approval, compare an existing project's workflow and resource use against its current baseline. |
 | 10. Distribution | Planned | Package the portable skill and CLI, document installation and upgrades, and validate clean installs. |
 
 ### Remaining validation
 
-- Verify folder choice, chat activity and window closure in the Codex App
-  GUI. The launcher returned successfully and the lease stayed protected.
+- Verify ordinary prompts in a Codex App local chat, plus the separate
+  launcher flow's folder choice, chat activity and window closure. The
+  launcher returned successfully and the lease stayed protected.
 - Exercise Codex command hooks in a signed-in interactive session after
   reviewing their definitions. The signed-in CLI probe used `thread.started`;
   the command hooks were tested separately with a local model fixture.

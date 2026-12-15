@@ -10,19 +10,56 @@ The portable skill and local CLI work with Claude Code, Codex CLI, Codex App
 and OpenCode. One clone supports up to eight managed worktrees and three
 live commands.
 
-[Try it offline](#try-it-offline) · [Launch an agent](#launch-an-agent-and-resume-its-conversation)
-· [Install the skill](#give-the-skill-to-an-agent) · [Performance](#performance-at-a-glance)
+[Use your usual chat](#use-your-usual-chat) · [Try it offline](#try-it-offline)
+· [Terminal controls](docs/cli.md#interactive-terminal) · [Performance](#performance-at-a-glance)
 · [What's next](#whats-next)
+
+## Use your usual chat
+
+Open Claude Code, Codex CLI, Codex App or OpenCode as usual. Ask **“Fix
+the checkout validation bug and add a regression test.”** In an enabled
+clone the agent can call Twiggle itself, edit a private branch, and run the
+test in that worktree. Keep talking in the same conversation.
+
+From a stable checkout of Twiggle, with Git 2.35+ and Python 3.9+ on macOS or Linux:
+
+```sh
+# Once per machine. Skip the symlink if twiggle is already on PATH.
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/skills/twiggle/scripts/twiggle.py" "$HOME/.local/bin/twiggle"
+./twiggle setup
+
+# Once per project, in a clone you choose:
+./twiggle -C /path/to/project enable
+```
+
+`setup` links the skill and adds a conditional rule to your personal agent
+instructions. `enable` writes only local Git config. Open a fresh chat and
+approve the requested Git and worktree access. Ask for the branch, path
+and test result. Uncommitted edits stay there for follow-ups. Questions
+need no checkout; a dedicated host worktree stays with its host.
+
+[Tested with ordinary prompts](benchmarks/README.md#ordinary-chat-validation):
+Claude Code (interactive), Codex CLI and OpenCode each fixed and tested a
+typo outside the primary checkout. Codex App shares the Codex setup; its
+desktop flow still needs a manual check. [Host permissions and undo](docs/agent-launchers.md#use-an-existing-chat)
+· [Optional explicit launcher](#launch-an-agent-and-resume-its-conversation)
 
 ## Try it offline
 
-Run `twiggle` by itself for a quick command guide, even outside a Git repo.
-From this directory, with Git 2.35+ and Python 3.9+ on macOS or Linux:
+Run `twiggle` for the interactive menu, even outside a Git repo. Press
+**5** for the offline demo, or run it directly:
 
 ```sh
 ./twiggle
 ./twiggle demo
 ```
+
+<img src="docs/welcome.png" width="720" alt="Twiggle's interactive terminal with its pixel sprout and shortcuts to Worktrees, Activity, Doctor, Agents and Demo">
+
+In a project, `twiggle ui` goes straight to worktrees. Select a row with
+**↑ / ↓**, press **Enter** for details or **w** to watch. Press **4** to
+check your agent setup, **?** for commands or **q** to quit.
 
 The demo makes a temporary Git repo, leaves a developer's notes in the main
 checkout, prepares a Python virtual environment, commits a change on one task
@@ -521,7 +558,12 @@ the requested component matches. Verify the actual dependencies before use.
 
 ## Give the skill to an agent
 
-The self-contained folder is [skills/twiggle](skills/twiggle/SKILL.md). Copy
+For ordinary prompts use [the one-time setup](#use-your-usual-chat).
+Run `twiggle setup --check` to verify the links and rules. `twiggle disable`
+turns off routing for the current clone. `twiggle setup --remove` removes
+the personal setup. Existing reservations still need their normal release.
+
+For manual discovery only, the self-contained folder is [skills/twiggle](skills/twiggle/SKILL.md). Copy
 or link the **whole folder**, including `scripts/`, to a skill search path. For
 example, run these from the project root, choosing the relevant destinations:
 

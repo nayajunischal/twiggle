@@ -1,9 +1,62 @@
-# How to launch and resume coding agents
+# How to use Twiggle with coding agents
 
-Use Twiggle when you want to start an independent writer on a new task
-branch. Use the [portable skill](../skills/twiggle/SKILL.md) inside an
-existing chat to decide whether a workspace is needed. The launcher and
-skill use the same registry and work with the same Git clone.
+## Use an existing chat
+
+Use [the one-time setup](../README.md#use-your-usual-chat), then run
+`twiggle enable` in the project you choose. You can also open `twiggle`,
+press **4** for Agents, then **e** and **y** to confirm. Check the clone
+shown. The setting is local to that clone and shared by its Git worktrees.
+It doesn't travel with commits.
+
+Open a fresh local conversation in your usual client. Ask for work in
+your own words, for example **“Fix the receipt total and run the order
+tests. Leave the changes uncommitted.”** The personal rule tells the
+agent to check `git config --local --bool --default false --get twiggle.enabled`
+before editing. Only `true` activates the [skill](../skills/twiggle/SKILL.md)
+for ordinary requests.
+
+For an independent edit from the primary checkout, the **agent** calls
+`twiggle work HOST task/receipt-total`, checks the private lease and
+works at the returned path. `work` uses the current **committed** `HEAD`
+unless a different local base is requested. Shell `cd` doesn't move the
+editor or the next tool. The agent must use the new directory for each
+read, edit and test. Watch the owner, branch and path in `twiggle ui`.
+
+| Client | How it finds Twiggle | What to expect |
+| --- | --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `~/.claude/skills/twiggle` and `~/.claude/CLAUDE.md` | Approve the local Git check, reservation and sibling directory access when prompted. A noninteractive `claude -p` can stop on permission requests. |
+| [Codex CLI](https://developers.openai.com/codex/skills/) | `~/.agents/skills/twiggle` and `~/.codex/AGENTS.md` (nonempty `AGENTS.override.md` takes precedence) | The agent needs permission to write Git metadata and the sibling worktree. Review access requests for the selected clone. |
+| [Codex App](https://developers.openai.com/codex/skills/) | Same personal setup as Codex CLI on the same machine | Use a local chat in the existing project. If the app created a dedicated worktree, the app owns it. A remote environment has separate files. Desktop behavior still needs manual validation. |
+| [OpenCode V2](https://opencode.ai/docs/skills) | Shared skill paths; `~/.config/opencode/AGENTS.md` when present, otherwise the [Claude fallback](https://opencode.ai/docs/rules) | Allow the task directory when asked. A server using a different home or disabling Claude compatibility may need its own configuration. |
+
+`twiggle setup --check` inspects the installation on disk. It can't
+guarantee that a host loaded the rule, invoked the skill or granted
+filesystem access. If a client missed it, start a new chat and ask it
+to check the setting and load Twiggle before editing. If blocked, give
+the client access to the specific checkout and retry. The skill instructs
+it to stop rather than switch back to the developer's files. If `twiggle`
+is missing from the client's PATH, it can use
+`python3 -S "$HOME/.agents/skills/twiggle/scripts/twiggle.py"`.
+
+Keep the conversation for follow-up edits. Ask the agent to check its
+existing lease before continuing and release it once the work is preserved.
+`work` has no attached launcher, so closing the chat won't clean up.
+The public slot ID cannot recover a lost lease. If the chat is lost,
+confirm the writer has stopped and match the task, branch and path in
+the private registry locally before recovering the reservation. A host
+that has already created a dedicated worktree keeps its own lifecycle.
+
+**Undo:** `twiggle disable` stops new chat routing in the current clone.
+`twiggle setup --remove` removes the matching personal skill links and
+unmodified Twiggle blocks, preserving other instructions. Neither releases
+work in progress. `setup` honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
+`XDG_CONFIG_HOME` for the corresponding config files. Keep the linked
+source folder available.
+
+## Launch a separate agent
+
+When you want Twiggle to select the folder **before** a client starts,
+use `start` instead. The following steps apply to these launcher sessions.
 
 ## 1. Check the project
 
@@ -192,7 +245,7 @@ succeeds. Desktop and interactive sessions still need explicit release.
 | Release blocked by a TCP listener | Check `status --json` for the directory, port and control status. Never infer process ownership from the lease alone. |
 | Reservation flagged after 24 hours | Contact the owner. Age alone does not expire a lease. If work continues, keep the reservation. Otherwise check for outstanding edits and running processes before release. |
 | Expired ticket | The old path is off limits. Acquire a new branch from the preserved commit. |
-| Need automatic startup in an existing host | This version is an explicit launcher. A host that creates a worktree before the skill loads controls that worktree. |
+| Agent edits in the wrong directory | Stop editing, inspect both paths and preserve any edits. Check [chat setup and permissions](#use-an-existing-chat). A host-created checkout stays with its host. |
 
 ## Verification boundary
 

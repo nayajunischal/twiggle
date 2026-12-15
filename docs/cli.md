@@ -4,16 +4,50 @@ Run `./twiggle -C /absolute/path/to/checkout COMMAND` from the Twiggle
 repository, or run the bundled [Python entry point](../skills/twiggle/scripts/twiggle.py)
 directly. `-C` precedes the command and defaults to the current directory.
 Use `twiggle --help` for all commands and `twiggle COMMAND --help` for
-individual options. All commands except `demo` need a local Git checkout.
+individual options. The menu, `demo` and `setup` work outside a Git checkout.
 Use Git 2.35+, Python 3.9+, macOS or Linux.
 
-With no arguments, `twiggle` prints a pixel logo and a quick command guide,
-then exits successfully without looking for a repository. The logo blinks
-once in interactive terminals. Set `TWIGGLE_NO_ANIMATION=1` for a still
-logo or `NO_COLOR=1` to skip both color and motion. Redirected output is
-plain text.
+## Interactive terminal
 
-![Twiggle's pixel logo and shortcuts for demo, doctor, status and help](welcome.png)
+`twiggle` opens the menu without probing Git. `twiggle -C "$repo" ui`
+starts in Worktrees. Use a UTF-8 terminal at least 46 columns by 17 rows
+with Python's standard `curses` module.
+
+![Worktrees showing branches, owners, live capacity, a selected preview and the developer's protected checkout](worktrees.png)
+
+| Key | Action |
+| --- | --- |
+| ↑ / ↓ or `k` / `j`, Enter | Select a menu item, inspect a workspace or scroll a report. |
+| `1`–`4`, Tab or ← / → | Worktrees, Activity, Doctor, Agents. |
+| `5` on the menu | Run the two-task demo in a disposable repository. |
+| `r` / `w` | Refresh once / toggle a five-second watch in Worktrees or Activity. Watch ends on switching pages or quitting. |
+| `d` in Worktrees | Sample disk allocation once. `du` can take time on large checkouts. |
+| `e` in Agents, then `y` | Confirm changing the displayed clone's chat setting. Esc cancels. |
+| `?`, Esc, `q` | Command guide, back, quit. |
+
+Views use `status` and `doctor` data. They don't display leases or give
+control of another task's processes. `TWIGGLE_NO_ANIMATION=1` skips the
+opening blink. `NO_COLOR=1` also disables the palette. `TWIGGLE_PLAIN=1`,
+CI, pipes, redirected input or output and unsupported terminals get a
+static guide and exit. For scripts use `status --json` or `doctor --json`.
+
+## Chat setup
+
+| Command | Behavior |
+| --- | --- |
+| `setup` | Link this skill and append a marked, conditional block to [personal instructions](agent-launchers.md#use-an-existing-chat). Prints the destinations. Safe to repeat. |
+| `setup --check` | Read-only. Prints `Ready` or `Absent` per destination; exits 1 if incomplete or conflicting. |
+| `setup --remove` | Unlink matching skill symlinks and remove intact rule blocks. Conflicting links or edited blocks require manual review. |
+| `enable` / `disable` | Set `twiggle.enabled` in local Git config for this clone and its worktrees. Returns `enabled`, `scope` and `root`. Existing reservations survive. |
+| `work HOST BRANCH [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, starting at **local HEAD** by default. Returns `acquire` JSON with a private `lease`. No host launch, fetch or dependency install. |
+
+`work` is for an already open conversation. It generates an owner label
+and refuses linked worktrees and inherited `TWIGGLE_SESSION` values. A
+short `--task` hint guides setup selection; `--cold` or `--needs` overrides
+inference. `--fresh` bypasses existing slots. `check`, `run` and `release`
+use the returned lease. Unlike `start`, there is no host ticket, automatic
+pause or `resume --conversation` binding. Resume in the same chat and check
+the lease before the next edit.
 
 ## Identifiers and output
 
@@ -22,7 +56,7 @@ plain text.
 | `BRANCH` | A new literal Git branch name, unique in the clone. The branch survives release. |
 | `REF` | A local revision that resolves to a commit. A full commit ID pins a batch to the same code. |
 | `ID` | A public slot identifier. Stable across uses of that directory. Only `gc --remove` selects by ID. |
-| `LEASE` | The private, random 32-hex-character token returned by `acquire`, or a local `@` session handle from `start`. One reservation only. |
+| `LEASE` | The private, random 32-hex-character token returned by `work` or `acquire`, or a local `@` session handle from `start`. One reservation only. |
 | `HOST` | `claude`, `codex`, `codex-app` or `opencode`. |
 | `OWNER` | A label for `inspect` and `status`, typically `tool:session`. A label cannot authorize a command. |
 

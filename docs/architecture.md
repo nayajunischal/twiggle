@@ -9,7 +9,10 @@ checkout. Twiggle manages each resource for as long as its owner needs it.
 ```mermaid
 flowchart TB
     human["Developer or coordinator"] --> cli["Twiggle CLI"]
-    skill["Portable agent skill"] --> cli
+    chat["Existing local chat"] --> rule["Personal instructions check local Git config"]
+    rule -->|"Enabled, needs independent edits"| skill["Portable agent skill"]
+    skill -->|"work / check / run / release"| cli
+    cli --> terminal["Interactive dashboard or scriptable reports"]
     cli --> adapters["Local host launchers"]
     adapters --> claude["Claude Code"]
     adapters --> codex["Codex CLI"]
@@ -51,12 +54,40 @@ flowchart TB
 ```
 
 The Python CLI uses only the standard library. Each invocation starts a
-process, checks the current state and exits, except while supervising a host
-or command. The [skill](../skills/twiggle/SKILL.md) guides decisions such as
-whether to allocate at all. It cannot intercept work a host does before
-loading the skill. The launchers select the workspace **before** starting
-the host. No Twiggle daemon, remote coordination service or global host
-configuration is required.
+process, checks the current state and exits, except while displaying the
+dashboard, supervising a host or command, or holding service engines.
+The [skill](../skills/twiggle/SKILL.md) guides decisions such as whether
+to allocate at all. It cannot intercept work a host does before loading
+the skill. Explicit launchers select the workspace **before** starting
+the host. Both paths use the same registry without a Twiggle daemon.
+
+### Routing a normal chat
+
+```mermaid
+flowchart TD
+    ask["Ordinary project request"] --> edit{"Needs edits?"}
+    edit -->|No| read["Read only"]
+    edit -->|Yes| enabled{"Clone opted in?"}
+    enabled -->|No| usual["Normal project workflow"]
+    enabled -->|Yes| skill["Load skill in this conversation"]
+    skill --> existing{"Already assigned?"}
+    existing -->|Private lease| check["Check current owner, branch and path"]
+    existing -->|Dedicated host checkout| host["Keep the host's lifecycle"]
+    existing -->|New task on primary| work["work: reserve from committed HEAD"]
+    work --> check
+    check -->|Valid and accessible| task["Use task path for reads, edits and tests"]
+    check -->|Blocked or stale| stop["Stop and report the blocker"]
+    task -->|Unfinished| hold["Retain lease for the next turn"]
+    task -->|Clean and preserved| release["Release and keep the branch"]
+```
+
+`setup` links the skill and appends a bounded personal rule. `enable`
+sets `twiggle.enabled` in clone-local Git config. `work` requires that
+setting, rejects an inherited launcher session, and checks that the
+caller is in the primary checkout. The reservation transaction rejects
+a concurrent handoff of that checkout. The owner label names the host;
+the lease stays private to the chat. With no launcher watching the
+conversation, there is no automatic cleanup on chat exit.
 
 ## Resource model
 
@@ -80,7 +111,9 @@ The root [shell launcher](../twiggle) delegates to Python.
 | Module | Responsibility |
 | --- | --- |
 | [twiggle.py](../skills/twiggle/scripts/twiggle.py) | CLI, base resolution, slot ranking, Git transitions, inspection, reporting, prewarm, command execution and cleanup |
-| [welcome.py](../skills/twiggle/scripts/welcome.py) | No-argument pixel logo and command guide, before Git discovery |
+| [welcome.py](../skills/twiggle/scripts/welcome.py) | Terminal capability checks, pixel logo and static command guide |
+| [dashboard.py](../skills/twiggle/scripts/dashboard.py) | Keyboard navigation, watch mode, public worktree details and confirmed routing changes |
+| [integration.py](../skills/twiggle/scripts/integration.py) | Skill links, conditional personal rules, local opt-in and existing-chat reservations |
 | [agents.py](../skills/twiggle/scripts/agents.py) | Host arguments, private receipts, attachment lock, launch and recovery |
 | [native.py](../skills/twiggle/scripts/native.py) | Scoped hook configuration, callback checks and private conversation binding |
 | [OpenCode plugin](../skills/twiggle/scripts/opencode/index.js) | Translates V2 prompt, before-tool and unload events to the callback protocol |
@@ -478,6 +511,12 @@ launchers, borrowed checkouts and ordinary commands retain their separate
 lifecycles. See [CLI details](cli.md#stop-a-live-command).
 
 ### What the dashboard measures
+
+`ui` and `status` share a single sampling function. The menu, command guide
+and personal installation check need no process scan. Watch mode requests
+a fresh sample about every five seconds while the view is open. Disk
+measurements are explicit one-off requests, even in watch mode. The
+terminal holds no registry lock while waiting for input.
 
 After the registry snapshot, [process observation](../skills/twiggle/scripts/processes.py)
 uses `lsof` to find current-user TCP listeners and their working directories.

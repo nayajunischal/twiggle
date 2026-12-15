@@ -269,6 +269,8 @@ def acquire(reg, args):
     token = secrets.token_hex(16)
     while True:
         with reg.locked():
+            if args.action == "work" and any(s["path"] == str(reg.root) for s in reg.slots.values()):
+                raise Refused("primary checkout already leased; check the existing reservation")
             if any(s.get("lease") and s["branch"] == branch for s in reg.slots.values()):
                 raise Refused("task branch is already reserved")
             key, candidate, action = choose(reg, summary, skipped, handoff=args.handoff,
@@ -618,6 +620,13 @@ def status(reg):
             "deps_totals": reg.totals, "low_disk": resources["pressure"]["disk"], "services": services.report(reg)}
 
 
+def sample(reg, *, disk=False, port=None):
+    with reg.locked(read_only=True):
+        report = status(reg)
+    processes.observe(report, reg.root, disk=disk, port=port)
+    return report
+
+
 def print_status(report):
     print(f"Twiggle   pool {report['pool']}/{report['pool_limit']}   "
           f"available {report['available']}   live {report['live']}/{report['live_limit']}")
@@ -727,10 +736,20 @@ def print_doctor(result, resources):
             print(f"  - {issue}")
 
 
+def allocation_options(group):
+    group.add_argument("--cold", action="store_true", help="prefer unprepared slots for source-only work")
+    group.add_argument("--needs", type=components.needs, help="prefer components, e.g. node:apps/web,python:api")
+    group.add_argument("--fresh", action="store_true", help="allocate a new slot without reusing files")
+
+
 def main():
     if len(sys.argv) == 1:
-        from welcome import show
+        from welcome import interactive, show
 
+        if interactive():
+            from dashboard import open_ui
+
+            return open_ui(".", sample, doctor, home=True)
         show()
         return 0
 
@@ -739,6 +758,20 @@ def main():
     parser.add_argument("--timings", action="store_true", help="report command, child and lock timings on stderr")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("demo", help="try two tasks in a disposable offline repository")
+    commands.add_parser("ui", help="open the interactive terminal dashboard")
+    setup = commands.add_parser("setup", help="link the skill and install conditional personal agent instructions")
+    setup_mode = setup.add_mutually_exclusive_group()
+    setup_mode.add_argument("--check", action="store_true", help="show installation status without changes")
+    setup_mode.add_argument("--remove", action="store_true", help="remove this installation's links and rules")
+    commands.add_parser("enable", help="use Twiggle for coding chats in this clone")
+    commands.add_parser("disable", help="turn off automatic chat routing in this clone")
+    work = commands.add_parser("work", help="reserve a workspace for an existing chat in an enabled clone")
+    work.add_argument("host", choices=agents.HOSTS)
+    work.add_argument("branch", help="new task branch")
+    work.add_argument("--base", default="HEAD", help="local starting revision (default: HEAD)")
+    work.add_argument("--task", help="short non-sensitive setup hint")
+    allocation_options(work.add_mutually_exclusive_group())
+    work.set_defaults(handoff=False)
     commands.add_parser("inspect", help="read-only inventory and environment discovery")
     planner = commands.add_parser("plan", help="preview a task allocation without reserving or installing")
     planner.add_argument("task")
@@ -756,9 +789,7 @@ def main():
     claim.add_argument("--base", help="use a local revision instead of fetching origin HEAD")
     allocation = claim.add_mutually_exclusive_group()
     allocation.add_argument("--task", help="infer setup preferences from a short task description")
-    allocation.add_argument("--cold", action="store_true", help="prefer unprepared slots for source-only work")
-    allocation.add_argument("--needs", type=components.needs, help="prefer components, e.g. node:apps/web,python:api")
-    allocation.add_argument("--fresh", action="store_true", help="allocate a new slot without reusing files")
+    allocation_options(allocation)
     allocation.add_argument("--handoff", action="store_true", help="explicitly lend the current checkout")
     commands.add_parser("check", help="validate a reservation before editing").add_argument("lease")
     deps = commands.add_parser("deps", help="restore a portable npm snapshot or run script-free npm ci")
@@ -797,6 +828,12 @@ def main():
     cleanup.add_argument("--remove", metavar="ID")
     cleanup.add_argument("--apply", action="store_true", help="retire eligible idle slots")
     args = parser.parse_args()
+    if args.action == "ui":
+        if args.timings:
+            parser.error("use --timings status for a single dashboard sample")
+        from dashboard import open_ui
+
+        return open_ui(args.directory, sample, doctor)
     if args.timings:
         from timings import enable
 
@@ -806,6 +843,15 @@ def main():
 
         demonstrate(Path(__file__).resolve())
         return 0
+    if args.action == "setup":
+        from integration import setup
+
+        paths = setup(check=args.check, remove=args.remove)
+        for path, installed in paths.items():
+            print(f"{'Ready' if installed else 'Absent':<8} {path}")
+        if all(paths.values()):
+            print("Open a new chat after running twiggle enable in a chosen clone.")
+        return int(args.check and not all(paths.values()))
     base = "HEAD" if args.action == "inspect" else getattr(args, "base", None)
     reg = Registry(args.directory, base)
     if hasattr(args, "lease"):
@@ -838,6 +884,14 @@ def main():
         return 0
     if args.action == "plan":
         output = classify(args.task, reg.committed(reg.resolved))
+    elif args.action in ("enable", "disable"):
+        from integration import configure
+
+        output = configure(reg, args.action == "enable")
+    elif args.action == "work":
+        from integration import work
+
+        output = work(reg, args, acquire)
     elif args.action == "stop":
         output = stop_live(reg, args.lease)
     elif args.action == "acquire":
@@ -852,9 +906,7 @@ def main():
         port = getattr(args, "port", None)
         if port is not None and not 1 <= port <= 65535:
             raise Refused("expected a TCP port from 1 to 65535")
-        with reg.locked(read_only=True):
-            report = status(reg)
-        processes.observe(report, reg.root, disk=getattr(args, "disk", False), port=port)
+        report = sample(reg, disk=getattr(args, "disk", False), port=port)
         if args.action == "doctor":
             output = doctor(reg, report)
             if not args.json:

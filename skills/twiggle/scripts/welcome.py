@@ -25,6 +25,9 @@ WORDMARK = (
     "Git worktrees for parallel agents",
 )
 COMMANDS = (
+    ("twiggle ui", "Explore worktrees and live previews"),
+    ("twiggle setup", "Connect your local coding agents"),
+    ("twiggle enable", "Use Twiggle in chats in this clone"),
     ("twiggle demo", "Try Twiggle in a temporary repo"),
     ("twiggle doctor", "Check your setup"),
     ("twiggle status", "Show worktrees and live previews"),
@@ -32,11 +35,17 @@ COMMANDS = (
 )
 
 
+def interactive():
+    return (sys.stdin.isatty() and sys.stdout.isatty() and os.getenv("TERM", "") not in ("", "dumb")
+            and not os.getenv("CI") and not os.getenv("TWIGGLE_PLAIN")
+            and (sys.stdout.encoding or "").lower() in ("utf-8", "utf8"))
+
+
 def show():
     width, height = shutil.get_terminal_size()
     term = os.getenv("TERM", "")
     styled = (sys.stdout.isatty() and term not in ("", "dumb")
-              and not os.getenv("NO_COLOR") and not os.getenv("CI"))
+              and not os.getenv("NO_COLOR") and not os.getenv("CI") and not os.getenv("TWIGGLE_PLAIN"))
     reset = "\033[0m" if styled else ""
     leaf = mint = ""
     if styled:

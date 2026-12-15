@@ -4,6 +4,27 @@ Start with the smallest resource that can answer the question. A code review
 can need zero slots. Two live previews can serve two independent tasks while
 three other writers run focused checks.
 
+## Ask two agents to build features
+
+After [personal setup](agent-launchers.md#use-an-existing-chat), run
+`twiggle enable` once inside a chosen clone. Open your usual clients there:
+
+1. In Claude Code: “Fix the checkout validation and add a test.”
+2. In Codex or OpenCode: “Add an order history filter and test it.”
+3. In a third chat: “Explain how the receipt total is calculated.”
+
+The first two agents should report different branches and paths. The
+third should read the code without allocating. Run `twiggle ui` and press
+**w** to watch. **Enter** opens the selected workspace's path, owner and
+preview details. **2** shows process CPU, memory, listeners and the queue.
+Use **d** on Worktrees for a one-time disk measurement.
+
+For a follow-up, ask the original agent to adjust its change. It should
+check the existing lease and edit that same directory. If the work needs
+your uncommitted changes, agree on a committed starting point first.
+When ready, ask it to save the work on its branch, run the relevant checks
+and release the clean workspace. Review or merge the saved branch as usual.
+
 ## Tutorial: two tasks, one prepared workspace
 
 Use a clone of Twiggle with Git 2.35+, Python 3.9+, Node.js 22.13+ and npm.

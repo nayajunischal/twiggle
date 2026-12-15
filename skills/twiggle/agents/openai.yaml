@@ -4,3 +4,5 @@ interface:
   icon_small: "./assets/twiggle-small.png"
   icon_large: "./assets/twiggle.png"
   brand_color: "#16765D"
+policy:
+  allow_implicit_invocation: true

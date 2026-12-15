@@ -1,6 +1,6 @@
 ---
 name: twiggle
-description: Manage Git workspaces and development environments for parallel coding tasks. Use before creating a worktree, inspecting or stopping a development server, starting another local app stack, switching a developer checkout, resuming work in a pooled directory, or cleaning up agent worktrees. Reuse prepared workspaces safely across coding tools and choose the smallest useful verification.
+description: In Git clones with twiggle.enabled=true, use before editing for ordinary feature, fix, refactor and test requests, even when Twiggle is not mentioned. Also use for explicit Twiggle worktree, setup, preview and cleanup requests. Reuse prepared workspaces across agents. Skip allocation for read-only questions.
 compatibility: macOS or Linux, Git 2.35+, Python 3.9+. Listener checks and slot removal use lsof; resource samples use ps and du. Shared services require a local Docker engine.
 ---
 
@@ -9,8 +9,9 @@ compatibility: macOS or Linux, Git 2.35+, Python 3.9+. Listener checks and slot 
 Treat the task branch, working directory and running services as separate resources.
 The bundled CLI coordinates cooperating sessions of the same Git clone.
 
-In examples, `twiggle` means `python3 -S "/absolute/path/to/this/skill/scripts/twiggle.py"`.
-Resolve that path from the directory containing this SKILL.md before switching workspaces.
+Use the installed `twiggle` CLI or `python3 -S "/absolute/path/to/this/skill/scripts/twiggle.py"`.
+For a personal setup the latter also works at `"$HOME/.agents/skills/twiggle/scripts/twiggle.py"`.
+Resolve the CLI before switching workspaces.
 Pass `-C "/absolute/path/to/repo"` **before** the command. Use `status --json`
 for a machine-readable summary and `doctor --json` for prerequisite checks
 with tool paths. Plain `doctor` prints a short human-readable report. `run`
@@ -18,6 +19,42 @@ forwards program output or returns JSON when reusing an existing live preview.
 To diagnose latency, put `--timings` before the command. Compare the
 `twiggle-timing:` JSON on stderr with wall time. Child events can overlap.
 Keep the full stderr private; it may include a handle or host output.
+
+## A normal request in an open chat
+
+Stay in this conversation. Do not launch another agent. For an ordinary
+request like “Fix checkout validation and add a test”:
+
+1. If Twiggle launched you, follow the session instructions below. If this
+   chat already has a private lease, `check` it and continue at that path.
+   A dedicated host-created worktree stays under its host's control. Never
+   assume a directory belongs to this chat just because it is clean.
+2. For a new independent edit, `git config --local --bool --default false --get twiggle.enabled`
+   must print `true`. Otherwise follow the project's usual workflow, unless
+   the user specifically requests Twiggle. Do not enable it yourself.
+3. From the primary checkout run `twiggle work HOST task/checkout-validation --task "checkout validation tests"`.
+   Replace `HOST` with `claude`, `codex`, `codex-app` or `opencode`. Choose a
+   unique, short branch and a non-sensitive hint. This uses local `HEAD`;
+   uncommitted files stay in the original checkout. Use `--cold` for plain
+   source edits or `--needs PARTS` for known dependency roots. It already reserves the
+   workspace, so skip `acquire` and `start`. Do not repeat the reservation.
+4. Keep the returned `lease` private in this chat. From the original clone,
+   run `twiggle check LEASE` and verify `path` and `branch`. Use absolute
+   paths under that checkout for file tools. Read the file there before
+   editing, even if you read the original. Set the task working directory for
+   every command. A `cd` in one shell call does not move the next tool.
+   If the sandbox blocks the sibling directory, release an unused clean
+   lease and ask for access. Never fall back to editing the primary.
+5. Follow **Work in the reserved directory** and **Finish or resume**.
+   Report the branch, path and checks. Keep unfinished edits for follow-ups;
+   when finished and preserved, release from the original checkout. A
+   `work` lease has no launcher. The chat owns its cleanup.
+
+If the user asks about setup, `twiggle setup --check` verifies the personal
+skill links and rules. `twiggle setup` installs them; `twiggle enable` and
+`twiggle disable` change local Git config for this clone. Only make these
+changes on request. In a terminal, `twiggle` opens the menu and `twiggle ui`
+opens Worktrees. For the agent's own tools use the scriptable commands.
 
 ## If Twiggle launched this session
 
