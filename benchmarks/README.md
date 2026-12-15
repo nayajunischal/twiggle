@@ -3,7 +3,41 @@
 How much work does Twiggle save when five agents share a clone and two need live
 previews? This runs real Git, npm, Node.js and SQLite processes against
 [Finch Coffee](../examples/finch/). The agents are concurrent scripted tasks;
-model inference and browser rendering are outside the measurement.
+model inference and browser rendering are outside the timing measurements.
+
+## Signed-in client validation
+
+The separate [agent session probe](agent_sessions.py) exercises installed
+terminal clients with real model requests. It requires existing logins and
+uses model quota. It runs against a temporary copy of Finch. Specify one
+to eight clients; repeated names get distinct branches and worktrees.
+
+```sh
+python3 benchmarks/agent_sessions.py claude codex opencode claude opencode
+```
+
+The first turn reads a random marker from the leased checkout. The test
+replaces the file, resumes the recorded conversation and asks for both
+values. Neither value appears in the prompts. It checks the final answer,
+path, branch and paused state, then releases the reservation and checks
+ticket retirement and the primary checkout. The driver reports event counts
+instead of printing conversations. Clients may retain their own history.
+
+**Local result:** all five sessions passed both turns on macOS. There were
+two Claude Code sessions, two OpenCode sessions and one Codex CLI session.
+All five slots became available with no outstanding tickets.
+
+| Client | Observations on initial launch and resume |
+| --- | --- |
+| Claude Code 2.1.346 | `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop`, `SessionEnd` |
+| OpenCode 2.4.5 | `prompt`, `execute.before`, plugin unload; the bridge reports these as `UserPromptSubmit`, `PreToolUse`, `PluginUnload` |
+| Codex CLI 0.175.0 | Signed-in runs emitted `thread.started`. The CLI skipped unreviewed hooks. A separate isolated Codex home with reviewed test definitions and a loopback model fixture emitted the same five command events as Claude Code. |
+
+The desktop launcher separately accepted the leased path and returned
+success. `check` reported `external` and release was refused. The GUI folder,
+in-app conversation and window closure were not verified. These checks
+establish session routing, not model quality or the performance of five
+simultaneous full application stacks.
 
 ## Phase 4 session validation
 

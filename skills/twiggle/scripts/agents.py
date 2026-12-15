@@ -1,5 +1,6 @@
 """Local host adapters. A host owns a lease, not the lifetime of its terminal."""
 
+import json
 import os
 import re
 import secrets
@@ -15,22 +16,37 @@ from registry import reserve
 HOSTS = {"claude": "claude", "codex": "codex", "codex-app": "codex", "opencode": "opencode"}
 
 
-def executable(host, prompt):
-    if host == "codex-app" and prompt is not None:
-        raise Refused("codex app opens a directory; enter the prompt in the app")
+def executable(host, args):
+    if host == "codex-app":
+        if args.prompt is not None:
+            raise Refused("codex app opens a directory; enter the prompt in the app")
+        if args.hooks or args.once or args.conversation:
+            raise Refused("desktop windows do not support terminal hooks, conversation resume or --once")
+    if args.once and not (args.prompt or "").strip():
+        raise Refused("--once requires a nonempty --prompt")
     binary = shutil.which(HOSTS[host])
     if not binary:
         raise Refused(f"{HOSTS[host]} is not on PATH; run twiggle doctor")
     return os.path.abspath(binary)
 
 
-def command(host, binary, path, prompt):
+def command(host, binary, path, args, flags, session):
+    message = ["--", args.prompt] if args.prompt else []
     if host == "codex-app":
         return [binary, "app", path]
     if host == "opencode":
-        return [binary, path, *(["--prompt", prompt] if prompt else [])]
-    options = ["--cd", path] if host == "codex" else []
-    return [binary, *options, *(["--", prompt] if prompt else [])]
+        if session:
+            flags.extend(["--session", session])
+        if args.once:
+            return [binary, "run", "--format", "json", "--archived", *flags, *message]
+        return [binary, path, *flags, *(["--prompt", args.prompt] if args.prompt else [])]
+    if host == "codex":
+        mode = ["exec", "--json", "--sandbox", "read-only"] if args.once else []
+        resume = ["resume", session] if session else []
+        return [binary, *mode, "--cd", path, *flags, *resume, *message]
+    mode = ["--print", "--output-format", "json"] if args.once else []
+    resume = ["--resume", session] if session else []
+    return [binary, *mode, *flags, *resume, *message]
 
 
 def add_commands(commands):
@@ -40,11 +56,15 @@ def add_commands(commands):
     start.add_argument("--base", help="local revision instead of fetching origin HEAD")
     start.add_argument("--fresh", action="store_true", help="require a new worktree")
     start.add_argument("--reserve-only", action="store_true", help="return JSON without opening the host")
-    start.set_defaults(handoff=False)
+    start.set_defaults(handoff=False, conversation=False)
     resume = commands.add_parser("resume", help="reopen a paused task in its original host")
     resume.add_argument("lease")
+    resume.add_argument("--conversation", action="store_true",
+                        help="resume the last verified host conversation and enable hooks")
     for parser in (start, resume):
         parser.add_argument("--prompt", help="initial message for a terminal host")
+        parser.add_argument("--once", action="store_true", help="run one terminal prompt, forwarding host JSON")
+        parser.add_argument("--hooks", action="store_true", help="verify the worktree on native host events")
         setup = parser.add_mutually_exclusive_group()
         setup.add_argument("--npm", action="store_true", help="prepare portable npm dependencies first")
         if parser is start:
@@ -76,6 +96,12 @@ def resolve_ticket(reg, name):
     return token
 
 
+def verified_session(native):
+    if native and (native["events"] or native.get("thread_started")):
+        return native.get("session")
+    return None
+
+
 def public_state(reg, key, slot):
     agent = slot.get("agent")
     if not agent:
@@ -86,10 +112,16 @@ def public_state(reg, key, slot):
         state = "interrupted"
     elif state == "paused" and held:
         state = "attached"
-    return {"host": agent["host"], "state": state}
+    result = {"host": agent["host"], "state": state}
+    if native := agent.get("native"):
+        result["events"] = native["events"]
+        result["conversation_verified"] = bool(verified_session(native))
+        if native.get("thread_started"):
+            result["thread_started"] = True
+    return result
 
 
-def pause(reg, token):
+def pause(reg, token, *, restore=None):
     with reg.locked():
         key, slot = reg.find_lease(token)
         if not slot.get("agent"):
@@ -97,12 +129,43 @@ def pause(reg, token):
         if reg.host_busy(key):
             raise Refused("the agent launcher is still active")
         slot["agent"]["state"] = "paused"
+        if restore:
+            slot["agent"]["native"] = restore
         slot["updated"] = int(time.time())
         reg.save()
         return {"action": "paused", "id": key, "path": slot["path"], "branch": slot["branch"]}
 
 
-def launch(reg, token, prompt, npm):
+def run_host(argv, env, guard, args, observe_thread):
+    options = {"cwd": env["PWD"], "env": env, "pass_fds": (guard.fileno(),),
+               "stdin": subprocess.DEVNULL if args.once else None}
+    if not observe_thread:
+        return subprocess.run(argv, **options, check=False).returncode, None
+    # Codex exec opens its JSONL stream with a native thread ID even when
+    # command hooks have not been reviewed. Never search tool or model text.
+    with subprocess.Popen(argv, **options, stdout=subprocess.PIPE) as proc:
+        first = proc.stdout.readline()
+        sys.stdout.buffer.write(first)
+        sys.stdout.buffer.flush()
+        for line in proc.stdout:
+            sys.stdout.buffer.write(line)
+            sys.stdout.buffer.flush()
+        status = proc.wait()
+    try:
+        event = json.loads(first)
+    except ValueError:
+        return status, None
+    if not isinstance(event, dict) or event.get("type") != "thread.started":
+        return status, None
+    thread = event.get("thread_id")
+    if not isinstance(thread, str) or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", thread):
+        return status, None
+    return status, thread
+
+
+def launch(reg, token, args):
+    import native
+
     with reg.locked():
         key, slot = reg.find_lease(token)
         agent = slot.get("agent")
@@ -111,8 +174,25 @@ def launch(reg, token, prompt, npm):
         if agent["state"] != "paused":
             raise Refused("agent already attached; if closed, confirm with pause --closed")
         host = agent["host"]
-        binary = executable(host, prompt)
+        binary = executable(host, args)
         path = slot["path"]
+        env = dict(os.environ, PWD=path, TWIGGLE_SESSION=agent["ticket"],
+                   TWIGGLE_CLI=str(Path(__file__).resolve().with_name("twiggle.py")))
+        env.pop("TWIGGLE_ATTACHMENT", None)
+        if host == "opencode":
+            env.pop("OPENCODE_SESSION_ID", None)
+        flags = []
+        previous = agent.pop("native", None)
+        session = verified_session(previous) if args.conversation else None
+        if args.conversation and not session:
+            raise Refused("no verified conversation for this lease; resume the workspace with --hooks first")
+        if args.hooks or args.conversation:
+            flags = native.configure(host, env)
+            env["TWIGGLE_ATTACHMENT"] = secrets.token_hex(16)
+            agent["native"] = {"nonce": env["TWIGGLE_ATTACHMENT"], "session": session, "events": {}}
+        elif args.once and host == "opencode":
+            flags = ["--standalone"]
+        argv = command(host, binary, path, args, flags, session)
         guard = reserve(reg.host_lock(key))
         if not guard:
             raise Refused("the agent launcher is still active")
@@ -124,40 +204,47 @@ def launch(reg, token, prompt, npm):
     # If supervision is interrupted, leave 'attached' for explicit recovery.
     with guard:
         try:
-            if npm:
+            if args.npm:
                 from npm_deps import prepare
 
                 prepare(reg, token)
             with reg.locked(read_only=True):
                 reg.find_lease(token)
-            env = dict(os.environ, PWD=path, TWIGGLE_SESSION=agent["ticket"],
-                       TWIGGLE_CLI=str(Path(__file__).resolve().with_name("twiggle.py")))
-            result = subprocess.run(command(host, binary, path, prompt), cwd=path, env=env,
-                                    pass_fds=(guard.fileno(),), check=False)
+            track_thread = host == "codex" and args.once and "native" in agent
+            status, thread = run_host(argv, env, guard, args, track_thread)
         except (Refused, OSError, ValueError):
             guard.close()
-            pause(reg, token)
+            pause(reg, token, restore=previous)
             raise
         except KeyboardInterrupt:
             print("twiggle: host interrupted; lease retained. Check status before resuming.", file=sys.stderr)
             return 130
-        if result.returncode < 0:
+        if status < 0:
             # A signal is not a clean exit. Require closure confirmation after the lock drops.
-            return 128 - result.returncode
+            return 128 - status
         with reg.locked():
             _, current = reg.find_lease(token)
             # The App window and background services can outlive their launchers.
             current["agent"]["state"] = "external" if host == "codex-app" else "paused"
+            observed = current["agent"].get("native")
+            if thread and not status:
+                if observed["session"] not in (None, thread):
+                    raise Refused("Codex reported a different thread; confirm closure before resuming")
+                observed.update(session=thread, thread_started=True)
+            if observed and not observed["events"]:
+                hint = " Review the definitions with /hooks in Codex." if host == "codex" else ""
+                binding = "thread ID verified" if observed.get("thread_started") else "conversation unverified"
+                print(f"twiggle: no hook callbacks received; {binding}." + hint, file=sys.stderr)
             current["updated"] = int(time.time())
             reg.save()
-    return result.returncode
+    return status
 
 
 def start(reg, args, acquire):
-    if args.reserve_only and args.prompt is not None:
-        raise Refused("supply --prompt when resuming, not with --reserve-only")
+    if args.reserve_only and (args.prompt is not None or args.hooks or args.once):
+        raise Refused("supply host options when resuming, not with --reserve-only")
     if not args.reserve_only:
-        executable(args.host, args.prompt)
+        executable(args.host, args)
     ticket = "@" + secrets.token_hex(8)
     args.owner = f"{args.host}:{secrets.token_hex(4)}"
     args.agent = {"host": args.host, "state": "paused", "ticket": ticket}
@@ -182,4 +269,4 @@ def start(reg, args, acquire):
                 raise
         return {**info, "host": args.host, "session": ticket}
     print(receipt, file=sys.stderr, flush=True)
-    return launch(reg, token, args.prompt, args.npm)
+    return launch(reg, token, args)

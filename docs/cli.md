@@ -45,8 +45,8 @@ selected `scripts` by name, and `modified_inputs`. A matching
 ## Agent lifecycle
 
 ```text
-start HOST BRANCH [--base REF] [--fresh] [--cold | --npm] [--prompt TEXT] [--reserve-only]
-resume LEASE [--npm] [--prompt TEXT]
+start HOST BRANCH [--base REF] [--fresh] [--cold | --npm] [--reserve-only | --hooks] [--once] [--prompt TEXT]
+resume LEASE [--npm] [--hooks] [--conversation] [--once] [--prompt TEXT]
 pause LEASE --closed
 ```
 
@@ -59,11 +59,23 @@ pause LEASE --closed
   lease. With `--npm`, it also performs setup and includes `deps`. The
   `preparation_matches` field describes the slot at acquisition; use `check`
   for its current state. On setup failure the handle goes to stderr so you
-  can recover the reservation. No prompt is accepted in this mode or for Codex App.
+  can recover the reservation. `--prompt`, `--once` and `--hooks` require a
+  terminal launch. Codex App also rejects `--conversation`.
 - **`resume`** validates a paused lease, then opens the recorded host in the
   same worktree. It keeps uncommitted edits. Specify `--npm` again if required.
-  This resumes a workspace, not a model conversation. `start` and `resume`
-  forward host output and exit code when launching.
+  By default, this reopens only the workspace. `start` and `resume` forward
+  host output and exit code when launching.
+- **`--hooks`** requests launch-scoped native callbacks. `check` and
+  `status --json` report `agent.events` counts and `agent.conversation_verified`.
+  An empty map means no callbacks were observed. Check host trust settings.
+- **`resume --conversation`** requires a verified conversation ID recorded on
+  the last launch for this lease. It enables hooks again. A plain launch starts
+  a new association; Twiggle never uses a host's most recent chat as a fallback.
+- **`--once`** requires a nonempty `--prompt`. It runs `claude --print`
+  (JSON), `codex exec --sandbox read-only` (JSONL) or `opencode run --archived
+  --standalone` (JSONL) with stdin closed. With hooks enabled, a successful
+  Codex `thread.started` header is also recorded as `agent.thread_started: true`.
+  Host output can contain IDs and tool results. Keep it private.
 - **`pause --closed`** records that the external app or interrupted session
   has actually stopped writing. It refuses a held host lock. It neither kills
   a process nor releases a lease. Use `release` when finished.

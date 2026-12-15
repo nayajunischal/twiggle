@@ -508,6 +508,9 @@ def print_status(report):
         location = row.get("live", {}).get("url", row["path"])
         if "live" in row and not row["live"]["revision_matches"]:
             location += " (revision unverified)"
+        agent = row.get("agent", {})
+        if "events" in agent:
+            location += " (hooks active)" if agent["events"] else " (no hook callbacks)"
         print(f"{owner:<22} {branch:<30} {state:<14} {location}")
     totals = report["deps_totals"]
     print("npm requests: " + ", ".join(f"{totals.get(k, 0)} {k}" for k in ("installed", "restored", "reused")))
@@ -596,7 +599,7 @@ def main():
         print(json.dumps(result, indent=2))
         return 0
     if args.action == "resume":
-        return agents.launch(reg, args.lease, args.prompt, args.npm)
+        return agents.launch(reg, args.lease, args)
     if args.action == "pause":
         print(json.dumps(agents.pause(reg, args.lease), indent=2))
         return 0

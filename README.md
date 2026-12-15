@@ -30,23 +30,49 @@ or [benchmark five parallel tasks](benchmarks/README.md) in disposable repositor
 python3 benchmarks/fullstack.py
 ```
 
-## Launch an agent
+## Launch an agent and resume its conversation
 
 From Twiggle's root, point `-C` at a trusted local project. For example:
 
 ```sh
 repo=/absolute/path/to/project
 ./twiggle -C "$repo" doctor
-./twiggle -C "$repo" start claude task/signup --base main
+./twiggle -C "$repo" start claude task/signup --base main --hooks
 ./twiggle -C "$repo" status
 ```
 
-Replace `claude` with `codex`, `codex-app` or `opencode` to choose another
-host. Twiggle reserves the worktree before launch. Keep the private `@`
-handle printed on stderr. Normal terminal exit pauses the task. Use `resume HANDLE`
-to reopen the workspace or `release HANDLE` after preserving your changes.
-For Codex App, close the workspace and run `pause HANDLE --closed` first.
-See [the host guide](docs/agent-launchers.md) for supported behavior and recovery.
+Keep the private `@` handle printed on stderr. Normal terminal exit pauses
+the task. After `check` shows `paused` and `agent.conversation_verified: true`,
+reopen that exact conversation in its original workspace:
+
+```sh
+session='@replace-with-your-handle'
+./twiggle -C "$repo" check "$session"
+./twiggle -C "$repo" resume "$session" --conversation
+# After exiting the host and preserving the work on its branch:
+./twiggle -C "$repo" release "$session"
+```
+
+Plain `resume` reopens the workspace without selecting a conversation.
+`--hooks` requests native callbacks for this launch only. Twiggle validates
+the reservation and Git checkout on each callback. No hook releases a lease.
+`--once --prompt '…'` runs one terminal turn and forwards the host's JSON.
+
+| Host | Launch option | What was verified locally |
+| --- | --- | --- |
+| Claude Code | `start claude BRANCH --hooks` | Startup, prompt, tool, stop and session-end events; exact chat resume. |
+| Codex CLI | `start codex BRANCH --hooks` | Review definitions in `/hooks`. With `--once`, Codex's `thread.started` record also identifies the thread if hooks are pending review. |
+| OpenCode V2 | `start opencode BRANCH --hooks` | A private server loads the prompt and tool checks. Resume selects the captured session ID. |
+| Codex App | `start codex-app BRANCH` | The desktop launcher accepted the leased path. Close that workspace and run `pause HANDLE --closed` before release. |
+
+**Signed-in validation:** five parallel terminal sessions completed two
+turns each in disposable Finch worktrees. Every session recalled its own
+first marker and read a replacement from the same directory. All five
+slots returned to the pool. The desktop check covered the launcher and
+release guard; the window contents still need manual verification.
+
+See the [host guide](docs/agent-launchers.md) for trust and recovery, and
+the [validation procedure](benchmarks/README.md#signed-in-client-validation) for details.
 
 ## Use it in a project
 
@@ -330,3 +356,10 @@ The integration suite uses temporary Git repos, local remotes and real processes
 With Node and npm installed, the snapshot tests serve a generated package on
 loopback, without accessing a public registry. Agent evaluation prompts live in
 `skills/twiggle/evals/`.
+
+To repeat the signed-in test, use installed clients with active logins.
+This separate command sends real model requests and uses account quota:
+
+```sh
+python3 benchmarks/agent_sessions.py claude codex opencode claude opencode
+```

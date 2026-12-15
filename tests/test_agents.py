@@ -35,9 +35,9 @@ class Agents(RepoCase):
             binary.write_text("#!/usr/bin/env python3\n" + HOST)
             binary.chmod(0o755)
 
-    def launch(self, host, branch):
+    def launch(self, host, branch, *flags):
         return subprocess.Popen(
-            [CLI, "-C", self.repo, "start", host, branch, "--base", "main"],
+            [CLI, "-C", self.repo, "start", host, branch, "--base", "main", *flags],
             env=dict(self.env, HOLD_HOST="1"), stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
@@ -193,3 +193,81 @@ esac
         self.assertEqual(self.cli("check", ticket)["agent"]["state"], "paused")
         self.assertEqual(self.cli("resume", ticket)["check"]["branch"], "bad-setup")
         self.cli("release", ticket)
+
+    def test_native_callbacks_are_scoped_to_one_launch_and_one_conversation(self):
+        session = "11223344-1122-3344-5566-778899001122"
+        registry = self.repo / ".git/twiggle/registry.json"
+        with self.launch("claude", "hooks", "--hooks") as proc:
+            try:
+                record = self.read_host(proc)
+                ticket = record["session"]
+                slot_id = record["check"]["id"]
+                host_config = json.loads(record["args"][1])["hooks"]
+                nonce = json.loads(registry.read_text())["slots"][slot_id]["agent"]["native"]["nonce"]
+
+                def emit(event, *, path=record["cwd"], identity=session, attachment=nonce):
+                    command = host_config[event][0]["hooks"][0]["command"]
+                    payload = {"session_id": identity, "hook_event_name": event, "cwd": path,
+                               "prompt": "private synthetic prompt", "tool_input": "private synthetic tool"}
+                    result = subprocess.run(["sh", "-c", command], check=False, text=True, capture_output=True,
+                                            input=json.dumps(payload), cwd=record["cwd"],
+                                            env=dict(self.env, TWIGGLE_SESSION=ticket,
+                                                     TWIGGLE_ATTACHMENT=attachment), timeout=10)
+                    self.assertFalse(result.stdout)
+                    return result.returncode
+
+                self.assertEqual(emit("PreToolUse"), 2)
+                self.assertEqual(emit("SessionStart", path=str(self.repo)), 2)
+                self.assertEqual(emit("SessionStart"), 0)
+                self.assertEqual(emit("UserPromptSubmit", identity="wrong-session"), 2)
+                self.assertEqual(emit("PreToolUse", attachment="stale"), 2)
+                self.assertEqual(emit("PreToolUse"), 0)
+                self.assertEqual(emit("SessionEnd"), 0)
+                self.cli("release", ticket, error="agent attached")
+                self.assertNotIn("private synthetic", registry.read_text())
+            finally:
+                proc.communicate(input="\n", timeout=10)
+        self.assertEqual(emit("SessionEnd"), 2)
+        check = self.cli("check", ticket)
+        self.assertEqual(check["agent"]["events"], {"SessionStart": 1, "PreToolUse": 1, "SessionEnd": 1})
+        self.assertTrue(check["agent"]["conversation_verified"])
+        listing = json.dumps([check, self.cli("status", "--json"), self.cli("inspect")])
+        for secret in (session, nonce, ticket):
+            self.assertNotIn(secret, listing)
+        self.cli("resume", ticket, "--conversation", "--npm", error="lockfile")
+        resumed = self.cli("resume", ticket, "--conversation")
+        self.assertEqual(resumed["args"][-2:], ["--resume", session])
+        # No callbacks from this new process: the previous binding is not evidence.
+        self.cli("resume", ticket, "--conversation", error="no verified conversation")
+        self.cli("release", ticket)
+        self.assertEqual(emit("PreToolUse"), 2)
+
+    def test_codex_json_stream_binds_only_a_native_first_record(self):
+        thread = "01234567-1234-1234-1234-123456789abc"
+        binary = self.bin / "codex"
+        binary.write_text("""#!/usr/bin/env python3
+import json, os, sys
+print(json.dumps({"type": os.environ["EVENT"], "thread_id": os.environ["THREAD"], "args": sys.argv[1:]}))
+""")
+        task = self.cli("start", "codex", "bind", "--reserve-only")
+        ticket = task["session"]
+        self.env.update(THREAD=thread, EVENT="item.completed")
+        self.cli("resume", ticket, "--once", "--prompt", "test", "--hooks")
+        self.cli("resume", ticket, "--conversation", error="no verified conversation")
+        self.env["EVENT"] = "thread.started"
+        self.cli("resume", ticket, "--once", "--prompt", "test", "--hooks")
+        info = self.cli("check", ticket)["agent"]
+        self.assertTrue(info["thread_started"])
+        self.assertFalse(info["events"])
+        resumed = self.cli("resume", ticket, "--conversation", "--once", "--prompt", "continue")
+        self.assertEqual(resumed["args"][-4:], ["resume", thread, "--", "continue"])
+        self.assertNotIn(thread, json.dumps(self.cli("status", "--json")))
+        self.env["THREAD"] = "01234567-1234-1234-1234-999999999999"
+        self.cli("resume", ticket, "--conversation", "--once", "--prompt", "test", error="different thread")
+        self.cli("release", ticket, error="agent attached")
+
+    def test_terminal_only_flags_and_missing_prompt_refused_before_acquire(self):
+        self.cli("start", "codex-app", "app", "--hooks", error="desktop windows")
+        self.cli("start", "opencode", "empty", "--once", error="nonempty")
+        self.cli("start", "claude", "idle", "--reserve-only", "--hooks", error="when resuming")
+        self.assertFalse((self.repo / ".git/twiggle").exists())

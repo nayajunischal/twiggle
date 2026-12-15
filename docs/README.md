@@ -57,17 +57,16 @@ every participating writer following the lease protocol.
 | 1. Workspace ownership | Implemented | Discovery, protected primary and external checkouts, explicit handoff, exclusive leases, detached reuse, command locks and conservative removal. |
 | 2. Dependency and runtime isolation | Implemented | npm snapshots, parallel Git transitions, live permits, port discovery, local SQLite/cache paths, scratch patch checks and the Finch benchmark. |
 | 3. Adaptive pool | Implemented | Demand-based installs, prewarming, disk-aware retention, whole-directory APFS clones, preview reuse on the same lease and usage counters. |
-| 4. Agent integration | In progress | Explicit launchers for four hosts, private handles, workspace resume, desktop closure confirmation, `status`, `doctor` and session-mode Finch validation. |
+| 4. Agent integration | Terminal clients validated | Four launchers, private handles, optional native callbacks, conversation resume, desktop closure confirmation, `status`, `doctor` and five concurrent [signed-in sessions](../benchmarks/README.md#signed-in-client-validation). |
 | 5. Multi-service validation | Planned | A disposable React/Python system with PostgreSQL, Redis, Docker Compose and migrations, exercised by multiple actual agent hosts. |
 
 ### Phase 4 work still to validate
 
-- Run signed-in clients against the disposable fixture. Verify actual tool
-  working directories, sandbox access, chat resumption, desktop folder choice
-  and behavior when closing a window or disconnecting a terminal.
-- Evaluate host-specific startup and shutdown hooks only where the host
-  exposes a reliable lifecycle. A turn ending or a terminal going quiet is
-  insufficient evidence that a task has finished.
+- Verify folder choice, chat activity and window closure in the Codex App
+  GUI. The launcher returned successfully and the lease stayed protected.
+- Exercise Codex command hooks in a signed-in interactive session after
+  reviewing their definitions. The signed-in CLI probe used `thread.started`;
+  the command hooks were tested separately with a local model fixture.
 - Investigate native pnpm, Yarn, uv and Poetry preparation strategies. Today
   Twiggle discovers common inputs and supports explicit `run --prepare`
   commands. Only eligible npm trees have automatic snapshots.

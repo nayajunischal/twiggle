@@ -15,6 +15,9 @@ flowchart TB
     adapters --> codex["Codex CLI"]
     adapters --> app["Codex App"]
     adapters --> oc["OpenCode"]
+    claude --> callbacks["Optional launch-scoped callbacks"]
+    codex --> callbacks
+    oc --> callbacks
     subgraph clone["One Git clone on one machine"]
         registry["Private registry and file locks"]
         git["Git refs, objects and worktree registrations"]
@@ -29,6 +32,7 @@ flowchart TB
         runtime --> data
     end
     cli --> registry
+    callbacks -->|"verify lease and record session"| registry
     cli --> discovery["Discovery and allocation policy"]
     discovery --> git
     cli --> setup["Dependency preparation"]
@@ -70,6 +74,8 @@ The root [shell launcher](../twiggle) delegates to Python.
 | --- | --- |
 | [twiggle.py](../skills/twiggle/scripts/twiggle.py) | CLI, base resolution, slot ranking, Git transitions, inspection, reporting, prewarm, command execution and cleanup |
 | [agents.py](../skills/twiggle/scripts/agents.py) | Host arguments, private receipts, attachment lock, launch and recovery |
+| [native.py](../skills/twiggle/scripts/native.py) | Scoped hook configuration, callback checks and private conversation binding |
+| [OpenCode plugin](../skills/twiggle/scripts/opencode/index.js) | Translates V2 prompt, before-tool and unload events to the callback protocol |
 | [registry.py](../skills/twiggle/scripts/registry.py) | Clone discovery, atomic state writes, locks, transition records and ownership checks |
 | [discovery.py](../skills/twiggle/scripts/discovery.py) | Git subprocesses, worktree inventory, manifest fingerprints and checkout validation |
 | [policy.py](../skills/twiggle/scripts/policy.py) | Runtime hints, recent demand, prewarm prediction and idle retirement |
@@ -192,6 +198,33 @@ only setup fields into the latest lease, preserving the host's new state.
 A launcher crash leaves an attachment record. A surviving child
 may retain the descriptor; once free, an interrupted record still blocks
 release until explicit confirmation. See [host recovery](agent-launchers.md).
+
+### Native callbacks and conversation identity
+
+`--hooks` generates a fresh attachment nonce for one launch, even when a
+lease spans multiple conversations. Claude and Codex receive per-process
+hook definitions. OpenCode runs a private server so its plugin gets this
+launch's environment. No global settings file is edited.
+
+1. On each event the bridge checks the ticket, nonce, host, attached state,
+   held lock, Git registration, branch and event directory. Old callbacks
+   cannot attach to a new launch, even at the same path.
+2. `SessionStart` binds the conversation. For OpenCode the first prompt
+   supplies the session ID instead. Further callbacks must match that ID.
+   The registry stores the private binding and event counts, discarding
+   prompt bodies, transcript paths, tool inputs and model responses.
+3. In Codex one-turn mode the launcher can also read a UUID from the first
+   `thread.started` JSONL record after a successful run. A conflict with an
+   expected ID leaves the task interrupted. This signal identifies a thread
+   even if Codex skipped unreviewed hooks. It provides no tool interception.
+4. `resume --conversation` requires evidence from the previous launch and
+   selects that ID explicitly. Ordinary `resume` starts a new association.
+   Release discards the binding. The client manages its own chat history.
+
+`conversation_verified` means an ID was observed for this launch. It cannot
+prove that the host retained the chat or enforced every callback. The
+[signed-in probe](../benchmarks/agent_sessions.py) verifies actual context
+retention separately by replacing a random marker between turns.
 
 ## Dependency preparation
 

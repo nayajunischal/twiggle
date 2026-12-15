@@ -97,10 +97,52 @@ To reopen a paused task:
 ./twiggle -C "$repo" resume "$session"
 ```
 
-Resume validates the lease, path, marker and branch before launching the
-same host. It preserves uncommitted work. It does not select a previous
-conversation or assume that the host's latest chat belongs to this branch.
-If needed, use the host's conversation picker after checking the workspace.
+Plain `resume` validates the lease, path, marker and branch before launching
+the same host. It preserves uncommitted work without selecting a conversation.
+
+### Resume the exact conversation
+
+Use `--hooks` on the launch you want to continue. For example, with a fresh
+branch on the disposable Finch project:
+
+```sh
+./twiggle -C "$repo" start claude task/orders --base main --hooks \
+  --once --prompt 'Read orders.js and explain the ticket validation rules.'
+session='@replace-with-the-new-handle'
+./twiggle -C "$repo" check "$session"
+```
+
+When the task is `paused` and `agent.conversation_verified` is true:
+
+```sh
+./twiggle -C "$repo" resume "$session" --conversation \
+  --once --prompt 'Which of those rules are covered by tests?'
+```
+
+Omit `--once` to use an interactive terminal. `--conversation` enables
+hooks again and passes the private ID to `claude --resume ID`, `codex resume ID`
+or `opencode --session ID`. A workspace-only launch replaces the previous
+association. The host owns history retention and can reject a deleted chat.
+If the original conversation matters, check the association before starting
+a fresh one in the same lease.
+
+### What the hooks verify
+
+Each callback checks the current worktree, branch, host, launch identifier
+and conversation. A mismatch returns a rejection to a prompt or tool hook.
+Only the host can enforce that decision. An event that never arrives, a
+timeout or a host that ignores the result cannot protect an edit.
+
+| Host | Scope and trust |
+| --- | --- |
+| [Claude Code hooks](https://code.claude.com/docs/en/hooks) | `--settings` adds command hooks to this invocation. Managed host policy can disable them. |
+| [Codex hooks](https://developers.openai.com/codex/hooks/) | Session flags supply the definitions. Review them with `/hooks` in the interactive client. Unreviewed hooks are skipped. For `--once`, the first JSONL record can still verify the thread ID; it provides no per-tool checks. |
+| [OpenCode V2 server plugin](https://opencode.ai/docs/build/plugins/server) | `--standalone` starts a private server. A local plugin receives prompt admission and before-tool callbacks. Plugin unload describes the server plugin's lifetime. |
+| Codex App | Use workspace-only launching. Existing windows can run independently of the opening process. |
+
+`agent.events` contains only counts from the most recent instrumented launch.
+Check that the callbacks you need actually ran. `Stop`, `SessionEnd` and
+`PluginUnload` never trigger release or confirm a desktop window is closed.
 
 ## 4. Finish
 
@@ -123,6 +165,8 @@ the workspace.
 | --- | --- |
 | Host missing from `PATH` | Install or expose its CLI. Normal `start` checks this before reserving. `--reserve-only` works without it. |
 | Setup fails after reservation | Keep the printed handle. Inspect `check` and the setup inputs. Fix setup in the same lease before `resume`. |
+| `attached` just after a client exits | A helper may still hold the inherited launcher lock. Wait for it to exit and check again. |
+| No verified conversation | Check `agent.events` and host trust. Reopen the workspace with `resume HANDLE --hooks` to establish a new association. |
 | Wrong branch, missing marker or `review` | Stop editing. Verify Git registration and preserve the files before manual recovery. `pause --closed` cannot repair Git state. |
 | Lost terminal | `status` shows the owner and path, not the ticket. The local owner can match `agent.ticket` in private `registry.json` to the known branch after confirming session ownership. Never paste the registry into chat. |
 | Reservation flagged after 24 hours | Contact the owner. Age alone does not expire a lease. If work continues, keep the reservation. Otherwise check for outstanding edits and running processes before release. |
@@ -131,15 +175,12 @@ the workspace.
 
 ## Verification boundary
 
-The command forms were checked against local help for Claude Code 2.1.346,
-Codex CLI 0.175.0 (including `codex app --help`) and OpenCode 2.4.5. See
-[OpenCode's directory argument](https://opencode.ai/docs/cli/),
-[Claude Code CLI](https://code.claude.com/docs/en/cli-reference) and
-[Codex CLI](https://developers.openai.com/codex/cli/reference/).
-[Launcher tests](../tests/test_agents.py) use real subprocesses with host
-stand-ins. The [Finch session benchmark](../benchmarks/README.md) uses real
-worktrees and applications, with host launches disabled. Neither is a test
-of signed-in model sessions or GUI behavior.
+The [signed-in test](../benchmarks/README.md#signed-in-client-validation)
+exercises actual terminal clients. [Offline launcher tests](../tests/test_agents.py)
+exercise delayed callbacks, stale IDs and interrupted processes with stand-ins.
+For the desktop check, verify the folder shown in the app against `check`,
+open a local chat there, and confirm that `release` is blocked until the
+workspace is closed and you run `pause HANDLE --closed`.
 
 See also: [CLI reference](cli.md) · [Architecture](architecture.md) ·
 [Use cases](use-cases.md).
