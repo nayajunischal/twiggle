@@ -5,6 +5,7 @@ import shutil
 
 import components
 import processes
+import provisioning
 import selection
 from discovery import Refused, changes, kind_of
 from orchestration import LIVE_LIMIT, budget, classify
@@ -32,11 +33,24 @@ def requirements(args):
         required = words & {"postgres", "redis", "queue"}
         if "postgresql" in words:
             required.add("postgres")
-    live = bool(args.live or args.services is not None or shared or words & {"preview", "live"})
+    level = getattr(args, "level", None)
+    isolated = getattr(args, "isolated", False)
+    if isolated and (not args.services or args.services == "none" or shared or "queue" in required):
+        raise Refused("--isolated requires explicit supported services without shared endpoints")
+    live = bool(args.live or args.services is not None or shared or level in provisioning.LIVE
+                or (not level and words & {"preview", "live"}))
+    if level and level not in provisioning.LIVE and live:
+        raise Refused("only preview and full levels accept live options")
+    if level in ("read", "edit") and (args.needs or args.fresh or args.lease and level == "read"):
+        raise Refused("read and edit levels do not select dependency roots or fresh slots; read needs no lease")
+    if (level in ("test", "preview", "full") and args.cold) or (level == "full" and args.needs):
+        raise Refused("guarded checks require dependency evidence; full checks every recognized component")
     states = {name: "shared" if name in shared else "unsupported" if name == "queue" else "unverified"
               for name in sorted(required | shared)}
     if live and not states and args.services is None:
         states["application"] = "unverified"
+    if isolated:
+        states = dict.fromkeys(sorted(required), "declared_isolated")
     return live, states if live else {}
 
 
@@ -92,12 +106,10 @@ def advise(workspace, dependencies, resources, live, isolation, issues):
     if workspace["action"] == "blocked":
         return "blocked", "Pool full. Review existing reservations and unavailable slots."
     if live:
-        for name, flag in resources["pressure"].items():
-            if flag is not False:
-                issues.append(f"{name} pressure" if flag else f"{name} pressure unknown")
+        issues.extend(provisioning.pressure_issues(resources))
         if resources["live"] >= resources["scheduled_limit"] or resources["queued"]:
             issues.append("live capacity occupied or queued")
-        issues.extend(f"{name} isolation {state}" for name, state in isolation.items())
+        issues.extend(f"{name} isolation {state}" for name, state in isolation.items() if state != "declared_isolated")
         if dependencies["setup_required"]:
             issues.append("dependency setup required")
     if "unrecorded" in dependencies["components"].values():
@@ -114,6 +126,11 @@ def advise(workspace, dependencies, resources, live, isolation, issues):
 
 
 def preferences(args, summary, live, slot=None):
+    level = getattr(args, "level", None)
+    if level in ("read", "edit"):
+        return True, []
+    if level == "full":
+        return False, sorted(components.roots(summary))
     cold, needs = args.cold, args.needs or []
     if not cold and not needs:
         if slot is not None and not args.task:
@@ -121,6 +138,9 @@ def preferences(args, summary, live, slot=None):
         else:
             plan = classify(args.task, summary)
             cold, needs = plan["cold"], plan["needs"]
+    if level in ("test", "preview"):
+        cold = False
+        needs = needs or sorted(components.roots(summary))
     if not set(needs) <= summary["component_fingerprints"].keys():
         raise Refused("requested component has no recognized setup inputs at the selected base")
     return cold, needs
@@ -128,6 +148,7 @@ def preferences(args, summary, live, slot=None):
 
 def report(reg, args, reusable):
     live, isolation = requirements(args)
+    level = getattr(args, "level", None)
     resources = budget(reg.root)
     issues = []
     with reg.locked(read_only=True):
@@ -149,14 +170,27 @@ def report(reg, args, reusable):
     if args.lease is None:
         summary = dict(reg.committed(reg.resolved), modified_inputs=[])
         cold, needs = preferences(args, summary, live)
-        workspace, unknown = predict(reg, summary, cold, args.fresh, needs, reusable)
+        if level == "read":
+            workspace, unknown = {"action": "none", "id": None, "candidates": {}}, False
+        else:
+            workspace, unknown = predict(reg, summary, cold, args.fresh, needs, reusable)
         if unknown:
             issues.append("listener scan unavailable")
         dependencies = setup({}, summary, needs, cold, workspace["candidates"].get(workspace["id"]))
     if not cold and not dependencies["components"] and summary["detected"]:
         issues.append("no supported dependency roots; review project setup")
     decision, recommendation = advise(workspace, dependencies, resources, live, isolation, issues)
+    if level == "test" and decision == "setup_required" and provisioning.pressure_issues(resources):
+        issues.extend(provisioning.pressure_issues(resources))
+        decision = "defer_setup"
+    level = level or ("preview" if live else "edit" if cold else "test")
+    plan = provisioning.plan(level, workspace, dependencies, resources, decision)
+    if level == "read":
+        recommendation = "Read in place. No reservation or setup needed."
+    elif level == "test" and decision in ("defer_setup", "setup_required") and not plan["headroom"]:
+        recommendation = "Defer new setup under pressure. Use only existing verified components."
     return {"decision": decision, "recommendation": recommendation, "issues": issues,
+            "provisioning": plan,
             "workspace": workspace, "live": live, "services": isolation, "resources": resources,
             "cold": cold, "needs": needs, **dependencies}
 
@@ -180,6 +214,8 @@ def display(result, explain=False):
     workspace = result["workspace"]
     resources = result["resources"]
     print("Twiggle · Environment preflight")
+    plan = result["provisioning"]
+    print(f"Level           {plan['requested']} · recommended: {plan['recommended']}")
     decision = workspace["action"] + (" " + workspace["id"] if workspace["id"] else "")
     if workspace.get("reason"):
         decision += " · " + workspace["reason"]

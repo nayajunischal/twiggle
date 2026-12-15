@@ -85,7 +85,7 @@ every participating writer following the lease protocol.
 | 9.6.2.1. Selection diagnostics | Verified offline | [Per-component evidence](cli.md#environment-preflight), explicit comparisons and a three-slot case with zero requested matches. |
 | 9.6.2.2. Python revalidation | Verified offline | [Python compatibility](cli.md#python-compatibility), [cross-chat checks](../tests/test_python_env.py) and a [measured three-slot comparison](../benchmarks/README.md#cross-agent-python-revalidation). |
 | 9.6.2.3. Legacy adoption | Verified offline | [Selective verification](cli.md#adopt-an-older-python-record) upgrades an older Python record after a successful check without reinstalling. |
-| 9.6.3. Resource-aware provisioning | Planned | Escalate from read, edit and targeted test to preview or full stack only when needed and affordable. |
+| 9.6.3. Resource-aware provisioning | Implemented offline | [Five resource levels](cli.md#resource-levels) and [guarded setup, reuse and launch tests](../tests/test_provisioning.py). |
 | 9.7. Five-writer comparison | Measured on Finch | [15 tasks with two live previews per wave](pilot.md#five-writer-fixture-results): 25.374 s fresh Git, 9.958 s Twiggle. |
 | 9.8. Development day | Short rehearsal passed | [49 waves](pilot.md#rehearsal-result) preserved 294 commits and returned all eight slots. Use the [day protocol](pilot.md#98--a-development-day) to test longer retention. |
 | 10. Distribution | Planned | Package the portable skill and CLI, document installation and upgrades, and validate clean installs. |

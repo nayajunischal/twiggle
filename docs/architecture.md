@@ -142,6 +142,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [twiggle.py](../skills/twiggle/scripts/twiggle.py) | CLI, base resolution, Git transitions, inspection, reporting, prewarm, command execution and cleanup |
 | [selection.py](../skills/twiggle/scripts/selection.py) | Slot ranking shared by allocation and preflight, without creating directories |
 | [preflight.py](../skills/twiggle/scripts/preflight.py) | Read-only setup estimates, declared isolation risks, pressure and live capacity |
+| [provisioning.py](../skills/twiggle/scripts/provisioning.py) | Five resource levels, targeted preparation and command admission |
 | [welcome.py](../skills/twiggle/scripts/welcome.py) | Terminal capability checks, pixel logo and static command guide |
 | [dashboard.py](../skills/twiggle/scripts/dashboard.py) | Keyboard navigation, watch mode, public worktree details and confirmed routing changes |
 | [integration.py](../skills/twiggle/scripts/integration.py) | Skill links, conditional personal rules, local opt-in and existing-chat reservations |

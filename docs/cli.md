@@ -122,7 +122,7 @@ See [the measurement guide](../benchmarks/performance.md).
 | `demo` | Human-readable, offline tutorial. Creates and disposes of a temporary Git repo and Python environment. |
 | `inspect` | Worktrees, current checkout's setup profile, predicted npm slots and actual `deps` request counts, plus disk pressure. |
 | `plan TEXT [--base REF]` | Preview the `tier`, `cold` preference and `needs` list for a local commit (default `HEAD`). |
-| `preflight [TEXT] [--base REF \| --lease LEASE] [--needs PARTS \| --cold \| --fresh] [--live] [--services LIST] [--shared LIST] [--explain] [--json]` | Estimate setup, workspace selection and live blockers. See [environment preflight](#environment-preflight). |
+| `preflight [TEXT] [--base REF \| --lease LEASE] [--level LEVEL] [--needs PARTS \| --cold \| --fresh] [--live] [--services LIST] [--shared LIST] [--isolated] [--explain] [--json]` | Estimate setup, workspace selection and live blockers. See [environment preflight](#environment-preflight). |
 | `status [--json] [--port PORT] [--disk]` | Owners, worktrees, processes, listeners, usage, permits, queue, pressure, service reservations and reuse counters. |
 | `doctor [--json]` | Readable prerequisite summary, detected project types, scoped installs and issues. `--json` returns the full profile, registry and executable paths; missing executables are `null`. |
 
@@ -149,6 +149,46 @@ pressure; `null` means unknown. `activity` counts completed acquisitions by
 action, releases, requested components and matches at acquisition since the
 upgrade. Matches are hints, not a count of skipped installs. `deps_totals`
 counts actual `deps` results. `queue` uses public slot IDs.
+
+### Resource levels
+
+`preflight --level LEVEL --json` estimates the smallest useful step.
+`provisioning.requested` and `recommended` show the requested and affordable
+levels. `matched` lists usable keys in the selected slot. `prepare` lists
+missing keys to consider when there is headroom, never an install order.
+If `headroom` is false, defer new setup and live launches. An explicit
+`--level test` with missing setup reports `defer_setup` under pressure.
+
+| Level | Use | Execution |
+| --- | --- | --- |
+| L0 `read` | Questions and reviews | Read in place. Skip allocation and dependency checks. |
+| L1 `edit` | Source-only change | `work HOST BRANCH --cold` for a new task. |
+| L2 `test` | Targeted verification | `run --level test --needs PARTS` checks those keys on the held lease. No live permit. |
+| L3 `preview` | One foreground preview | `run --level preview --needs PARTS` checks only its required components. |
+| L4 `full` | Combined application | `run --level full` requires every recognized root. |
+
+```sh
+twiggle preflight --level test --needs python --lease "$lease" --json
+twiggle run --level test --prepare-part python "$lease" -- uv sync --locked
+twiggle run --level test --needs python "$lease" -- .venv/bin/python -m pytest tests/test_orders.py
+twiggle preflight --level preview --needs node --services none --lease "$lease"
+twiggle run --level preview --needs node --services none "$lease" -- npm run dev
+```
+
+Use the setup line **only for approved, missing setup**. A match returns
+`action: reused` without running the command. Stale or existing unrecorded
+trees require review. Preparation and new live commands defer on pressure
+or unknown signals. An already prepared targeted test may proceed. Without
+`--needs`, guarded tests and previews use the lease's requested keys or
+every recognized root. Use the same keys in preflight and execution.
+
+Guarded previews and full launches require either `--services none` for
+a service-free application or explicit engines, e.g. `--services postgres,redis
+--isolated`. The latter is **your declaration** that the application
+consumes the isolated routes, not proof from Twiggle. Preflight labels
+this `declared_isolated`; shared and unsupported queues cannot be declared
+isolated. `--wait` retains normal queue limits and rechecks readiness after
+admission. Commands without `--level` retain their existing behavior.
 
 ### Environment preflight
 
@@ -420,7 +460,7 @@ The lease stays valid. Shared inventory reports omit that path. See
 ```text
 deps LEASE [--strategy auto|snapshot]
 prewarm [--base REF] [--count N]
-run [--prepare | --prepare-part PART | --live | --reuse-live | --patch FILE] [--services LIST] [--wait SECONDS] [--priority LEVEL] [--orphan-grace SECONDS] [--release-on-success] LEASE -- PROGRAM [ARG ...]
+run [--level test|preview|full] [--needs PARTS] [--prepare | --prepare-part PART | --live | --reuse-live | --patch FILE] [--services LIST] [--isolated] [--wait SECONDS] [--priority LEVEL] [--orphan-grace SECONDS] [--release-on-success] LEASE -- PROGRAM [ARG ...]
 stop LEASE
 ```
 

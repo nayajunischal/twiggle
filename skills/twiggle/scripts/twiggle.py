@@ -17,6 +17,7 @@ from pathlib import Path
 import agents
 import components
 import processes
+import provisioning
 import selection
 import services
 from discovery import (
@@ -391,6 +392,7 @@ def release(reg, token):
 def run(reg, args):
     if not args.command:
         raise Refused("supply a command after --")
+    provisioning.configure(args)
     if args.services and not (args.live or args.reuse_live):
         raise Refused("--services requires --live or --reuse-live")
     if args.wait is not None and (not (args.live or args.reuse_live) or not 1 <= args.wait <= 86400):
@@ -427,8 +429,14 @@ def run(reg, args):
                     return 0
                 raise Refused("another command is running in this workspace")
             descriptors.append(stack.enter_context(running).fileno())
-            if preparing:
+            if preparing or args.level:
                 before = environment(reg, path)
+            if args.level:
+                hit = provisioning.guard(args, slot, before)
+                if hit:
+                    print(json.dumps(hit))
+                    return 0
+            if preparing:
                 if components.modified(before, args.prepare_part) or not before["inputs"]:
                     raise Refused("preparation requires committed, recognized setup inputs")
                 if args.prepare_part:
@@ -440,6 +448,10 @@ def run(reg, args):
         supervised = (args.live or args.reuse_live) and not slot.get("borrowed")
         if args.live or args.reuse_live:
             number, permit = admit(reg, stack, key, args.lease, args.wait, args.priority or "normal")
+            if args.level and args.wait:
+                with reg.locked(read_only=True):
+                    _, slot = reg.find_lease(args.lease)
+                    provisioning.guard(args, slot, environment(reg, path))
             if not supervised:
                 prepare_live(reg, stack, key, path, env, launch, (), number, permit)
                 descriptors.append(permit.fileno())
@@ -782,6 +794,8 @@ def main():
     target.add_argument("--lease", help="inspect an existing reservation instead of selecting a workspace")
     allocation_options(preview.add_mutually_exclusive_group())
     preview.add_argument("--live", action="store_true", help="check preview capacity and service isolation")
+    preview.add_argument("--level", choices=provisioning.LEVELS, help="assess only the requested resource level")
+    preview.add_argument("--isolated", action="store_true", help="caller verified application routing for named services")
     preview.add_argument("--services", metavar="LIST", help="preview requires postgres, redis, queue or explicitly none")
     preview.add_argument("--shared", metavar="LIST", help="known shared mutable services (postgres, redis, queue)")
     preview.add_argument("--explain", action="store_true", help="show each candidate in the text report")
@@ -823,8 +837,11 @@ def main():
     flags.add_argument("--reuse-live", action="store_true",
                        help="reuse a matching preview on this lease, or start it in the foreground")
     flags.add_argument("--patch", metavar="FILE", help="check a patch in a scratch copy of a warm npm slot")
-    task.add_argument("--services", type=services.requested, default=(), metavar="LIST",
-                       help="live only: isolated postgres, redis or postgres,redis on local Docker")
+    task.add_argument("--level", choices=provisioning.LEVELS[2:], help="enforce component and resource checks")
+    task.add_argument("--needs", type=components.needs, help="required keys for guarded tests or previews")
+    task.add_argument("--isolated", action="store_true", help="caller verified application routing for named services")
+    task.add_argument("--services", type=lambda text: () if text == "none" else services.requested(text),
+                      metavar="LIST", help="live only: none, postgres, redis or postgres,redis")
     task.add_argument("--wait", type=int, metavar="SECONDS", help="queue for a resource-aware live permit")
     task.add_argument("--priority", choices=PRIORITIES, help="queue priority with --wait (default normal)")
     task.add_argument("--orphan-grace", type=int, metavar="SECONDS",
