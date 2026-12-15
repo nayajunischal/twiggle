@@ -63,14 +63,12 @@ work on the task branch, then release from a stable checkout:
 ```
 
 `release` refuses dirty work or a running managed command. It detaches a pool
-checkout at the task commit, keeping the branch. `gc` is a preview. To retire one
-unused, empty managed checkout, use `gc --remove SLOT_ID` from outside it. Removal
-checks Git state, ownership, ignored files and open files (`lsof`). It never forces
-removal, deletes a branch or stops a process. Keep warm slots for reuse.
+checkout at the task commit, keeping the branch. It also checks whether an
+older idle workspace can be retired. `gc` previews the [retention policy](#idle-cleanup).
 
 ### Share an npm install across active tasks
 
-If two tasks need the same dependencies at once, each can run this **instead of**
+For a compatible npm project, each task can run this **instead of**
 `run --prepare ... npm ci` in its own managed slot:
 
 ```sh
@@ -86,8 +84,9 @@ and won't replace an existing unrecognized dependency directory.
 The JSON response reports one of three actions and counts of regular files
 `cloned` and `copied`:
 
-- `installed`: ran `npm ci --ignore-scripts --no-audit --no-fund` and saved a
-  private snapshot. npm's output goes to stderr.
+- `installed`: ran `npm ci --ignore-scripts --no-audit --no-fund`. `published`
+  and `reason` explain whether Twiggle also saved a private snapshot. npm's
+  output goes to stderr.
 - `restored`: created a separate `node_modules` tree from the snapshot. Files
   use copy-on-write on APFS or Linux filesystems supporting reflinks, with a
   full-copy fallback. Relative links such as `.bin` must stay inside the tree.
@@ -96,26 +95,76 @@ The JSON response reports one of three actions and counts of regular files
 
 The key includes committed setup inputs, Node runtime and platform, npm version
 and settings, and `NODE_ENV`. Only the most recent snapshot is kept under
-`<git-common-dir>/twiggle/npm-snapshot/`. Concurrent cold requests coordinate
-one install; warm restores can run in parallel. Ordinary `acquire` and `inspect`
-don't run npm or create snapshots.
+`<git-common-dir>/twiggle/npm-snapshot/`. A matching snapshot is always usable.
+On a miss, a solo task installs directly. Multiple matching reservations or
+recent overlapping usage trigger a shared install. To seed a snapshot on a
+miss even for a solo task, use `deps LEASE --strategy snapshot`. A direct
+install already in progress can't serve a later arrival. Warm restores can
+run in parallel. On APFS, Twiggle tries a whole-directory clone and validates
+its contents before publishing. Ordinary `acquire` and `inspect` don't run npm.
 
-### Reducing elapsed time
+### Prepare workspaces ahead of a batch
 
-For repeated tasks, return **clean** worktrees with `release` and leave the
-pool in place. Using an existing directory is faster than restoring thousands
-of files, even on a copy-on-write filesystem. Run `deps` only for tasks that
-need packages. Use `--cold` for source-only edits.
+```sh
+# Before dispatch, while the agents are still planning:
+./twiggle -C "$repo" prewarm --base main --count 4
+# For later batches, let Twiggle estimate the target:
+./twiggle -C "$repo" prewarm --base main
+```
 
-If a burst of tasks will use the same commit and a large npm install, the first
-task can populate the snapshot ahead of time. After it releases, later tasks
-can reuse its directory or restore the snapshot. This moves cold setup off
-the critical path; it still costs an install. For a one-off task with a small
-cached dependency tree, the ordinary locked install can be quicker.
+`prewarm` is a one-shot command for the same portable npm projects as `deps`.
+It prepares **idle**, detached managed worktrees without creating task
+branches or granting leases. Matching workspaces count toward the target.
+It skips leased, blocked and incompatible checkouts. Run it once per
+coordinated batch, then have each agent use `acquire` and `deps` as usual.
+Preparation moves work ahead of dispatch; it still costs CPU and elapsed time.
+If the agents are ready to start now, they can just call `deps` concurrently.
+
+By default the target is the peak number of simultaneous leases that used
+`deps` for the requested setup fingerprint in the last 24 hours, considering
+the last 64 successful calls. It starts at one and caps predictions at four
+to leave room for other work. `--count 1..8` overrides it. A prewarm never
+increases its own forecast. `inspect` reports `predicted_npm_slots` for the
+current commit, cumulative `deps_totals` for actual task requests, and `low_disk`.
+Prewarming stops under disk pressure. The pool is local; no daemon is required.
+
+For repeated tasks, return clean worktrees with `release`. Reusing an existing
+directory is faster than restoring thousands of files. Use `--cold` for
+source-only work. Ordinary acquisition prefers matching npm slots, then
+matching general setups, then unprepared slots. It skips known incompatible
+npm directories using the setup fingerprint and a hash of runtime settings.
+`deps` checks the effective configuration before actual use.
 
 When a coordinator already has the desired commit, pass its SHA via `--base`
 to all participating agents. This avoids redundant network fetches and pins
 the same starting revision for the entire group.
+
+### Idle cleanup
+
+```sh
+./twiggle -C "$repo" gc                     # preview; see retire_reason
+./twiggle -C "$repo" gc --apply             # apply the current policy
+./twiggle -C "$repo" gc --remove SLOT_ID    # select one idle slot regardless of age
+```
+
+On pool release Twiggle attempts at most one retirement, preferring unprepared
+slots, then the least recently returned. `gc --apply` checks every candidate
+and re-evaluates pressure and ownership before each removal.
+
+| Condition | Minimum idle time |
+| --- | ---: |
+| Normal operation | 7 days |
+| All eight pool slots allocated | 1 hour |
+| Free space below the smaller of 5 GiB and 5% of the volume | 15 minutes |
+
+Only a registered, clean, detached, unused pool checkout with its commit
+preserved may be removed. Twiggle checks open files with `lsof` and rechecks
+Git and dependency state after the scan. A managed `node_modules` is eligible
+only if its directory identity and recorded tree metadata still match the
+original install or restore. Unknown ignored files, changed caches, custom
+setups with ignored files, missing `lsof`, or uncertain ownership block
+removal. Leases never expire automatically. Cleanup never forces removal,
+deletes branches or stops processes. Run it from outside the selected checkout.
 
 ### Check a patch without changing the leased files
 
@@ -160,10 +209,19 @@ it. Discovery is limited to foreground Twiggle processes in this clone.
 Temporary state is removed when the foreground command finishes. External
 databases, Redis, workers and migrations remain project-specific.
 
+To resume a preview, use `run --reuse-live LEASE -- npm start`. With a free
+lease it starts a normal foreground preview. With a running preview it returns
+the existing URL as JSON only for the same lease, command, environment and
+clean commit, after checking that the loopback port accepts connections.
+The original process still owns its lifetime and temporary state. A different
+writer needs its own preview. The port check cannot verify application data.
+
 ### Choosing a base and checkout
 
-- Add `--cold` for syntax-only or documentation tasks. This prefers an unprepared
-  directory so another task can reuse the warm one.
+- Add `--cold` for syntax-only or documentation tasks. It uses an unprepared
+  slot or creates one when possible so another task can reuse the warm one.
+- Use `--fresh` to request a new managed checkout when an existing setup is
+  unsuitable. The eight-slot limit still applies.
 - By default `acquire` fetches the **default branch of origin** into a private ref.
   Without origin it uses local `main` or `master`. A failed fetch stops allocation.
 - `--base REF` uses a local revision without fetching. To continue a saved branch

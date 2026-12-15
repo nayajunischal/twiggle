@@ -73,11 +73,15 @@ class Registry:
         # Most writer critical sections only need the journal, not a Git subprocess.
         self._trees = None
         self.slots = {}
+        self.history = []
+        self.totals = {}
         if self.file.exists():
             data = json.loads(self.file.read_text())
             if data.get("version") != 1 or not isinstance(data.get("slots"), dict):
                 raise Refused("unknown registry format")
             self.slots = data["slots"]
+            self.history = data.get("npm_demand", [])
+            self.totals = data.get("deps_totals", {})
 
     @property
     def trees(self):
@@ -93,11 +97,13 @@ class Registry:
         return Path(next(iter(self.trees)))
 
     def save(self):
-        write_json(self.file, {"version": 1, "slots": self.slots})
+        write_json(self.file, {"version": 1, "slots": self.slots, "npm_demand": self.history,
+                               "deps_totals": self.totals})
 
     def begin_setup(self, slot):
         """An interrupted or failed install must not inherit a previous success."""
-        for field in ("prepared", "npm_key", "npm_inode"):
+        for field in ("prepared", "npm_key", "npm_inode", "npm_stamp", "npm_fingerprint",
+                      "npm_context", "npm_used"):
             slot.pop(field, None)
         self.save()
 
@@ -163,7 +169,7 @@ class Registry:
             raise Refused("worktree registration changed")
         if not slot.get("borrowed"):
             marker = gitdir / f"{self.home.name}-id"
-            if path == self.primary or not marker.is_file() or marker.read_text() != key:
+            if path == self.primary or marker.is_symlink() or not marker.is_file() or marker.read_text() != key:
                 raise Refused("cannot prove pool ownership")
         return info
 

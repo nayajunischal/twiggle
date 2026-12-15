@@ -130,7 +130,7 @@ def verify_switch(path, head, branch=None):
         raise Refused("unexpected checkout state after branch switch; inspect before reuse")
 
 
-def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=None):
+def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=None, managed_npm=False):
     """Check before a branch switch or removal. Ignore only known cache directories."""
     if not info or "prunable" in info or "locked" in info or "bare" in info:
         raise Refused("worktree missing, locked, bare or prunable")
@@ -153,7 +153,8 @@ def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=Non
         for record in records:
             if record.startswith("!! "):
                 relative = Path(record[3:])
-                if removing or not any(part in CACHES for part in relative.parts):
+                if (removing and not (managed_npm and relative == Path("node_modules"))
+                        or not any(part in CACHES for part in relative.parts)):
                     raise Refused("ignored files need review before reuse or removal")
                 if (path / relative).is_symlink():
                     raise Refused("linked cache needs review")

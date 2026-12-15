@@ -5,11 +5,13 @@ import json
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from discovery import Refused, changes, git, kind_of, profile
+from policy import npm_context, record_use, shared_install
 from registry import reserve
-from snapshots import materialize
+from snapshots import directory_stamp, materialize
 
 INSTALL = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
 HOOKS = {"preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare",
@@ -65,8 +67,10 @@ def compatibility_key(path, fingerprint):
             raise Refused(f"cannot determine {command[0]} configuration")
         return json.loads(result.stdout)
 
-    node = query("node", "-p", "JSON.stringify([process.platform, process.arch, process.versions])")
-    config = query("npm", "config", "list", "--json")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        settings = pool.submit(query, "npm", "config", "list", "--json")
+        node = query("node", "-p", "JSON.stringify([process.platform, process.arch, process.versions])")
+        config = settings.result()
     if not config.get("npm-version") or any(config.get(flag) for flag in (
         "global", "dry-run", "package-lock-only", "workspace", "workspaces"
     )):
@@ -75,7 +79,52 @@ def compatibility_key(path, fingerprint):
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
 
-def prepare(reg, lease):
+def compatible(slot, modules, digest):
+    return (modules.is_dir() and not modules.is_symlink() and slot.get("npm_key") == digest
+            and slot.get("npm_inode") == modules.stat().st_ino)
+
+
+def provision(home, slot, running, before, digest, share, before_install):
+    """Caller holds an exclusive command lock and either a lease or a prewarm journal."""
+    path = Path(slot["path"])
+    modules = path / "node_modules"
+    fingerprint = before["fingerprint"]
+    if compatible(slot, modules, digest):
+        result = {"action": "reused", "cloned": 0, "copied": 0}
+    else:
+        def verify():
+            if setup_inputs(path)["fingerprint"] != fingerprint:
+                raise Refused("setup inputs changed during deps; inspect the workspace")
+
+        def install():
+            verify()
+            before_install()
+            if os.path.lexists(modules):
+                raise Refused("node_modules appeared during setup")
+            # Keep the workspace locked if the supervising Python process is interrupted.
+            process = subprocess.run([*INSTALL, "--prefix", path], cwd=path, stdout=sys.stderr,
+                                     pass_fds=(running.fileno(),), check=False)
+            if process.returncode:
+                raise Refused("npm ci failed; no snapshot published")
+            modules.mkdir(exist_ok=True)
+            verify()
+            if git(path, "branch", "--show-current") != (slot["branch"] or ""):
+                raise Refused("checkout changed during installation; no snapshot published")
+
+        result = materialize(home, path, digest, install, publish_on_miss=share)
+        verify()
+        slot.pop("prepared", None)
+        slot.update(npm_key=digest, npm_inode=modules.stat().st_ino, npm_stamp=directory_stamp(modules))
+    slot.update(npm_context=npm_context(), npm_fingerprint=fingerprint)
+    if set(before["detected"]) <= {"node", "toolchain"}:
+        slot["prepared"] = fingerprint
+    if result["action"] == "installed":
+        result["published"] = share
+        result["reason"] = "shared demand" if share else "single workspace"
+    return result
+
+
+def prepare(reg, lease, strategy="auto"):
     with reg.locked(read_only=True):
         key, slot = reg.find_lease(lease)
         if slot.get("borrowed"):
@@ -90,37 +139,23 @@ def prepare(reg, lease):
         validate_project(path, before)
         fingerprint = before["fingerprint"]
         digest = compatibility_key(path, fingerprint)
-        modules = path / "node_modules"
-        if (modules.is_dir() and not modules.is_symlink() and slot.get("npm_key") == digest
-                and slot.get("npm_inode") == modules.stat().st_ino):
-            return {"action": "reused", "cloned": 0, "copied": 0}
+        share = strategy == "snapshot" or shared_install(reg, fingerprint)
 
-        def verify():
-            if setup_inputs(path)["fingerprint"] != fingerprint:
-                raise Refused("setup inputs changed during deps; inspect the workspace")
-
-        def install():
-            verify()
+        def before_install():
             with reg.locked():
                 _, current = reg.find_lease(lease)
                 reg.begin_setup(current)
-            # The installer retains the workspace lock if its parent is interrupted.
-            result = subprocess.run([*INSTALL, "--prefix", path], cwd=path, stdout=sys.stderr,
-                                    pass_fds=(running.fileno(),), check=False)
-            if result.returncode:
-                raise Refused("npm ci failed; no snapshot published")
-            # A successful install with no applicable dependencies may leave no directory.
-            modules.mkdir(exist_ok=True)
-            verify()
-            with reg.locked(read_only=True):
-                reg.find_lease(lease)
 
-        result = materialize(reg.home, path, digest, install)
-        verify()
+        result = provision(reg.home, slot, running, before, digest, share, before_install)
+        if strategy == "snapshot" and result["action"] == "installed":
+            result["reason"] = "explicit snapshot"
+        # The command lock prevents lease transitions during verification. Don't
+        # serialize four independent Git probes behind the registry writer lock.
+        with reg.locked(read_only=True):
+            reg.find_lease(lease)
         with reg.locked():
-            _, slot = reg.find_lease(lease)
-            slot.update(npm_key=digest, npm_inode=modules.stat().st_ino)
-            if set(before["detected"]) <= {"node", "toolchain"}:
-                slot["prepared"] = fingerprint
+            reg.lookup(lease)
+            reg.slots[key] = slot
+            record_use(reg, slot, result["action"])
             reg.save()
         return result

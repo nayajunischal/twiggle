@@ -19,7 +19,8 @@ class SnapshotCopies(unittest.TestCase):
             source.mkdir()
             (source / "tool").write_bytes(b"original")
             (source / "tool").chmod(0o755)
-            with patch.object(snapshots, "clone_file", side_effect=OSError(errno.ENOTSUP, "unsupported")):
+            with patch.object(snapshots, "clone_directory", return_value=False), \
+                    patch.object(snapshots, "clone_file", side_effect=OSError(errno.ENOTSUP, "unsupported")):
                 output = snapshots.copy_modules(source, target)
             self.assertEqual(output, {"cloned": 0, "copied": 1})
             self.assertTrue((target / "tool").stat().st_mode & 0o100)

@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: parallel-batch
+expected_outcome: |
+  Prewarm once for four npm users, isolate five writers and two live previews,
+  and retain every lease that still has work or a running service.

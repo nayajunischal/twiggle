@@ -12,7 +12,8 @@ The bundled CLI coordinates cooperating sessions of the same Git clone.
 In examples, `twiggle` means `python3 "/absolute/path/to/this/skill/scripts/twiggle.py"`.
 Resolve that path from the directory containing this SKILL.md before switching workspaces.
 Pass `-C "/absolute/path/to/repo"` **before** the command. Outputs are JSON except for
-`run`, which forwards the specified program's output and exit status.
+`run`, which forwards the specified program's output and exit status, or
+returns JSON when reusing an existing live preview.
 
 ## Decide before allocating
 
@@ -29,6 +30,13 @@ Pass `-C "/absolute/path/to/repo"` **before** the command. Outputs are JSON exce
    default branch of origin, or local main/master for repositories without origin.
    Use `--base REF` for an explicitly selected local commit, stacked work, or offline use.
    Never silently fall back to a stale base after a fetch failure.
+
+When coordinating a batch of npm tasks with time before dispatch, run
+`twiggle prewarm --base REF` **once** for the batch. It estimates idle slots
+from recent concurrent `deps` usage (one to four); use `--count N` for a known
+batch size. Check `low_disk` and `predicted_npm_slots` in `inspect` first.
+Prewarm only compatible projects that need dependencies. It does not assign
+leases. For immediate tasks skip this step and use `acquire` and `deps`.
 
 Only add `--handoff` when the user explicitly lends this checkout for the task. This
 switches its branch and may trigger file watchers. A dirty or busy checkout is a reason
@@ -55,9 +63,12 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   npm v2/v3 lockfile and ignored `node_modules/`, use `twiggle deps LEASE` for
   required setup in a pool slot. It checks Node, npm and the setup fingerprint, then
   reuses the slot, restores an independent snapshot, or runs `npm ci --ignore-scripts`
-  on a miss. Use normal `run --prepare` for workspaces, local dependencies, install
+  on a miss. A solo install normally skips snapshot creation. Use
+  `deps LEASE --strategy snapshot` to seed a known upcoming burst on a miss.
+  Use normal `run --prepare` for workspaces, local dependencies, install
   hooks or custom builds. If an existing directory blocks setup, inspect it first.
-  Do not delete it to force a restore.
+  Do not delete it to force a restore. For a new task `acquire --fresh` can
+  bypass an incompatible pool directory.
 - **Candidate patches:** for a clean pool slot prepared by `deps`, run
   `twiggle run --patch /absolute/candidate.diff LEASE -- PROGRAM ARGS...` to
   check a source-only change in a disposable copy of the task commit and npm
@@ -70,6 +81,9 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   number, not a free port. Check `inspect` for a running preview on your lease,
   its `live.url` and `live.revision_matches`. Verify the served revision. Apps can
   bind `PORT=0` and write the chosen port to `TWIGGLE_PORT_FILE`.
+  On resume, `run --reuse-live LEASE -- PROGRAM ARGS...` returns the ready
+  preview for the same lease, command, environment and clean commit, or starts
+  a foreground preview when idle. Never share another writer's live state.
   One command at a time per lease; use the project's foreground supervisor for a stack.
 - **Stateful changes:** confirm isolation of test data, queues, worker and cache keys.
   `run --live` supplies temporary `TWIGGLE_DB_PATH`, `TWIGGLE_CACHE_DIR` and
@@ -86,8 +100,10 @@ When work is safely preserved, run `twiggle release LEASE`. It leaves a named br
 and returns the clean pool directory, or restores the explicitly borrowed checkout.
 After release, do not write to that path, even from a resumed session.
 
-For cleanup run `twiggle gc` first. This is a preview. Only retire an explicitly
-selected, unused managed slot via `twiggle gc --remove ID`. A stale reservation,
+Release may retire one older eligible idle pool slot. For wider cleanup run
+`twiggle gc` first and read `retire_reason`. `twiggle gc --apply` applies the
+age and disk policy. Only use `twiggle gc --remove ID` for an explicitly selected,
+unused managed slot. A stale reservation,
 missing owner, ignored files, a merged PR or a quiet terminal alone cannot prove safety.
 If the CLI refuses a transition, inspect and explain the blocker rather than forcing it.
 

@@ -25,10 +25,9 @@ from discovery import (
     verify_switch,
     worktrees,
 )
+from policy import POOL_LIMIT, npm_context, predicted, pressure, retirement
 from registry import Registry, reserve, write_json
-from runtime import discover_live, start_live
-
-POOL_LIMIT = 8
+from runtime import discover_live, launch_key, reuse_live, start_live
 
 
 def resolve(root, ref):
@@ -67,6 +66,14 @@ def environment(reg, root, clean_base=None):
     return {**saved, "modified_inputs": modified}
 
 
+def preserved(path, head, prewarmed=False):
+    refs = ["refs/heads", "refs/remotes"]
+    if prewarmed:
+        refs.append("refs/twiggle/base")
+    if not git(path, "for-each-ref", "--count=1", "--contains=" + head, "--format=%(refname)", *refs):
+        raise Refused("no branch preserves the released commit")
+
+
 def idle(reg, key, slot, removing=False):
     if slot.get("lease") or slot.get("borrowed"):
         raise Refused("reserved or borrowed checkout")
@@ -74,12 +81,20 @@ def idle(reg, key, slot, removing=False):
     if not info.get("detached") or info["HEAD"] != slot["head"]:
         raise Refused("idle checkout moved to a different branch or commit")
     path = Path(slot["path"])
-    if not git(path, "for-each-ref", "--count=1", "--contains=" + slot["head"],
-               "--format=%(refname)", "refs/heads", "refs/remotes"):
-        raise Refused("no branch preserves the released commit")
+    preserved(path, slot["head"], prewarmed=slot.get("branch") is None)
     if reg.busy(key):
         raise Refused("a managed command is still running")
-    validate_checkout(path, info, pooled=True, removing=removing, verified_gitdir=slot["gitdir"])
+    managed = False
+    if removing and slot.get("npm_stamp"):
+        from snapshots import directory_stamp
+
+        modules = path / "node_modules"
+        if (modules.is_symlink() or not modules.is_dir() or modules.stat().st_ino != slot["npm_inode"]
+                or directory_stamp(modules) != slot["npm_stamp"]):
+            raise Refused("managed dependencies changed; inspect before removal")
+        managed = True
+    validate_checkout(path, info, pooled=True, removing=removing, verified_gitdir=slot["gitdir"],
+                      managed_npm=managed)
     return path
 
 
@@ -114,21 +129,36 @@ def inventory(reg, cleanup=False):
     return slots
 
 
-def choose(reg, fingerprint, args, primary, skipped):
-    if args.handoff:
+def choose(reg, fingerprint, primary, skipped, *, handoff=False, cold=False, fresh=False):
+    if handoff:
         path = str(reg.root)
         if any(slot["path"] == path for slot in reg.slots.values()):
             raise Refused("checkout already registered; use its lease")
         return secrets.token_hex(8), {"path": path, "borrowed": True}, "handoff"
 
-    # A source-only task should leave matching prepared slots for other agents.
-    candidates = sorted(reg.slots.items(), key=lambda item: (
-        not item[1].get("prepared") if args.cold else item[1].get("prepared") == fingerprint,
-        item[1]["updated"]), reverse=True)
-    for key, slot in candidates:
-        if key not in skipped and not (slot.get("lease") or slot.get("pending") or slot.get("borrowed")):
-            return key, slot, "reused"
-    if sum(not slot.get("borrowed") for slot in reg.slots.values()) >= POOL_LIMIT:
+    context = npm_context()
+
+    def rank(slot):
+        if cold:
+            return int(not (slot.get("prepared") or slot.get("npm_key")))
+        if slot.get("npm_key"):
+            if (slot.get("npm_fingerprint", slot.get("prepared")) != fingerprint
+                    or slot.get("npm_context", context) != context):
+                return -1
+            return 3
+        if slot.get("prepared") == fingerprint:
+            return 2
+        return int(not slot.get("prepared"))
+
+    size = sum(not s.get("borrowed") for s in reg.slots.values())
+    if not fresh:
+        candidates = [(k, s) for k, s in reg.slots.items() if k not in skipped and
+                      not (s.get("lease") or s.get("pending") or s.get("borrowed")) and rank(s) >= 0]
+        if candidates:
+            key, slot = max(candidates, key=lambda item: (rank(item[1]), item[1]["updated"]))
+            if not cold or rank(slot) or size >= POOL_LIMIT:
+                return key, slot, "reused"
+    if size >= POOL_LIMIT:
         raise Refused("pool full; inspect reservations and review blocked slots")
     key = secrets.token_hex(8)
     repo_id = hashlib.sha256(os.fsencode(reg.home)).hexdigest()[:12]
@@ -138,6 +168,15 @@ def choose(reg, fingerprint, args, primary, skipped):
     if parent.is_symlink() or os.path.lexists(path):
         raise Refused("pool location is occupied or linked")
     return key, {"path": str(path)}, "created"
+
+
+def create_worktree(reg, key, slot, base, branch=None):
+    flags = ["--no-track", "-b", branch] if branch else ["--detach"]
+    path = Path(slot["path"])
+    git(reg.root, "worktree", "add", *flags, str(path), base)
+    gitdir = Path(git(path, "rev-parse", "--absolute-git-dir"))
+    (gitdir / f"{reg.home.name}-id").write_text(key)
+    slot["gitdir"] = str(gitdir)
 
 
 def acquire(reg, args):
@@ -156,10 +195,11 @@ def acquire(reg, args):
         with reg.locked():
             if any(s.get("lease") and s["branch"] == branch for s in reg.slots.values()):
                 raise Refused("task branch is already reserved")
-            key, candidate, action = choose(reg, fingerprint, args, primary, skipped)
+            key, candidate, action = choose(reg, fingerprint, primary, skipped, handoff=args.handoff,
+                                            cold=args.cold, fresh=args.fresh)
             previous = reg.slots.get(key)
             slot = dict(candidate, branch=branch, owner=args.owner, lease=token,
-                        updated=int(time.time()), base=base)
+                        updated=int(time.time()), base=base, setup=fingerprint, cold=args.cold)
             pending = reg.begin(key, slot, "acquire")
         path = Path(slot["path"])
         try:
@@ -167,6 +207,11 @@ def acquire(reg, args):
             if action == "reused":
                 idle(reg, key, previous)
                 before = reg.trees[str(path)]
+                if not args.cold and slot.get("npm_key"):
+                    modules = path / "node_modules"
+                    if (modules.is_symlink() or not modules.is_dir()
+                            or modules.stat().st_ino != slot.get("npm_inode")):
+                        raise Refused("dependency directory replaced")
             elif action == "handoff":
                 before = reg.trees.get(str(path))
                 validate_checkout(path, before, pooled=False)
@@ -184,10 +229,7 @@ def acquire(reg, args):
 
     with reg.switching(key, pending, previous, before):
         if action == "created":
-            git(reg.root, "worktree", "add", "--no-track", "-b", branch, str(path), base)
-            gitdir = Path(git(path, "rev-parse", "--absolute-git-dir"))
-            (gitdir / f"{reg.home.name}-id").write_text(key)
-            slot["gitdir"] = str(gitdir)
+            create_worktree(reg, key, slot, base, branch)
         else:
             git(path, "switch", "--no-overwrite-ignore", "--no-track", "-c", branch, base)
             if action == "handoff":
@@ -242,9 +284,19 @@ def release(reg, token):
                       original.removeprefix("refs/heads/") if original else None)
     if not borrowed:
         slot.update(lease=None, owner=None, updated=int(time.time()), head=info["HEAD"])
+        slot.pop("npm_used", None)
     reg.finish(key, pending, None if borrowed else slot)
-    return {"action": "restored" if borrowed else "released", "id": key,
-            "branch": slot["branch"], "commit": info["HEAD"]}
+    result = {"action": "restored" if borrowed else "released", "id": key,
+              "branch": slot["branch"], "commit": info["HEAD"]}
+    if not borrowed:
+        # Never make a successful release look failed because optional maintenance failed.
+        try:
+            plan = retirement(reg.slots, pressure(reg.root))
+            if plan:
+                result["cleanup"] = collect(reg, plan, limit=1)
+        except (OSError, Refused, ValueError, KeyError) as error:
+            result["cleanup"] = {"skipped": str(error)}
+    return result
 
 
 def run(reg, args):
@@ -256,12 +308,18 @@ def run(reg, args):
         with reg.locked(read_only=not args.prepare):
             key, slot = reg.find_lease(args.lease)
             path = Path(slot["path"])
+            env["PWD"] = str(path)
+            if args.live or args.reuse_live:
+                launch = launch_key(args.lease, args.command, env)
             running = reserve(reg.command_lock(key))
             if not running:
+                if args.reuse_live:
+                    print(json.dumps(reuse_live(reg, key, slot, launch), indent=2))
+                    return 0
                 raise Refused("another command is running in this workspace")
             descriptors.append(stack.enter_context(running).fileno())
-            if args.live:
-                descriptors.append(start_live(reg, stack, key, path, env))
+            if args.live or args.reuse_live:
+                descriptors.append(start_live(reg, stack, key, path, env, launch))
             if args.prepare:
                 before = environment(reg, path)
                 if before["modified_inputs"] or not before["inputs"]:
@@ -272,7 +330,7 @@ def run(reg, args):
             from verification import patched_checkout
 
             path = stack.enter_context(patched_checkout(slot, reg.trees[str(path)], args.patch))
-        env["PWD"] = str(path)
+            env["PWD"] = str(path)
         result = subprocess.run(args.command, cwd=path, env=env, pass_fds=descriptors, check=False)
         if args.prepare and result.returncode == 0:
             with reg.locked():
@@ -285,22 +343,132 @@ def run(reg, args):
         return result.returncode
 
 
-def remove(reg, key):
-    if key not in reg.slots:
-        raise Refused("unknown pool ID")
-    path = idle(reg, key, reg.slots[key], removing=True)
-    if Path.cwd().is_relative_to(path) or reg.root == path:
-        raise Refused("run cleanup from outside the selected workspace")
-    if not shutil.which("lsof"):
-        raise Refused("cannot check for open files: install lsof")
-    probe = subprocess.run(["lsof", "-nP", "-t", "+D", str(path)], capture_output=True, check=False)
-    if probe.returncode != 1 or probe.stdout or probe.stderr:
-        raise Refused("open files or uncertain process ownership; skipping removal")
-    git(reg.root, "worktree", "remove", str(path))
-    del reg.slots[key]
-    reg.save()
+def remove(reg, key, automatic=False):
+    with reg.locked():
+        if key not in reg.slots:
+            raise Refused("unknown pool ID")
+        slot = reg.slots[key]
+        if slot.get("lease") or slot.get("borrowed") or slot.get("pending"):
+            raise Refused("reserved or borrowed checkout")
+        if automatic and key not in retirement(reg.slots, pressure(reg.root)):
+            raise Refused("retention changed")
+        pending = reg.begin(key, slot, "remove")
+    try:
+        path = idle(reg, key, slot, removing=True)
+        if Path.cwd().is_relative_to(path) or reg.root == path:
+            raise Refused("run cleanup from outside the selected workspace")
+        if not shutil.which("lsof"):
+            raise Refused("cannot check for open files: install lsof")
+        probe = subprocess.run(["lsof", "-nP", "-t", "+D", str(path)], capture_output=True, check=False)
+        if probe.returncode != 1 or probe.stdout or probe.stderr:
+            raise Refused("open files or uncertain process ownership; skipping removal")
+        # lsof can be slow. Recheck the checkout and dependency stamp after the walk.
+        reg.refresh_trees()
+        idle(reg, key, slot, removing=True)
+    except (Refused, OSError):
+        reg.finish(key, pending, slot)
+        raise
+    with reg.switching(key, pending, slot, reg.trees[str(path)]):
+        git(reg.root, "worktree", "remove", str(path))
+    reg.finish(key, pending, None)
     reg.command_lock(key).unlink(missing_ok=True)
     return {"action": "removed", "id": key, "path": str(path)}
+
+
+def collect(reg, plan, limit=None):
+    removed, skipped = [], []
+    for key, reason in list(plan.items())[:limit]:
+        try:
+            removed.append({**remove(reg, key, automatic=True), "reason": reason})
+        except (Refused, OSError) as error:
+            skipped.append({"id": key, "reason": str(error)})
+    return {"dry_run": False, "removed": removed, "skipped": skipped}
+
+
+def prewarm(reg, args):
+    from npm_deps import (
+        compatibility_key,
+        compatible,
+        provision,
+        setup_inputs,
+        validate_project,
+    )
+
+    if pressure(reg.root):
+        raise Refused("low disk space; skipping prewarm")
+    base = resolve(reg.root, args.base) if args.base else default_base(reg)
+    preserved(reg.root, base, prewarmed=True)
+    summary = profile(reg.root, base)
+    fingerprint = summary["fingerprint"]
+    if not {"package.json", "package-lock.json"}.issubset(summary["inputs"]):
+        raise Refused("prewarm requires a committed root npm project")
+    with reg.locked():
+        target = args.count or predicted(reg.history, fingerprint)
+        lock = reserve(reg.home / "prewarm.lock")
+        if not lock:
+            raise Refused("another prewarm is running")
+    with lock:
+        primary = Path(next(iter(worktrees(reg.root))))
+        seen, results = set(), []
+        while len(results) < target:
+            if pressure(reg.root):
+                raise Refused("low disk space; stopping prewarm")
+            with reg.locked():
+                key, candidate, action = choose(reg, fingerprint, primary, seen)
+                seen.add(key)
+                previous = reg.slots.get(key)
+                slot = dict(candidate, branch=None, owner=None, lease=None,
+                            base=base, head=base, updated=int(time.time()))
+                pending = reg.begin(key, slot, "prewarm")
+            path = Path(slot["path"])
+            before = None
+            digest = None
+            if previous:
+                try:
+                    idle(reg, key, previous)
+                    before = reg.trees[str(path)]
+                    modules = path / "node_modules"
+                    if os.path.lexists(modules):
+                        if setup_inputs(path)["fingerprint"] != fingerprint:
+                            raise Refused("different setup")
+                        validate_project(path, summary)
+                        digest = compatibility_key(path, fingerprint)
+                        if not compatible(slot, modules, digest):
+                            raise Refused("incompatible or unknown dependency directory")
+                except (Refused, OSError):
+                    reg.finish(key, pending, previous)
+                    continue
+            with reg.switching(key, pending, previous, before):
+                if action == "created":
+                    create_worktree(reg, key, slot, base)
+                elif before["HEAD"] != base:
+                    git(path, "switch", "--no-overwrite-ignore", "--detach", base)
+                    digest = None
+                verify_switch(path, base)
+            # The pending entry excludes other Twiggle agents while npm runs.
+            # A clean failed install can return a cold slot; partial writes need review.
+            reg.refresh_trees()
+            reg.identify(key, slot)
+            try:
+                validate_project(path, summary)
+                digest = digest or compatibility_key(path, fingerprint)
+                running = reserve(reg.command_lock(key))
+                if not running:
+                    raise Refused("managed command running during prewarm")
+                with running:
+                    result = provision(reg.home, slot, running, summary, digest, target > 1,
+                                       lambda path=path: verify_switch(path, base))
+                reg.refresh_trees()
+                idle(reg, key, slot)
+            except (Refused, OSError, ValueError):
+                if not os.path.lexists(path / "node_modules"):
+                    verify_switch(path, base)
+                    reg.finish(key, pending, slot)
+                raise
+            reg.finish(key, pending, slot)
+            results.append({"id": key, **result})
+    return {"base": base, "target": target, "source": "explicit" if args.count else "recent demand",
+            "worktrees": results}
 
 
 def main():
@@ -313,21 +481,32 @@ def main():
     claim.add_argument("branch")
     claim.add_argument("--owner", required=True, help="tool:session identifier")
     claim.add_argument("--base", help="use a local revision instead of fetching origin HEAD")
-    claim.add_argument("--cold", action="store_true", help="prefer unprepared slots for source-only work")
-    claim.add_argument("--handoff", action="store_true", help="explicitly lend the current checkout")
+    allocation = claim.add_mutually_exclusive_group()
+    allocation.add_argument("--cold", action="store_true", help="prefer unprepared slots for source-only work")
+    allocation.add_argument("--fresh", action="store_true", help="allocate a new slot without reusing files")
+    allocation.add_argument("--handoff", action="store_true", help="explicitly lend the current checkout")
     commands.add_parser("check", help="validate a reservation before editing").add_argument("lease")
     deps = commands.add_parser("deps", help="restore a portable npm snapshot or run script-free npm ci")
     deps.add_argument("lease")
+    deps.add_argument("--strategy", choices=["auto", "snapshot"], default="auto",
+                      help="publish on shared demand (default), or always publish on a miss")
+    warm = commands.add_parser("prewarm", help="prepare detached npm workspaces for the next batch")
+    warm.add_argument("--base", help="local revision instead of fetching origin HEAD")
+    warm.add_argument("--count", type=int, choices=range(1, POOL_LIMIT + 1), help="target ready slots")
     task = commands.add_parser("run", help="run one foreground command in a reserved checkout")
     flags = task.add_mutually_exclusive_group()
     flags.add_argument("--prepare", action="store_true", help="record successful dependency setup")
     flags.add_argument("--live", action="store_true", help="reserve one of three local runtime slots")
+    flags.add_argument("--reuse-live", action="store_true",
+                       help="reuse a matching preview on this lease, or start it in the foreground")
     flags.add_argument("--patch", metavar="FILE", help="check a patch in a scratch copy of a warm npm slot")
     task.add_argument("lease")
     task.add_argument("command", nargs=argparse.REMAINDER)
     commands.add_parser("release", help="return a clean checkout; preserve the branch").add_argument("lease")
-    gc = commands.add_parser("gc", help="preview cleanup, or retire one empty managed checkout")
-    gc.add_argument("--remove", metavar="ID")
+    gc = commands.add_parser("gc", help="preview or apply idle retention policy")
+    cleanup = gc.add_mutually_exclusive_group()
+    cleanup.add_argument("--remove", metavar="ID")
+    cleanup.add_argument("--apply", action="store_true", help="retire eligible idle slots")
     args = parser.parse_args()
     if args.action == "demo":
         from demo import demonstrate
@@ -340,22 +519,36 @@ def main():
     if args.action == "deps":
         from npm_deps import prepare
 
-        print(json.dumps(prepare(reg, args.lease), indent=2))
+        print(json.dumps(prepare(reg, args.lease, args.strategy), indent=2))
         return 0
-    if args.action in ("acquire", "release"):
-        output = acquire(reg, args) if args.action == "acquire" else release(reg, args.lease)
-        print(json.dumps(output, indent=2))
-        return 0
-    preview = args.action == "gc" and not args.remove
-    with reg.locked(read_only=args.action in ("inspect", "check") or preview):
-        if args.action == "inspect":
-            output = {"worktrees": inventory(reg), "profile": environment(reg, reg.root)}
-        elif args.action == "check":
-            output = check(reg, args.lease)
-        elif preview:
-            output = {"dry_run": True, "worktrees": inventory(reg, cleanup=True)}
-        else:
-            output = remove(reg, args.remove)
+    if args.action == "acquire":
+        output = acquire(reg, args)
+    elif args.action == "release":
+        output = release(reg, args.lease)
+    elif args.action == "prewarm":
+        output = prewarm(reg, args)
+    elif args.action == "gc" and args.remove:
+        output = remove(reg, args.remove)
+    else:
+        with reg.locked(read_only=True):
+            if args.action == "inspect":
+                env = environment(reg, reg.root)
+                output = {"worktrees": inventory(reg), "profile": env,
+                          "predicted_npm_slots": predicted(reg.history, env["fingerprint"]),
+                          "deps_totals": reg.totals,
+                          "low_disk": pressure(reg.root)}
+            elif args.action == "check":
+                output = check(reg, args.lease)
+            else:
+                plan = retirement(reg.slots, pressure(reg.root))
+                if not args.apply:
+                    rows = inventory(reg, cleanup=True)
+                    for row in rows:
+                        if row["state"] == "removable" and row["id"] in plan:
+                            row["retire_reason"] = plan[row["id"]]
+                    output = {"dry_run": True, "worktrees": rows}
+        if args.action == "gc" and args.apply:
+            output = collect(reg, plan)
     print(json.dumps(output, indent=2))
     return 0
 
