@@ -18,6 +18,7 @@ Allocating those resources separately is the main design decision.
 | Can I see two independent tasks reuse a directory? | [Finch Coffee tutorial](use-cases.md#tutorial-two-tasks-one-prepared-workspace) or `./twiggle demo` |
 | How do I use my usual coding chat? | [Enable a project](agent-launchers.md#use-an-existing-chat), [ask two agents](use-cases.md#ask-two-agents-to-build-features) and [watch the terminal](cli.md#interactive-terminal) |
 | What if the chat lost its lease? | [Find the original receipt or recover a closed workspace](use-cases.md#lost-chat-receipt) |
+| How do I run a private project pilot? | [Run two independent tasks and verify cleanup](pilot.md) |
 | How do I start a new client in a chosen worktree? | [Launch, pause, resume and release](agent-launchers.md#launch-a-separate-agent) |
 | How do the components fit together? | [System diagram](architecture.md#system-diagram), [allocation sequence](architecture.md#allocation-and-release) and [state machine](architecture.md#workspace-and-host-states) |
 | Which commands and flags are available? | [CLI reference](cli.md) |
@@ -73,11 +74,11 @@ every participating writer following the lease protocol.
 | 8.5. Process lifecycle | Implemented | Listener and resource inventory, checkout guards, lease-scoped shutdown, orphan grace and [sustained rotation](../benchmarks/lifecycle.md). |
 | 8.6. Performance engineering | Implemented and measured | Redacted timings, pinned setup metadata, concurrent inspection, shared listener scans, targeted ref lookups, [paired results](../benchmarks/performance.md#final-comparison) and [two-hour validation](../benchmarks/performance.md#two-hours-of-paced-activity). |
 | 8.7. Existing chats and terminal UI | Implemented; three terminal clients verified | Personal setup, per-clone routing, `work` for ordinary prompts, [signed-in results](../benchmarks/README.md#ordinary-chat-validation) and a [keyboard dashboard](cli.md#interactive-terminal) with opt-in monitoring. |
-| 9. Controlled project pilot | Planned | With explicit approval, compare an existing project's workflow and resource use against its current baseline. |
+| 9. Controlled project pilot | In progress | [Private pilot steps](pilot.md) and repeatable fixture checks. Compare the project's actual workflow against its own baseline locally. |
 | 9.1. Chat lease recovery | Implemented and tested offline | [Compact receipts and conversation lookup](cli.md#chat-receipts), guarded terminal recovery, [concurrency and stale-handle tests](../tests/test_chat_recovery.py) and [two five-writer waves](../benchmarks/README.md#lost-receipt-validation). |
 | 9.3. Yarn install-state retention | Verified offline | [Release and reuse](use-cases.md#reuse-a-yarn-install) with nested dependency directories. A [Yarn 4 test](../benchmarks/README.md#yarn-install-state-validation) passed twice with one install. |
 | 9.4. Python package metadata | Verified offline | [Python environment reuse](use-cases.md#reuse-a-python-environment) with ignored setuptools metadata. [Two synthetic chats](../benchmarks/README.md#python-install-metadata-validation) ran the same pytest test with one setup. |
-| 9.5. TypeScript build info | Verified offline | [Release after a typecheck](use-cases.md#release-after-a-typescript-check) preserves incremental state. [Reuse validation](../benchmarks/README.md#typescript-build-info-validation) confirmed detection of a new type error. |
+| 9.5. Concurrent development | Verified offline | [Mixed workspaces](pilot.md#95--two-independent-development-tasks) reused all four prepared environments. [TypeScript build info](../benchmarks/README.md#typescript-build-info-validation) survived release. |
 | 10. Distribution | Planned | Package the portable skill and CLI, document installation and upgrades, and validate clean installs. |
 
 ### Remaining validation

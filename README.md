@@ -131,8 +131,8 @@ the folder and conversation in Codex App and confirm release stays blocked
 until the user closes the workspace and runs `pause HANDLE --closed`.
 Review and exercise the Codex CLI hooks in a signed-in session.
 
-With project approval, compare the team's usual workflow with Twiggle in
-an isolated clone. Start with one task, then scale to five writers and two
+Follow the [private pilot guide](docs/pilot.md) to compare the team's usual
+workflow with Twiggle in an isolated clone. Scale to five writers and two
 live previews. Compare time to the first passing check, CPU, memory and disk.
 Require separate task data, every commit preserved, an untouched developer
 checkout and clean shutdown of all pilot services.

@@ -1,0 +1,35 @@
+{
+  "system": [
+    "Darwin",
+    "arm64"
+  ],
+  "workspace_packages": 96,
+  "tracked_files": 1181,
+  "manifests": 99,
+  "inspect_ms": {
+    "scoped": [
+      200.61,
+      258.05,
+      197.19
+    ]
+  },
+  "median_ms": {
+    "scoped": 200.61
+  },
+  "waves": [
+    {
+      "wave": 1,
+      "acquire_s": 1.098,
+      "elapsed_s": 6.949,
+      "prepared_hits": 0,
+      "writers": 5
+    },
+    {
+      "wave": 2,
+      "acquire_s": 0.366,
+      "elapsed_s": 2.146,
+      "prepared_hits": 4,
+      "writers": 5
+    }
+  ]
+}
