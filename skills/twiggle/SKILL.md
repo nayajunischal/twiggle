@@ -185,6 +185,10 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   ID and exact test command. Release before testing sequential reuse. Request
   the same key with `--needs` and verify it in `matching_components` even if
   `preparation_matches` is false. Use the environment's own interpreter.
+  `python_checks` distinguishes exact, revalidated and older exact matches.
+  A revalidated match tolerates only known shell differences. On `review`,
+  check the named setting groups locally before considering a reinstall.
+  Never print environment values or manufacture a setup mark with a no-op.
   Preserve ignored setuptools `*.egg-info/` metadata. If release refuses,
   keep the reservation for review rather than deleting or hiding files.
 - **Yarn reuse:** For a prior whole-project `run --prepare`, omit `--task` and

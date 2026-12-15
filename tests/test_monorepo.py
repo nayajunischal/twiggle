@@ -33,7 +33,7 @@ class Monorepo(RepoCase):
         for name in names:
             path = name.split(":")[1]
             code = (f"from pathlib import Path; Path('{path}/node_modules').mkdir()" if name.startswith("node")
-                    else "from pathlib import Path; p=Path('services/api/.venv'); p.mkdir(); (p/'pyvenv.cfg').touch()")
+                    else "import venv; venv.EnvBuilder(symlinks=True).create('services/api/.venv')")
             self.cli("run", "--prepare-part", name, lease, "--", sys.executable, "-c", code)
         self.assertEqual(self.cli("check", lease)["matching_components"], names)
         (root / "apps/web/package-lock.json").write_text('{"lockfileVersion":3}')

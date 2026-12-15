@@ -335,6 +335,25 @@ compatible partial setups win over empty directories. A stale component
 voids the whole-project match, not independent matches. `--cold` preserves
 warm slots where possible. `--fresh` bypasses every existing directory.
 
+### Python compatibility
+
+`preflight --needs python --json` reports `python_checks` on the chosen
+slot and each ranked alternative. `check` uses the same rules. Substitute
+the scoped key for nested installations. If the inputs or directory changed
+first, see `invalidated` instead.
+
+| Status | Meaning |
+| --- | --- |
+| `exact` | Context and recorded environment metadata match. |
+| `revalidated` | Only allowlisted shell settings changed. The isolated environment's metadata still matches. |
+| `legacy_exact` | An older context digest matches and basic structure is intact. No historical interpreter stamp is available. |
+| `review` | No reuse credit. `changes` names the setting groups to check, or indicates that an older record cannot explain the change. |
+| `stale` | The recorded environment is incomplete or its configuration, interpreter or package directory changed. |
+
+These checks never launch the environment or verify every installed package.
+Use the [cross-chat procedure](use-cases.md#reuse-a-python-environment)
+for a targeted test. Preflight does not refresh the stored baseline.
+
 ### Checking a reservation
 
 `acquire`, `start --reserve-only` and `check` report `requested_components`
@@ -403,7 +422,7 @@ can run per lease. Choose one mode; the two live modes also accept `--services`.
 | --- | --- |
 | Default | Run the requested command without recording preparation. |
 | `--prepare` | Clear the old setup marks. Record successful complete setup and identifiable Node and Python directories only if recognized committed inputs remain unchanged. |
-| `--prepare-part node` or `--prepare-part python` | Clear the selected mark and whole-project success before running. Record that component on success. Requires a real root `node_modules/` or `.venv/` with `pyvenv.cfg`, respectively. |
+| `--prepare-part node` or `--prepare-part python` | Clear the selected mark and whole-project success before running. Record that component on success. Requires a real root `node_modules/` or `.venv/` with `pyvenv.cfg`, executable `bin/python` and versioned `site-packages`, respectively. |
 | `--prepare-part node:DIR` or `--prepare-part python:DIR` | Track the install under `DIR`. The command still starts at the checkout root. Use `npm ci --prefix DIR` or `uv sync --project DIR --locked` as appropriate. |
 | `--patch FILE` | Apply a source-only Git diff to a temporary clone of a clean managed task with matching `deps`. Copy private dependencies. Reject setup changes, links and submodules. Resolve `FILE` from the caller's directory. |
 | `--live` | Hold one of three live permits and provide the [runtime environment](architecture.md#live-runtime). |

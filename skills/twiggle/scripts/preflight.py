@@ -156,7 +156,14 @@ def report(reg, args, reusable):
 def component_label(result, key):
     state = result["components"][key].replace("_", " ")
     reason = result["invalidated"].get(key)
-    return f"{state} ({reason})" if reason else state
+    check = result["python_checks"].get(key)
+    label = f"{state} ({reason})" if reason else state
+    if check:
+        if not reason:
+            label += " · " + check["status"].replace("_", " ")
+        if check.get("changes"):
+            label += ": " + ", ".join(check["changes"])
+    return label
 
 
 def display(result, explain=False):
@@ -170,6 +177,8 @@ def display(result, explain=False):
     if explain:
         for key, row in workspace.get("candidates", {}).items():
             print(f"  {key}  {row['reason']}")
+            if row.get("preparation_matches"):
+                print("    Project record  matches")
             for part in row.get("components", {}):
                 print(f"    {part:<15} {component_label(row, part)}")
     for key in result["components"]:

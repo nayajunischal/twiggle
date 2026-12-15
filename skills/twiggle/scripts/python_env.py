@@ -1,0 +1,116 @@
+"""Read-only Python compatibility checks. Never run tools or load an environment."""
+
+import hashlib
+import os
+import re
+import shutil
+import stat
+from pathlib import Path
+
+from discovery import digest
+
+# Everything outside this narrow list stays significant, including new settings.
+SHELL = {"PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE", "PYTHON_COLORS",
+         "PIP_DISABLE_PIP_VERSION_CHECK", "PIP_PROGRESS_BAR", "UV_NO_PROGRESS", "UV_COLOR"}
+SHELL_GROUP = "output or bytecode settings"
+
+
+def executable(path):
+    """Include the resolved file, not just the name of a shim on PATH."""
+    target = path.resolve(strict=True)
+    info = target.stat()
+    if not stat.S_ISREG(info.st_mode) or not os.access(target, os.X_OK):
+        raise ValueError("not executable")
+    return digest([str(target), info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns])
+
+
+def context():
+    settings = {k: v for k, v in os.environ.items()
+                if k.startswith(("UV_", "PYTHON", "PIP_", "PYENV_")) or k in ("HOME", "VIRTUAL_ENV")}
+    groups = {"home": {}, "activation": {}, "Python settings": {}, "uv settings": {},
+              "pip settings": {}, "pyenv settings": {}, SHELL_GROUP: {}}
+    for key, value in settings.items():
+        if key in SHELL:
+            group = SHELL_GROUP
+        elif key == "HOME":
+            group = "home"
+        elif key == "VIRTUAL_ENV":
+            group = "activation"
+        elif key.startswith("PYTHON"):
+            group = "Python settings"
+        else:
+            group = key.partition("_")[0].lower() + " settings"
+        groups[group][key] = value
+    checks = {name: digest(values) for name, values in groups.items()}
+    for tool in ("python3", "uv"):
+        binary = shutil.which(tool)
+        settings[tool] = os.path.realpath(binary or os.devnull)
+        try:
+            checks[tool] = executable(Path(binary)) if binary else None
+        except (OSError, RuntimeError, ValueError):
+            checks[tool] = "unreadable"
+    # Retain the old digest for older clients and for exact-only legacy records.
+    return digest(settings), checks
+
+
+def snapshot(directory):
+    """Bounded config read plus file identities, including the venv's own interpreter."""
+    try:
+        cfg = directory / "pyvenv.cfg"
+        fd = os.open(cfg, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 65536:
+                return None
+            data = stream.read(65537)
+        if len(data) != info.st_size:
+            return None
+        fields = {}
+        for line in data.decode().splitlines():
+            key, _, value = line.partition("=")
+            fields[key.strip()] = value.strip()
+        # stdlib venv writes version, uv and virtualenv write version_info.
+        version = fields.get("version") or fields.get("version_info", "")
+        match = re.match(r"^(3\.\d+)(?:\.|$)", version)
+        if not match or not os.path.isabs(fields.get("home", "")) or (directory / "bin").is_symlink():
+            return None
+        packages = directory / "lib" / ("python" + match[1]) / "site-packages"
+        if not packages.exists():
+            packages = directory / "lib" / ("python" + match[1] + "t") / "site-packages"
+        if packages.resolve(strict=True) != packages or not packages.is_dir():
+            return None
+        info = packages.stat()
+        return {"configuration": hashlib.sha256(data).hexdigest(),
+                "interpreter": executable(directory / "bin/python"),
+                "site-packages": [info.st_dev, info.st_ino],
+                "isolated": fields.get("include-system-site-packages", "").lower() == "false"}
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def check(directory, mark, context):
+    """Only unchanged artifacts plus an allowlisted shell difference can relax a miss."""
+    current = snapshot(directory)
+    if not current:
+        return "Python environment incomplete", {"status": "stale"}
+    exact = mark["context"] == context["python"]
+    if "venv" not in mark and "python_context" not in mark:
+        # A legacy hash can't tell us which setting differed. Never infer one.
+        if exact:
+            return None, {"status": "legacy_exact"}
+        return "tool context changed", {"status": "review", "changes": ["legacy context unavailable"]}
+    saved = mark.get("venv", {})
+    if saved != current:
+        changes = [name for name in current if current[name] != saved.get(name)]
+        return "Python environment changed", {"status": "stale", "changes": changes}
+
+    before, now = mark.get("python_context", {}), context["python_context"]
+    changes = [name for name in now if before.get(name) != now[name]]
+    if "unreadable" in now.values():
+        return "tool context changed", {"status": "review", "changes": ["tool identity unavailable"]}
+    if before == now and exact:
+        return None, {"status": "exact"}
+    if (changes == [SHELL_GROUP] and before.keys() == now.keys() and not exact
+            and current["isolated"] and now["python3"]):
+        return None, {"status": "revalidated", "changes": changes}
+    return "tool context changed", {"status": "review", "changes": changes or ["unknown context"]}
