@@ -48,6 +48,14 @@ def worktrees(root):
     return result
 
 
+def preserved(path, head, prewarmed=False):
+    refs = ["refs/heads", "refs/remotes"]
+    if prewarmed:
+        refs.append("refs/twiggle/base")
+    if not git(path, "for-each-ref", "--count=1", "--contains=" + head, "--format=%(refname)", *refs):
+        raise Refused("no branch preserves the released commit")
+
+
 MANIFESTS = {
     "node": ("package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock",
              "pnpm-lock.yaml", "pnpm-workspace.yaml", "bun.lock", "bun.lockb",
@@ -158,7 +166,7 @@ def describe(root, summary):
         return result
     # Send object IDs, not revision:path lines: filenames may contain newlines.
     # Read lengths in bytes so non-ASCII and malformed JSON cannot desync the batch.
-    batch = subprocess.run([git_program(), "--no-optional-locks", "-C", str(root), "cat-file", "--batch"],
+    batch = subprocess.run([git_program(), "--no-optional-locks", "-C", str(root), "cat-file", "--batch", "--buffer"],
                            input="".join(f"{oid}\n" for oid in packages.values()).encode(),
                            capture_output=True, check=False)
     stream = io.BytesIO(batch.stdout)

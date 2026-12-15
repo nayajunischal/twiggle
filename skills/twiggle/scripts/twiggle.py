@@ -24,6 +24,7 @@ from discovery import (
     describe,
     git,
     kind_of,
+    preserved,
     profile,
     validate_checkout,
     verify_switch,
@@ -88,22 +89,11 @@ def environment(reg, root, clean_base=None, *, head=None):
     return {**saved, "modified_inputs": modified}
 
 
-def preserved(path, head, prewarmed=False):
-    refs = ["refs/heads", "refs/remotes"]
-    if prewarmed:
-        refs.append("refs/twiggle/base")
-    if not git(path, "for-each-ref", "--count=1", "--contains=" + head, "--format=%(refname)", *refs):
-        raise Refused("no branch preserves the released commit")
-
-
 def idle(reg, key, slot, removing=False):
     if slot.get("lease") or slot.get("borrowed"):
         raise Refused("reserved or borrowed checkout")
-    info = reg.identify(key, slot)
-    if not info.get("detached") or info["HEAD"] != slot["head"]:
-        raise Refused("idle checkout moved to a different branch or commit")
+    info = reg.identify(key, slot, check_idle=True)
     path = Path(slot["path"])
-    preserved(path, slot["head"], prewarmed=slot.get("branch") is None)
     if reg.busy(key) or reg.host_busy(key):
         raise Refused("a managed command is still running")
     managed = False

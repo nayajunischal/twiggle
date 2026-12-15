@@ -81,6 +81,31 @@ class Performance(RepoCase):
         self.assertEqual(self.git("branch", "--show-current"), "main")
         self.assertEqual(self.acquire("next")["id"], task["id"])
 
+    def test_idle_commit_must_remain_on_a_branch_even_after_a_tip_moves(self):
+        task = self.acquire("feature/check")
+        path = Path(task["path"])
+        (path / "work").write_text("saved")
+        self.git("add", "work", cwd=path)
+        self.git("commit", "-qm", "keep", cwd=path)
+        saved = self.cli("release", task["lease"])["commit"]
+
+        def state():
+            rows = self.cli("inspect")["worktrees"]
+            return next(row["state"] for row in rows if row.get("id") == task["id"])
+
+        self.assertEqual(state(), "available")
+        self.git("tag", "refs/heads/feature/check", saved)
+        self.git("branch", "-D", "feature/check")
+        self.assertEqual(state(), "review")
+        self.cli("gc", "--remove", task["id"], error="no branch preserves")
+        self.assertEqual((path / "work").read_text(), "saved")
+
+        # A remote branch at a descendant still protects the released commit.
+        tip = self.git("commit-tree", f"{saved}^{{tree}}", "-p", saved, "-m", "advance")
+        self.git("update-ref", "refs/remotes/origin/saved", tip)
+        self.assertEqual(state(), "available")
+        self.assertEqual(self.acquire("again")["path"], task["path"])
+
     def test_only_preexisting_waiters_share_results_and_failure_is_not_clearance(self):
         reg = Registry(self.repo)
         other = Path(self.repo.parent / "neighbor")

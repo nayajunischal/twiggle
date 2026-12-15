@@ -9,6 +9,7 @@ import subprocess
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Thread
 
 from discovery import Refused
 
@@ -103,13 +104,26 @@ def guard_switch(reg, root):
     if not binary:
         yield
         return  # Preserve the CLI's Git-only mode. doctor reports this blind spot.
-    from concurrent.futures import ThreadPoolExecutor
+    # One scan per CLI needs no executor or work queue. Start closed: an
+    # interrupted worker must never look like a successful empty scan.
+    reason = "listener scan did not complete"
 
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        scan = pool.submit(switch_scan, reg, root, binary)
+    def scan():
+        nonlocal reason
+        try:
+            reason = switch_scan(reg, root, binary)
+        except (Refused, OSError) as error:
+            reason = str(error)
+        except (ValueError, KeyError, TypeError):
+            reason = "invalid listener scan data"
+
+    worker = Thread(target=scan)
+    worker.start()
+    try:
         yield
-        reason = scan.result()
-    if reason:
+    finally:
+        worker.join()
+    if reason is not None:
         raise Refused(reason)
 
 

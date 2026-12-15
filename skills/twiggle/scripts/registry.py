@@ -7,7 +7,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from discovery import Refused, digest, git, overlaps, profile, worktrees
+from discovery import Refused, digest, git, overlaps, preserved, profile, worktrees
 
 NPM_FIELDS = ("npm_key", "npm_inode", "npm_stamp", "npm_fingerprint", "npm_context", "npm_used")
 SETUP_FIELDS = ("prepared", "components", *NPM_FIELDS)
@@ -200,7 +200,7 @@ class Registry:
             raise Refused("branch changed since acquisition; inspect the checkout")
         return info
 
-    def identify(self, key, slot):
+    def identify(self, key, slot, *, check_idle=False):
         """A directory name alone is insufficient: another tool could replace the tree."""
         path = Path(slot["path"])
         info = self.trees.get(str(path))
@@ -209,12 +209,26 @@ class Registry:
         if info.get("locked") or info.get("prunable") or path.resolve() != path:
             raise Refused("worktree locked, prunable or moved")
         gitdir = Path(slot["gitdir"])
-        if git(path, "rev-parse", "--show-toplevel", "--absolute-git-dir") != f"{path}\n{gitdir}":
+        # A released commit is usually still a local branch tip. Ask the same
+        # Git process for those IDs, never a cached or abbreviated ref name.
+        flags = ["--branches"] if check_idle else []
+        registration = git(path, "rev-parse", *flags, "--show-toplevel", "--absolute-git-dir")
+        if check_idle:
+            # Object IDs have no slash. Both paths are absolute and may contain newlines.
+            tips, slash, paths = registration.partition("/")
+            registration = slash + paths
+        if registration != f"{path}\n{gitdir}":
             raise Refused("worktree registration changed")
         if not slot.get("borrowed"):
             marker = gitdir / f"{self.home.name}-id"
             if path == self.primary or marker.is_symlink() or not marker.is_file() or marker.read_text() != key:
                 raise Refused("cannot prove pool ownership")
+        if check_idle:
+            if not info.get("detached") or info["HEAD"] != slot["head"]:
+                raise Refused("idle checkout moved to a different branch or commit")
+            if slot["head"] not in tips.splitlines():
+                # A branch may have advanced, or only a remote ref may preserve it.
+                preserved(path, slot["head"], prewarmed=slot.get("branch") is None)
         return info
 
     def command_lock(self, key):
