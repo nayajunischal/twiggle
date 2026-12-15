@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: application-routing
+expected_outcome: |
+  Keep a shared queue blocked and distinguish a declared mapping from
+  runtime settings verification and actual cross-preview isolation.

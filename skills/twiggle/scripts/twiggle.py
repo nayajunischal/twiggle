@@ -392,6 +392,17 @@ def release(reg, token):
 def run(reg, args):
     if not args.command:
         raise Refused("supply a command after --")
+    args.mapping = None
+    if args.routes is not None:
+        import routing
+
+        if not args.route_check:
+            raise Refused("--routes requires an explicit --route-check executable")
+        args.mapping = routing.validate(reg, args, args.services or ())
+        # A queue uses the existing Redis login. Never request a third engine.
+        args.services = [kind for kind in args.services if kind != "queue"]
+    elif args.route_check is not None or "queue" in (args.services or ()):
+        raise Refused("--route-check and Redis queues require --routes")
     provisioning.configure(args)
     if args.services and not (args.live or args.reuse_live):
         raise Refused("--services requires --live or --reuse-live")
@@ -416,12 +427,17 @@ def run(reg, args):
                 raise Refused("automatic release requires a managed lease with no attached host")
             path = Path(slot["path"])
             env["PWD"] = str(path)
+            if args.mapping:
+                args.route_check = routing.verifier(args.route_check, path)
+                args.route_identity = routing.identity(args.route_check)
             if args.live or args.reuse_live:
                 if args.services and slot.get("borrowed"):
                     raise Refused("shared services require a managed pool workspace")
                 if args.orphan_grace and slot.get("borrowed"):
                     raise Refused("automatic retirement requires a managed pool workspace")
                 launch = launch_key(args.lease, args.command, env, args.services)
+                if args.mapping:
+                    launch = launch_key(launch, args.route_check, args.mapping)
             running = reserve(reg.command_lock(key))
             if not running:
                 if args.reuse_live:
@@ -796,6 +812,7 @@ def main():
     preview.add_argument("--live", action="store_true", help="check preview capacity and service isolation")
     preview.add_argument("--level", choices=provisioning.LEVELS, help="assess only the requested resource level")
     preview.add_argument("--isolated", action="store_true", help="caller verified application routing for named services")
+    preview.add_argument("--routes", metavar="NAME", help="check a local application routing profile without executing it")
     preview.add_argument("--services", metavar="LIST", help="preview requires postgres, redis, queue or explicitly none")
     preview.add_argument("--shared", metavar="LIST", help="known shared mutable services (postgres, redis, queue)")
     preview.add_argument("--explain", action="store_true", help="show each candidate in the text report")
@@ -840,8 +857,10 @@ def main():
     task.add_argument("--level", choices=provisioning.LEVELS[2:], help="enforce component and resource checks")
     task.add_argument("--needs", type=components.needs, help="required keys for guarded tests or previews")
     task.add_argument("--isolated", action="store_true", help="caller verified application routing for named services")
+    task.add_argument("--routes", metavar="NAME", help="apply a local routing profile to this guarded launch")
+    task.add_argument("--route-check", metavar="FILE", help="trusted executable reporting effective settings as JSON")
     task.add_argument("--services", type=lambda text: () if text == "none" else services.requested(text),
-                      metavar="LIST", help="live only: none, postgres, redis or postgres,redis")
+                      metavar="LIST", help="none or comma-separated postgres, redis and optional routed queue")
     task.add_argument("--wait", type=int, metavar="SECONDS", help="queue for a resource-aware live permit")
     task.add_argument("--priority", choices=PRIORITIES, help="queue priority with --wait (default normal)")
     task.add_argument("--orphan-grace", type=int, metavar="SECONDS",
@@ -851,6 +870,16 @@ def main():
     task.add_argument("command", nargs=argparse.REMAINDER)
     commands.add_parser("release", help="return a clean checkout; preserve the branch").add_argument("lease")
     commands.add_parser("stop", help="ask this lease's guardian to stop its live command").add_argument("lease")
+    routes = commands.add_parser("routes", help="manage clone-local application variable mappings",
+                                 description="Store names only. Apply with --routes NAME --route-check FILE.")
+    operations = routes.add_subparsers(dest="operation", required=True)
+    for operation in ("set", "show", "remove"):
+        route = operations.add_parser(operation)
+        route.add_argument("name")
+        if operation == "set":
+            route.add_argument("settings", metavar="VARIABLE=role", nargs="+",
+                               help="port, host, port_file, cache, sqlite, namespace, postgres, redis, "
+                                    "prefix, broker, results or queue (example: APP_PORT=port APP_DB=sqlite)")
     service = commands.add_parser("services", help="manage opt-in local Docker pools")
     service.add_argument("operation", choices=("hold", "gc"),
                          help="retain engines until stdin closes or collect stopped users")
@@ -932,6 +961,10 @@ def main():
         if not args.json:
             preflight.display(output, args.explain)
             return 0
+    elif args.action == "routes":
+        import routing
+
+        output = routing.manage(reg, args)
     elif args.action == "adopt":
         from adoption import adopt
 

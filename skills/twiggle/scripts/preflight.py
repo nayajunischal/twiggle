@@ -35,7 +35,8 @@ def requirements(args):
             required.add("postgres")
     level = getattr(args, "level", None)
     isolated = getattr(args, "isolated", False)
-    if isolated and (not args.services or args.services == "none" or shared or "queue" in required):
+    routed = getattr(args, "routes", None) is not None
+    if isolated and (not args.services or args.services == "none" or shared or ("queue" in required and not routed)):
         raise Refused("--isolated requires explicit supported services without shared endpoints")
     live = bool(args.live or args.services is not None or shared or level in provisioning.LIVE
                 or (not level and words & {"preview", "live"}))
@@ -47,6 +48,8 @@ def requirements(args):
         raise Refused("guarded checks require dependency evidence; full checks every recognized component")
     states = {name: "shared" if name in shared else "unsupported" if name == "queue" else "unverified"
               for name in sorted(required | shared)}
+    if routed and "queue" in required and "queue" not in shared:
+        states["queue"] = "unverified"
     if live and not states and args.services is None:
         states["application"] = "unverified"
     if isolated:
@@ -149,6 +152,13 @@ def preferences(args, summary, live, slot=None):
 def report(reg, args, reusable):
     live, isolation = requirements(args)
     level = getattr(args, "level", None)
+    routing_plan = {}
+    if getattr(args, "routes", None) is not None:
+        import routing
+
+        requested = services(args.services) if args.services not in ("none", None) else set()
+        mapping = routing.validate(reg, args, requested)
+        routing_plan["routing"] = {"roles": sorted(set(mapping.values())), "verification": "required_at_launch"}
     resources = budget(reg.root)
     issues = []
     with reg.locked(read_only=True):
@@ -192,7 +202,7 @@ def report(reg, args, reusable):
     elif level == "test" and decision in ("defer_setup", "setup_required") and not plan["headroom"]:
         recommendation = "Defer new setup under pressure. Use only existing verified components."
     return {"decision": decision, "recommendation": recommendation, "issues": issues,
-            "provisioning": plan,
+            "provisioning": plan, **routing_plan,
             "workspace": workspace, "live": live, "services": isolation, "resources": resources,
             "cold": cold, "needs": needs, **dependencies}
 
@@ -243,6 +253,9 @@ def display(result, explain=False):
         print("Matched only in other slots: " + ", ".join(sorted(elsewhere)))
     for name, state in result["services"].items():
         print(f"{name:<16}isolation {state}")
+    if "routing" in result:
+        print("Mapped roles    " + ", ".join(result["routing"]["roles"]))
+        print("Routing         Effective settings check required at launch")
     flags = {True: "pressure", False: "normal", None: "unknown"}
     print("Resources       " + ", ".join(f"{k} {flags[v]}" for k, v in resources["pressure"].items()))
     print(f"Live permits    {resources['live']}/{resources['scheduled_limit']} scheduled, {resources['queued']} queued")

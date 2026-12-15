@@ -17,6 +17,10 @@ dashboard after changing Twiggle versions. Use the original chats for any
 unfinished reservations. For new tasks use fresh local chats, without a
 host-created worktree. See [chat setup and permissions](agent-launchers.md#use-an-existing-chat).
 
+**Older Python setup needs review?** Start with the
+[read-only comparison](#read-only-python-comparison) and, only for a
+legacy mismatch, [verify without reinstalling](#optional-legacy-verification-without-reinstalling).
+
 **Already passed the frontend and backend checks?** Start at
 [release one at a time](#release-one-at-a-time). Skip any chat that has
 already released its slot. If both are already available, go to
@@ -91,6 +95,20 @@ target to both chats. Use the recorded key throughout, including any
 both leases returned in sequence. A verifier's success covers only what
 it checked. If the second chat reports `review`, investigate the setting
 categories locally. Do not adopt the new record again.
+
+### Resource guard check
+
+**In the chat holding the backend reservation, before release:**
+
+> Use `twiggle preflight --level test --needs python --lease LEASE --json`
+> with our private receipt and exact component key. Compare it with
+> `twiggle preflight --level full --lease LEASE --json`. Report requested
+> and recommended levels, matched keys, headroom and any blockers. Do not
+> run setup or services, change files or print the handle.
+
+**Pass:** A verified component can be tested under pressure. Missing
+components in other slots give this reservation no credit. A full run
+with undeclared routing reports `defer_live`. No new process or permit.
 
 ## 9.5 — Two independent development tasks
 
@@ -196,6 +214,25 @@ doesn't change an application's database or port settings.
 Repeat [preflight](cli.md#environment-preflight) with the known service list.
 For example `--services postgres,redis --shared queue` flags an unresolved
 shared job queue. Confirm application routing independently before proceeding.
+If the app does not consume Twiggle's runtime variables, review the
+[application routing contract](cli.md#application-routing). In an approved
+local chat use this read-only prompt:
+
+> Review whether the application and worker settings loaders support
+> per-launch host, port, database, cache, broker, result backend, queue
+> and key/channel prefixes. If a Twiggle route profile already exists,
+> compare its roles with the required settings. Can a trusted, side-effect-free
+> executable report the effective settings before startup? Keep all names,
+> paths and values local. Report only coverage and blockers. Don't create
+> a profile, run a probe, inspect secrets, install or start anything.
+
+**Pass for planning only:** All mutable endpoints have a documented route
+and the worker uses the same launch namespace. If any are unknown, keep
+both previews paused. A profile alone does not satisfy the live pilot.
+For a routed launch include `--routes NAME` on both commands and
+`--route-check FILE` on `run`. Require `live.routing: checked`, then
+verify actual data and job separation. Never run the check standalone.
+
 Repeat with `--level full` and the approved service flags on each lease.
 Use `--services none` only for a service-free app or named engines with
 `--isolated` only for verified routing. A shared queue remains a blocker.
@@ -230,6 +267,9 @@ chat doesn't know Claude's plan.
       B can't see `pilot-A`. Create `pilot-B` in B, reload A and confirm
       A still shows `pilot-A` and can't see `pilot-B`. For a
       read-only app, mark data isolation untested.
+- [ ] For worker-backed apps, submit a distinct disposable job in each
+      preview. Only its own worker can claim it and only its own preview
+      can retrieve the result. Verify cache separation too.
 - [ ] **Claude first:** send the shutdown prompt below. Reload B. It still
       serves `pilot-B`, and any existing developer service is healthy.
 - [ ] **Codex second:** send the same prompt. Live count returns to baseline,

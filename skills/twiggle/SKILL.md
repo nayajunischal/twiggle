@@ -227,8 +227,8 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   dependencies. Keep the patch outside the checkout. Use a separate lease for
   setup changes, links or submodules.
 - **Verify:** prefer `twiggle run LEASE -- PROGRAM ARGS...` with the smallest meaningful
-  test. If the change needs a working app, use `twiggle run --live LEASE -- PROGRAM ARGS...`
-  with a foreground command that starts only required services. Three live permits are
+  test. For a new preview prefer `twiggle run --level preview --services none LEASE -- PROGRAM ARGS...`
+  for a service-free app, or the approved service flags below. Three live permits are
   shared across this clone. Use `--wait 90` to queue with a resource-aware
   limit of two or three. Use `--priority background` for deferrable work or
   `--priority interactive` for a user waiting on a preview. A queued check
@@ -241,13 +241,27 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   preview for the same lease, command, environment and clean commit, or starts
   a foreground preview when idle. Never share another writer's live state.
   One command at a time per lease; use the project's foreground supervisor for a stack.
-  Keep previews under `run --live` so their lifetime is tied to the CLI.
+  Keep previews under Twiggle's live supervision so their lifetime is tied to the CLI.
   Use `--orphan-grace SECONDS` (default 30) only when a different grace
   period is needed after losing the live controller.
 - **Stateful changes:** `run --live` supplies temporary `TWIGGLE_DB_PATH`,
   `TWIGGLE_CACHE_DIR` and `TWIGGLE_NAMESPACE`. Confirm the app uses them.
   Run migrations only against a confirmed task-specific disposable database.
   Never apply a test patch to a developer's running checkout.
+- **Application routing:** If the app reads its own variable names, use an approved
+  clone-local mapping. Inspect `twiggle routes show NAME`. With permission, store
+  names only, e.g. `twiggle routes set local APP_PORT=port APP_DB=sqlite`.
+  Use `--routes NAME` on both `preflight --level preview|full` and the guarded
+  `run`, with the exact `--services` list. Never infer isolation from a mapping.
+  `required_at_launch` means `run` also needs `--route-check FILE`: a trusted
+  executable using the real settings loader. It must emit exactly the mapped
+  effective settings as JSON strings to Twiggle's private pipe. Never execute
+  the probe separately, echo raw environment values, or create a pass-through
+  check. A Redis queue requires `--services redis,queue` (plus `postgres` if
+  needed), `broker`, `results`, `queue` and `prefix` routes. Verify worker and
+  channel prefixes before declaring `--isolated`. If routing is unknown, a probe
+  fails or resources are constrained, defer the preview. Check `live.routing`
+  and test independent data and jobs after launch.
 - **Shared infrastructure:** only for cooperating apps on managed leases with
   the required local Docker images. Use `run --live --services postgres LEASE -- …`
   for database-only checks (`postgres:17-bookworm`), `--services redis` for

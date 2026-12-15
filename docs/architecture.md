@@ -163,6 +163,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [preflight.py](../skills/twiggle/scripts/preflight.py) | Read-only setup estimates, declared isolation risks, pressure and live capacity |
 | [provisioning.py](../skills/twiggle/scripts/provisioning.py) | Five resource levels, targeted preparation and command admission |
 | [adoption.py](../skills/twiggle/scripts/adoption.py) | Explicit interpreter probe and trusted verification of legacy Python records |
+| [routing.py](../skills/twiggle/scripts/routing.py) | Clone-local name mappings, child environment and private effective-settings comparison |
 | [welcome.py](../skills/twiggle/scripts/welcome.py) | Terminal capability checks, pixel logo and static command guide |
 | [dashboard.py](../skills/twiggle/scripts/dashboard.py) | Keyboard navigation, watch mode, public worktree details and confirmed routing changes |
 | [integration.py](../skills/twiggle/scripts/integration.py) | Skill links, conditional personal rules, local opt-in and existing-chat reservations |
@@ -696,6 +697,32 @@ new burst. During that window the holder can bridge up to 15 seconds of
 idle time, still capped by `--idle-seconds`. It samples leases before
 taking the engine lock. Expiry rechecks the service journal under its
 engine lock and cannot remove a live user's engine.
+
+## Application settings before launch
+
+```mermaid
+flowchart TD
+    profile["Clone-local variable roles"] --> plan["Read-only preflight: roles and declarations"]
+    plan -->|Explicit guarded run| admit{"Lease, dependencies, pressure and permit OK?"}
+    admit -->|No| defer["Defer before provisioning"]
+    admit -->|Yes| guardian["Guardian rechecks mapping and obtains requested logins"]
+    guardian --> child["Build temporary app environment"]
+    child --> probe{"Trusted settings probe matches every mapped value?"}
+    probe -->|No| unwind["Close logins, state and permit; retain lease"]
+    probe -->|Yes| app["Start foreground app with the same environment"]
+    app --> test["Check independent data and worker behavior"]
+```
+
+`routes-NAME.json` lives beside the registry and contains only variable
+names and predefined roles. Writers use the registry lock and atomic
+replacement. The launch captures the mapping and probe file identity.
+The guardian checks for a changed profile after admission and verifies
+the executable identity before invoking it. The probe is specified by
+the caller, never stored as a command in the profile. Settings travel
+only through process environments and a bounded pipe. The public state
+records `checked`, not the comparison inputs. An application can still
+load additional settings later; the [two-preview protocol](pilot.md#96--two-isolated-live-previews)
+checks observable behavior.
 
 ## Shared PostgreSQL and Redis
 

@@ -134,7 +134,10 @@ def process_info(state):
                     except BlockingIOError:
                         if (state / "stop").exists():
                             data["state"] = "stopping"
-                        return {k: data[k] for k in ("guardian_pid", "pid", "grace_s", "state")}
+                        result = {k: data[k] for k in ("guardian_pid", "pid", "grace_s", "state")}
+                        if data.get("routing") == "checked":
+                            result["routing"] = "checked"
+                        return result
                 return {"state": "unattended"}
     except (OSError, ValueError):
         pass

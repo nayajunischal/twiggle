@@ -26,8 +26,9 @@ HOST = "127.0.0.1"
 
 def requested(text):
     parts = text.split(",")
-    if not set(parts).issubset(IMAGES) or len(set(parts)) != len(parts):
-        raise argparse.ArgumentTypeError("expected postgres, redis or postgres,redis")
+    if (not set(parts).issubset({*IMAGES, "queue"}) or len(set(parts)) != len(parts)
+            or ("queue" in parts and "redis" not in parts)):
+        raise argparse.ArgumentTypeError("expected postgres and/or redis; queue requires redis and --routes")
     return sorted(parts)
 
 

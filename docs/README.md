@@ -86,12 +86,15 @@ every participating writer following the lease protocol.
 | 9.6.2.2. Python revalidation | Verified offline | [Python compatibility](cli.md#python-compatibility), [cross-chat checks](../tests/test_python_env.py) and a [measured three-slot comparison](../benchmarks/README.md#cross-agent-python-revalidation). |
 | 9.6.2.3. Legacy adoption | Verified offline | [Selective verification](cli.md#adopt-an-older-python-record) upgraded a [real legacy record](../benchmarks/README.md#legacy-adoption-and-guarded-reuse) without reinstalling. |
 | 9.6.3. Resource-aware provisioning | Verified offline | [Five resource levels](cli.md#resource-levels) and [guarded setup, reuse and launch tests](../tests/test_provisioning.py). |
+| 9.6.4. Application routing | Implemented; engine integration pending | [Clone-local mappings and settings check](cli.md#application-routing), [offline tests](../tests/test_routing.py) and [two-preview fixture](../benchmarks/README.md#routed-preview-validation). |
 | 9.7. Five-writer comparison | Measured on Finch | [15 tasks with two live previews per wave](pilot.md#five-writer-fixture-results): 25.374 s fresh Git, 9.958 s Twiggle. |
 | 9.8. Development day | Short rehearsal passed; eight hours pending | [49 compressed waves](pilot.md#rehearsal-result) preserved 294 commits. [First paced attempt](pilot.md#interrupted-eight-hour-attempt) interrupted after 11 waves. [Independent launcher](../benchmarks/endurance.py). |
 | 10. Distribution | Planned | Package the portable skill and CLI, document installation and upgrades, and validate clean installs. |
 
 ### Remaining validation
 
+- Confirm effective PostgreSQL, Redis and worker routing in a separately
+  approved live pilot. A successful settings check alone cannot prove data separation.
 - Verify ordinary prompts in a Codex App local chat, plus the separate
   launcher flow's folder choice, chat activity and window closure. The
   launcher returned successfully and the lease stayed protected.

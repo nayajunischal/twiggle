@@ -97,6 +97,21 @@ that check can use the existing install. A missing component and
 `defer_setup` mean wait before preparing it. A different slot's Python
 match does not make this slot ready for a full launch.
 
+## My app ignores Twiggle's runtime variables
+
+Use a [clone-local route profile](cli.md#application-routing) to map
+the names the app already reads. For example, `APP_PORT=port` asks
+the app to bind a free port and `APP_DB=sqlite` points at private
+storage. `twiggle routes show local` lets a second agent inspect the
+same mapping. Agents opt in with `--routes local` on each guarded
+preview; the values are fresh even when a directory is reused.
+
+If configuration files override those names, have the trusted probe
+report the final settings. A mismatch must stop the launch. Keep using
+targeted tests if there is no trustworthy way to check the app or worker.
+Try `python3 benchmarks/routed_previews.py` from Twiggle to see how two
+disposable chat reservations share one mapping without sharing data.
+
 ## Two apps in the same repository
 
 Suppose `apps/desk` and `apps/coffee` have separate npm locks, and

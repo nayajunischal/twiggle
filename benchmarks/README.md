@@ -246,6 +246,36 @@ locks with controlled pressure signals. A known or unknown pressure signal
 blocked new setup and previews while an existing targeted test could run.
 The named-service case exercised declarations only, without Docker.
 
+## Routed preview validation
+
+```sh
+python3 -m unittest discover -s tests -p test_routing.py
+python3 benchmarks/routed_previews.py
+```
+
+The [driver](routed_previews.py) creates a disposable clone with two
+synthetic chat IDs and a shared profile. The [fixture app](routed_app.py)
+reads application settings rather than Twiggle variables. Its executable
+uses one settings loader for both the private check and the HTTP server.
+Each launch must bind a separate loopback port, use its own SQLite job
+table and cache, and ignore inherited shared defaults. Replacing the first
+slot must get a fresh namespace and empty data while the peer stays online.
+The driver checks both releases, final cleanup and a protected primary file.
+Real pressure can defer the exercise before launch.
+
+The [offline tests](../tests/test_routing.py) also cover PostgreSQL and
+Redis mapping with synthetic credentials, a shared worker queue mismatch,
+redaction and reverse-order login cleanup. These tests do not start Docker
+or validate actual brokers, access controls or worker transport behavior.
+
+On macOS the first guarded attempt deferred on memory pressure before
+starting either preview. A separate offline check ran the fixture's
+settings loader twice. Two SQLite job tables and same-key cache writes
+remained independent, and the inherited developer database sentinel
+was unchanged. The guardian test rejected a mismatched settings report
+without launching the target or exposing the probe output. Two simulated
+engine logins unwound in reverse order after a worker queue mismatch.
+
 ## Chat preview isolation
 
 Run `python3 benchmarks/chat_previews.py` with a populated npm cache for

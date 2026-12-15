@@ -122,7 +122,7 @@ See [the measurement guide](../benchmarks/performance.md).
 | `demo` | Human-readable, offline tutorial. Creates and disposes of a temporary Git repo and Python environment. |
 | `inspect` | Worktrees, current checkout's setup profile, predicted npm slots and actual `deps` request counts, plus disk pressure. |
 | `plan TEXT [--base REF]` | Preview the `tier`, `cold` preference and `needs` list for a local commit (default `HEAD`). |
-| `preflight [TEXT] [--base REF \| --lease LEASE] [--level LEVEL] [--needs PARTS \| --cold \| --fresh] [--live] [--services LIST] [--shared LIST] [--isolated] [--explain] [--json]` | Estimate setup, workspace selection and live blockers. See [environment preflight](#environment-preflight). |
+| `preflight [TEXT] [--base REF \| --lease LEASE] [--level LEVEL] [--needs PARTS \| --cold \| --fresh] [--live] [--services LIST] [--shared LIST] [--isolated] [--routes NAME] [--explain] [--json]` | Estimate setup, workspace selection and live blockers. See [environment preflight](#environment-preflight). |
 | `status [--json] [--port PORT] [--disk]` | Owners, worktrees, processes, listeners, usage, permits, queue, pressure, service reservations and reuse counters. |
 | `doctor [--json]` | Readable prerequisite summary, detected project types, scoped installs and issues. `--json` returns the full profile, registry and executable paths; missing executables are `null`. |
 
@@ -186,8 +186,9 @@ Guarded previews and full launches require either `--services none` for
 a service-free application or explicit engines, e.g. `--services postgres,redis
 --isolated`. The latter is **your declaration** that the application
 consumes the isolated routes, not proof from Twiggle. Preflight labels
-this `declared_isolated`; shared and unsupported queues cannot be declared
-isolated. `--wait` retains normal queue limits and rechecks readiness after
+this `declared_isolated`. A Redis queue needs a complete
+[application profile](#application-routing). Shared endpoints remain
+blockers. `--wait` retains normal queue limits and rechecks readiness after
 admission. Commands without `--level` retain their existing behavior.
 
 ### Environment preflight
@@ -223,8 +224,8 @@ change availability between this snapshot and allocation.
   or known shared mutable endpoints with `--shared queue`. Here `queue`
   means application jobs, separate from Twiggle's launch queue.
   PostgreSQL and Redis routing stays `unverified` unless explicitly declared
-  with `--isolated`; Twiggle does not provision
-  a queue. Omitted services leave application isolation unverified. Use
+  with `--isolated`; `queue` in a routed profile uses the requested Redis
+  engine. Omitted services leave application isolation unverified. Use
   `--services none` only for a known service-free preview. The report doesn't
   read `.env` or prove that application code consumes injected settings.
 - `decision`: `blocked` means no usable slot. `defer_live` flags unresolved
@@ -463,7 +464,7 @@ The lease stays valid. Shared inventory reports omit that path. See
 ```text
 deps LEASE [--strategy auto|snapshot]
 prewarm [--base REF] [--count N]
-run [--level test|preview|full] [--needs PARTS] [--prepare | --prepare-part PART | --live | --reuse-live | --patch FILE] [--services LIST] [--isolated] [--wait SECONDS] [--priority LEVEL] [--orphan-grace SECONDS] [--release-on-success] LEASE -- PROGRAM [ARG ...]
+run [--level test|preview|full] [--needs PARTS] [--prepare | --prepare-part PART | --live | --reuse-live | --patch FILE] [--services LIST] [--isolated] [--routes NAME --route-check FILE] [--wait SECONDS] [--priority LEVEL] [--orphan-grace SECONDS] [--release-on-success] LEASE -- PROGRAM [ARG ...]
 stop LEASE
 ```
 
@@ -543,6 +544,76 @@ and owner. An inherited lock can still protect the checkout and services.
 ordinary `run`, host session or queued command. It never releases a lease.
 See [process recovery](use-cases.md#who-is-listening-on-port-4310).
 
+## Application routing
+
+When the app reads its own variable names, save a mapping once in the
+clone's common Git metadata. Profiles contain **names and roles only**.
+No tracked files, `.env` edits, URLs, passwords, templates or commands.
+`set` replaces the named profile. `show` reads it. `remove` affects
+future launches. All worktrees of this clone see the same profiles.
+
+```sh
+twiggle routes set local APP_HOST=host APP_PORT=port APP_PORT_FILE=port_file \
+  APP_DB=sqlite APP_CACHE_DIR=cache JOBS_NAMESPACE=namespace
+twiggle routes show local
+twiggle preflight --level preview --services none --routes local --lease "$lease" --json
+twiggle run --level preview --services none --routes local --route-check ./app.py \
+  "$lease" -- ./app.py serve
+twiggle routes remove local
+```
+
+These names match the [offline fixture](../benchmarks/routed_app.py).
+`--routes` requires `--level preview` or `full` and an exact service list.
+Use `none` for a local app with no infrastructure engines. For an app
+using both engines and a Redis-backed queue, the setup might be:
+
+```sh
+twiggle routes set jobs WEB_PORT=port DATABASE_URL=postgres REDIS_URL=redis \
+  CACHE_PREFIX=prefix CELERY_BROKER_URL=broker CELERY_RESULT_BACKEND=results \
+  BROKER_PREFIX=prefix RESULT_PREFIX=prefix WORKER_QUEUE=queue
+twiggle preflight --level full --routes jobs --services postgres,redis,queue --json
+```
+
+The last command leaves routing unverified. Add `--isolated` only after
+reviewing the app, worker, and the probe. For an approved launch use the
+same flags with `run` and an explicit `--route-check FILE`. `queue` uses
+the Redis login: it neither starts a worker nor requests another engine.
+The app must configure its transport and result backend to prefix every
+key and channel. Setting a queue name alone is insufficient.
+
+| Role | Accepted name or suffix | Assigned at launch |
+| --- | --- | --- |
+| `port`, `host`, `port_file` | `PORT`, `HOST`, `PORT_FILE` respectively | `0` for atomic bind, loopback, file for publishing the chosen port |
+| `sqlite`, `cache` | `DB`, `DB_PATH`, `DATABASE_PATH`; `CACHE_DIR`, `CACHE_PATH` | Private SQLite path and cache directory |
+| `postgres` | `DATABASE_URL`, `DB_URL`, `POSTGRES_URL`, `DSN` | PostgreSQL URL with a per-launch login and database |
+| `redis` | `REDIS_URL`, `CACHE_URL` | Redis URL with a per-launch ACL login, no DB suffix |
+| `namespace`, `prefix` | `NAMESPACE`, `PREFIX` | Launch identifier; same identifier followed by `:` |
+| `broker`, `results`, `queue` | `BROKER_URL`; `RESULT_BACKEND`, `RESULT_URL`; `QUEUE`, `QUEUE_NAME` | Redis `/0`, Redis `/1`, launch identifier |
+
+Use upper-case names, optionally with an app prefix and underscore. A
+port is required. Redis needs a `prefix`. Job profiles require `broker`,
+`results` and `queue` together. Different names may share a role.
+
+**Probe contract.** Use a trusted executable file, either absolute or
+inside the reserved checkout. Twiggle invokes it without arguments from
+the worktree, after assigning any requested logins but **before** starting
+the application. Both children receive the same minimal environment:
+basic shell paths, user and locale, Twiggle runtime settings, `PORT=0`
+and the mappings. Inherited service settings and arbitrary shell secrets
+are not forwarded. A probe must use the real app and worker configuration
+loaders without starting services, applying migrations or making connections.
+Report the effective values as **one JSON object of strings**, keyed by
+exactly the mapped names. Do not echo the input environment as a check.
+
+Its output can contain credentials. Only run the probe through Twiggle's
+private pipe. Twiggle discards stderr and rejects mismatches, nonzero
+exit, malformed or duplicate keys, over 16 KiB or over ten seconds.
+Failure tears down launch resources and retains the lease. Preflight
+shows roles and `required_at_launch`; it never runs the probe. `check`
+shows `live.routing: checked` after successful launch. This verifies the
+settings the probe loaded. Test data isolation separately, especially
+for jobs, late `.env` overrides or worker-specific configuration.
+
 ## Shared services
 
 ```text
@@ -563,9 +634,10 @@ incompatible active pools stop the launch. Discovery alone starts nothing.
 | `postgres` | `TWIGGLE_POSTGRES_URL` for an empty database owned by the launch's non-superuser login. The application applies migrations. |
 | `redis` | `TWIGGLE_REDIS_URL` with a login and no DB suffix. Use `/0` or `/1`. Prefix **every** key and channel with `TWIGGLE_NAMESPACE` followed by `:`. |
 
-The URLs include passwords. Keep them in process memory. Configure each
-application explicitly; Twiggle does not rewrite `DATABASE_URL`, `.env` or
-project configuration. New launches clear inherited Twiggle service URLs.
+The URLs include passwords. Keep them in process memory. An explicit
+[route profile](#application-routing) can set `DATABASE_URL` for the launched
+process. Plain live commands supply only the Twiggle service variables.
+New launches clear inherited Twiggle service URLs.
 `--reuse-live` checks the service list as well as command, environment,
 lease, clean commit and port. `check` includes `live.services` when requested.
 

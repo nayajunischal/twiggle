@@ -57,6 +57,10 @@ checks resource pressure without reserving a slot or starting services.
 [How to read the report](docs/cli.md#environment-preflight) ·
 [Choose a smaller check](docs/cli.md#resource-levels)
 
+If your app expects names such as `DATABASE_URL` or `APP_PORT`, an
+[application routing profile](docs/cli.md#application-routing) maps them
+to disposable values and checks the app's effective settings before launch.
+
 For Python reuse across chats, run `twiggle preflight --needs python --explain`.
 It shows which slot has matching Python evidence, which needs a recheck and
 why each alternative ranked lower. A project setup record alone doesn't verify Python.

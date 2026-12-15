@@ -21,6 +21,8 @@ def supervise(reg, args, env, key, launch, number, permit, running):
     read, write = os.pipe()
     request = {"root": str(reg.root), "key": key, "lease": args.lease, "command": args.command,
                "launch": launch, "services": args.services, "number": number, "timings": args.timings,
+               "routes": args.routes, "mapping": args.mapping, "route_check": args.route_check,
+               "route_identity": getattr(args, "route_identity", None),
                "permit": permit.fileno(), "running": running.fileno(), "grace": args.orphan_grace or 30}
     with os.fdopen(write, "wb") as controller:
         try:
@@ -75,6 +77,11 @@ def watch(controller, request):
             if key != request["key"] or slot.get("borrowed"):
                 raise Refused("live reservation changed")
             path = Path(slot["path"])
+            if request["mapping"]:
+                import routing
+
+                if routing.load(reg, request["routes"]) != request["mapping"]:
+                    raise Refused("application routes changed during admission")
         env = os.environ.copy()
         state = prepare_live(reg, stack, key, path, env, request["launch"], request["services"],
                              request["number"], permit)
@@ -92,12 +99,20 @@ def watch(controller, request):
                 stack.enter_context(services.Pool(reg, kind, host).use(key, env))
         if stopping or disconnected():
             return 130
+        if request["mapping"]:
+            if routing.identity(request["route_check"]) != request["route_identity"]:
+                raise Refused("application route check changed during admission")
+            env = routing.checked_env(env, request["mapping"], request["route_check"], path)
+            if stopping or disconnected():
+                return 130
         # The pipe is never inherited by the app. The app inherits both locks
         # so even loss of the guardian cannot make a live checkout reusable.
         with subprocess.Popen(request["command"], cwd=path, env=env,
                               start_new_session=True,
                               pass_fds=(request["running"], permit.fileno())) as app:
             info = {"guardian_pid": os.getpid(), "pid": app.pid, "grace_s": request["grace"]}
+            if request["mapping"]:
+                info["routing"] = "checked"
             deadline = None
             try:
                 write_json(state / "process.json", dict(info, state="running"))
