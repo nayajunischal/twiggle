@@ -51,3 +51,56 @@ regression suite ran concurrently; these are functional observations.
 ```sh
 python3 benchmarks/monorepo.py --offline --packages 96 --trials 3
 ```
+
+## 9.6 — Two isolated live previews
+
+Start with a **read-only** question in an approved chat in the pilot clone:
+
+> From tracked instructions and example configuration only, identify the
+> smallest foreground command for one complete local preview. Which ports,
+> databases, caches, queues, uploads and external integrations does it use?
+> Show how two copies can use different disposable state, and how to check
+> readiness and stop each copy. Do not read secrets, edit, install, run
+> migrations, start services or reserve a worktree. Flag any shared defaults.
+
+Resolve any shared mutable state before launch. A UI pointing at the same
+developer API as another UI isn't a second isolated environment. Use
+the project's supported disposable configuration. A live permit alone
+doesn't change an application's database or port settings.
+
+1. **Start A first.** In a fresh chat, ask for a reservation on
+   `task/preview-a` from the agreed commit. Verify its setup. After reviewing
+   the command, ask the chat to run `twiggle run --live LEASE -- PROGRAM ARGS...`
+   with the approved foreground supervisor. Use a terminal that can keep
+   that command alive. Leave the handle in the original chat.
+2. **Verify A.** Check readiness, local URL and revision. Prefer loopback
+   and `PORT=0` when supported. An app can write its chosen port to
+   `TWIGGLE_PORT_FILE` for the dashboard. Check `twiggle status`: one new
+   live permit. Mark one disposable test record **A**.
+3. **Start B in a second chat** on `task/preview-b` with its own reservation
+   and writable installation. If setup is missing, review the required
+   preparation first. Verify a different URL and a second live permit.
+   B must not see A's record. Create **B** and check A cannot see B's record.
+   For a read-only app, verify distinct responses and mark data isolation
+   untested.
+4. **Stop A only.** Use Ctrl+C in its foreground terminal or ask its
+   original chat to run `twiggle stop LEASE`. Wait for `check` to show
+   `running: false`, then release A. Confirm B still serves B's record
+   and any pre-existing developer service is healthy. Stop and release B
+   the same way. Verify the baseline live count and primary Git state.
+
+If the app supports Twiggle's runtime variables, use the per-launch
+`TWIGGLE_DB_PATH` and `TWIGGLE_CACHE_DIR`. For PostgreSQL and Redis see
+[service isolation](cli.md#shared-services). Only opt into engines the
+project explicitly supports. Check worker routing as well as HTTP.
+
+**Fixture check:** [Two chat-bound previews](../benchmarks/chat_previews.py)
+passed on Finch with loopback HTTP and temporary SQLite. Two synthetic
+chats recovered discarded receipts. A cross-chat stop was refused. B
+kept its order through A's release, and a third chat reused A's directory
+with a fresh database. Both workspaces returned and no launch state remained.
+Run from the Twiggle root with Node 22.13+, npm and a populated Finch cache:
+
+```sh
+python3 benchmarks/chat_previews.py
+```

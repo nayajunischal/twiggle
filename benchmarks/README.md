@@ -140,6 +140,14 @@ synthetic chat reused the slot with the file's inode, size and modification
 time intact. The compiler passed, caught a deliberate type mismatch
 (`TS2322`), then passed after the correction. The slot returned to available.
 
+## Chat preview isolation
+
+Run `python3 benchmarks/chat_previews.py` with a populated npm cache for
+Finch. This [offline probe](chat_previews.py) uses synthetic chat IDs with
+`work --compact` and `current`, real Git checkouts, two Node listeners
+and per-launch SQLite files. It tests replacing one writer while another
+preview stays online. See the [pilot protocol and result](../docs/pilot.md#96--two-isolated-live-previews).
+
 ## Signed-in client validation
 
 The separate [agent session probe](agent_sessions.py) exercises installed
