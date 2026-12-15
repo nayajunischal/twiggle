@@ -3,6 +3,7 @@
 import fcntl
 import hashlib
 import json
+import secrets
 import tempfile
 from pathlib import Path
 
@@ -12,12 +13,12 @@ from registry import reserve
 LIVE_LIMIT = 3
 
 
-def launch_key(lease, command, env):
+def launch_key(lease, command, env, services=()):
     # Neither command arguments nor environment values belong in the inventory.
-    return hashlib.sha256(json.dumps([lease, command, env], sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([lease, command, env, services], sort_keys=True).encode()).hexdigest()
 
 
-def start_live(reg, stack, key, path, env, launch):
+def start_live(reg, stack, key, path, env, launch, services=()):
     for number in range(1, LIVE_LIMIT + 1):
         permit = reserve(reg.home / f"live-{number}.lock")
         if permit:
@@ -28,14 +29,15 @@ def start_live(reg, stack, key, path, env, launch):
 
     state = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=reg.home, prefix="run-")))
     (state / "cache").mkdir()
+    namespace = "tw" + secrets.token_hex(12) if services else f"twiggle-{key}-{state.name}"
     env.update(TWIGGLE_SLOT=str(number), PATCH_ENV_SLOT=str(number),
-               TWIGGLE_NAMESPACE=f"twiggle-{key}-{state.name}",
+               TWIGGLE_NAMESPACE=namespace,
                TWIGGLE_CACHE_DIR=str(state / "cache"), TWIGGLE_DB_PATH=str(state / "app.sqlite"),
                TWIGGLE_PORT_FILE=str(state / "port"))
     # Let the server atomically bind an available port. Never probe and drop a socket.
     env.setdefault("PORT", "0")
     record = {"id": key, "state": state.name, "commit": reg.trees[str(path)]["HEAD"],
-              "clean": not changes(path), "launch": launch}
+              "clean": not changes(path), "launch": launch, "services": services}
     permit.truncate(0)
     json.dump(record, permit)
     permit.flush()
@@ -66,6 +68,8 @@ def discover_live(reg, key, slot, launch=None):
         matches = (record["clean"] and reg.trees[str(path)]["HEAD"] == record["commit"]
                    and not changes(path))
         result = {"slot": number, "commit": record["commit"], "revision_matches": matches}
+        if record.get("services"):
+            result["services"] = record["services"]
         file = reg.home / record["state"] / "port"
         try:
             if file.is_file() and not file.is_symlink() and file.stat().st_size <= 8:

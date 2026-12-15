@@ -29,7 +29,7 @@ while its reservation remains valid.
 | --- | --- |
 | `demo` | Human-readable, offline tutorial. Creates and disposes of a temporary Git repo and Python environment. |
 | `inspect` | Worktrees, current checkout's setup profile, predicted npm slots and actual `deps` request counts, plus disk pressure. |
-| `status [--json]` | Text table of owners, branches, states and locations, or JSON with `worktrees`, `pool`, `pool_limit`, `available`, `live`, `live_limit`, `deps_totals` and `low_disk`. |
+| `status [--json]` | Text table of owners, branches, states and locations, or JSON with `worktrees`, `pool`, `pool_limit`, `available`, `live`, `live_limit`, `services`, `deps_totals` and `low_disk`. |
 | `doctor` | JSON with Git and Python versions, root and registry paths, host and tool locations, profile and issues. A missing executable is `null`. |
 
 These three reports read local state without creating a pool, fetching,
@@ -127,7 +127,7 @@ checkout's original branch or detached commit. It returns the `id`, `branch`,
 ```text
 deps LEASE [--strategy auto|snapshot]
 prewarm [--base REF] [--count N]
-run [--prepare | --prepare-part PART | --live | --reuse-live | --patch FILE] LEASE -- PROGRAM [ARG ...]
+run [--prepare | --prepare-part PART | --live | --reuse-live | --patch FILE] [--services LIST] LEASE -- PROGRAM [ARG ...]
 ```
 
 `deps` supports a single committed root npm package with a v2/v3 lockfile,
@@ -147,7 +147,7 @@ if later setup fails. No task branch or lease is issued.
 
 `run` executes the argument vector directly in the reserved directory.
 It forwards stdout, stderr and the command's exit status. One managed command
-can run per lease. The options are mutually exclusive.
+can run per lease. Choose one mode; the two live modes also accept `--services`.
 
 | Mode | Behavior |
 | --- | --- |
@@ -162,6 +162,46 @@ Use `--prepare-part` only for commands that set up that component alone.
 Two successful partial setups do not certify a complete environment. A
 Node-specific custom setup also clears Twiggle's managed npm ownership
 metadata; use `deps` directly for compatible npm snapshots.
+
+## Shared services
+
+```text
+run --live --services postgres LEASE -- PROGRAM [ARG ...]
+run --reuse-live --services postgres,redis LEASE -- PROGRAM [ARG ...]
+services hold
+services gc
+```
+
+`--services` takes `postgres`, `redis` or both separated by a comma. It
+requires a managed pool lease, a running local Docker engine on a Unix
+socket and the corresponding local images `postgres:17-bookworm` and
+`redis:7-alpine`. The CLI never pulls an image. Missing prerequisites or
+incompatible active pools stop the launch. Discovery alone starts nothing.
+
+| Request | What the foreground program gets |
+| --- | --- |
+| `postgres` | `TWIGGLE_POSTGRES_URL` for an empty database owned by the launch's non-superuser login. The application applies migrations. |
+| `redis` | `TWIGGLE_REDIS_URL` with a login and no DB suffix. Use `/0` or `/1`. Prefix **every** key and channel with `TWIGGLE_NAMESPACE` followed by `:`. |
+
+The URLs include passwords. Keep them in process memory. Configure each
+application explicitly; Twiggle does not rewrite `DATABASE_URL`, `.env` or
+project configuration. New launches clear inherited Twiggle service URLs.
+`--reuse-live` checks the service list as well as command, environment,
+lease, clean commit and port. `check` includes `live.services` when requested.
+
+The last user of each engine normally removes it. For several waves, run
+`services hold` in a separate foreground terminal. It prints `{"held": true}`,
+starts nothing and takes no live permit. It retains requested engines, never
+task data, between commands. Enter, EOF or Ctrl+C ends the hold. Existing
+users finish normally. Only one holder is allowed per clone.
+
+`status --json` reports `services.held` and `services.pools` (image tag,
+recorded user count and pending creation). This reads the journal without
+contacting Docker. After a crash, `services gc` rechecks command locks,
+reclaims abandoned logins and removes unused, unheld containers. It returns
+the updated service report. This is separate from worktree `gc`. For a
+changed Docker context, switch back to the original local engine. See
+[service ownership and recovery](architecture.md#shared-postgresql-and-redis).
 
 ## Cleanup
 

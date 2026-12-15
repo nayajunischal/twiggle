@@ -23,6 +23,7 @@ Allocating those resources separately is the main design decision.
 | What should the coding agent do? | [Portable agent skill](../skills/twiggle/SKILL.md) |
 | How much work does it save? | [Benchmark setup, historical results and raw measurements](../benchmarks/README.md) |
 | Can I test a multi-service stack in isolation? | [Relay application](../examples/relay/) and [three-way benchmark](../benchmarks/relay.md) |
+| Can concurrent previews share PostgreSQL and Redis? | [Two previews and a migration](use-cases.md#two-previews-and-a-migration), [service lifecycle](architecture.md#shared-postgresql-and-redis) and [measurements](../benchmarks/services.md) |
 
 ## Why a pool of ordinary Git worktrees?
 
@@ -49,6 +50,7 @@ every participating writer following the lease protocol.
 | Explicit host launch before editing | The host starts in a leased directory | Existing host-managed worktrees remain under host control. |
 | Script-free npm snapshots | Concurrent tasks can share install work | Unsupported setup needs project-specific commands. Changed caches can block cleanup. |
 | Cooperative per-launch runtime state | Live previews can have distinct URLs and databases | Apps must honor the variables. External services need their own isolation. |
+| Explicit local Docker pools | Several previews use one PostgreSQL and one Redis engine | Apps must accept task URLs and prefix Redis keys and channels. Server-wide changes require separate engines. |
 | Pause on terminal exit | Preserves unfinished work and prevents silent reassignment | The user or coordinator must explicitly release completed tasks. |
 
 ## Roadmap
@@ -60,7 +62,7 @@ every participating writer following the lease protocol.
 | 3. Adaptive pool | Implemented | Demand-based installs, prewarming, disk-aware retention, whole-directory APFS clones, preview reuse on the same lease and usage counters. |
 | 4. Agent integration | Terminal clients validated | Four launchers, private handles, optional native callbacks, conversation resume, desktop closure confirmation, `status`, `doctor` and five concurrent [signed-in sessions](../benchmarks/README.md#signed-in-client-validation). |
 | 5. Multi-service validation | Dependency matching validated | [Relay](../examples/relay/) exercises React, FastAPI, PostgreSQL, Redis, Celery and migrations. Five signed-in sessions and the isolation checks passed. |
-| 6. Service reuse | Next experiment | Measure shared service startup with task-private state and the same isolation and recovery checks. |
+| 6. Service reuse | Implemented and measured | Local PostgreSQL and Redis pools, private databases and ACLs, optional batch retention, on-demand Relay workers and [isolation checks](../benchmarks/services.md). |
 
 ### Phase 4 work still to validate
 
@@ -90,6 +92,15 @@ checkouts, no duplicate writer assignments, clean service teardown and
 recovery of every saved branch. Compare elapsed time, CPU, memory, disk
 and dependency work against both baselines before trying an existing project.
 
+### Phase 6 validation
+
+The [service comparison](../benchmarks/services.md) keeps the same five
+leases and dependency requests across three strategies. It compares one
+Compose project per live command, shared containers during overlapping
+commands, and the same shared containers held across two waves. Separate
+checks exercise database and Redis permissions, deferred and eager workers,
+lost supervisors and last-user teardown in a disposable repository.
+
 ## Evidence so far
 
 In the [Phase 3 comparison](../benchmarks/README.md#phase-3-results-on-apple-silicon),
@@ -103,6 +114,11 @@ matched Node and Python dependencies separately. Every second wave avoided
 reinstalling npm packages or creating Python environments. For ten tasks
 Twiggle took 18.46 s, fresh Git 22.59 s and manual reuse 15.45 s. Peak host
 memory remained higher than either baseline.
+
+In the [Phase 6 comparison](../benchmarks/services.md#results-on-apple-silicon),
+the same five writers completed two waves in 19.57 s with per-launch
+Compose projects, 16.65 s with automatic sharing and 16.02 s with a batch
+hold. The shared variants halved concurrent containers from four to two.
 
 The [tests](../tests/) cover repository protection, leases, concurrency,
 failed transitions, interrupted launches, isolated dependency copies and

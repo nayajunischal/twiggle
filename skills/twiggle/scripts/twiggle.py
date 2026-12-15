@@ -16,6 +16,7 @@ from pathlib import Path
 
 import agents
 import components
+import services
 from discovery import (
     COMPONENTS,
     Refused,
@@ -343,16 +344,22 @@ def release(reg, token):
 def run(reg, args):
     if not args.command:
         raise Refused("supply a command after --")
+    if args.services and not (args.live or args.reuse_live):
+        raise Refused("--services requires --live or --reuse-live")
     preparing = args.prepare or args.prepare_part
     with ExitStack() as stack:
         env = os.environ.copy()
+        for name in ("TWIGGLE_POSTGRES_URL", "TWIGGLE_REDIS_URL"):
+            env.pop(name, None)
         descriptors = []
         with reg.locked(read_only=not preparing):
             key, slot = reg.find_lease(args.lease)
             path = Path(slot["path"])
             env["PWD"] = str(path)
             if args.live or args.reuse_live:
-                launch = launch_key(args.lease, args.command, env)
+                if args.services and slot.get("borrowed"):
+                    raise Refused("shared services require a managed pool workspace")
+                launch = launch_key(args.lease, args.command, env, args.services)
             running = reserve(reg.command_lock(key))
             if not running:
                 if args.reuse_live:
@@ -361,7 +368,7 @@ def run(reg, args):
                 raise Refused("another command is running in this workspace")
             descriptors.append(stack.enter_context(running).fileno())
             if args.live or args.reuse_live:
-                descriptors.append(start_live(reg, stack, key, path, env, launch))
+                descriptors.append(start_live(reg, stack, key, path, env, launch, args.services))
             if preparing:
                 before = environment(reg, path)
                 if before["modified_inputs"] or not before["inputs"]:
@@ -370,6 +377,11 @@ def run(reg, args):
                     raise Refused("no recognized setup inputs for this component")
                 reg.begin_setup(slot, args.prepare_part)
         # Keep only the workspace and optional live permit locked while the child runs.
+        if args.services:
+            host = services.endpoint()
+            # Leave the PostgreSQL lock free for API-only peers during Redis startup.
+            for kind in reversed(args.services):
+                stack.enter_context(services.Pool(reg, kind, host).use(key, env))
         if args.patch:
             from verification import patched_checkout
 
@@ -524,7 +536,7 @@ def status(reg):
     return {"worktrees": rows, "pool": len(pool), "pool_limit": POOL_LIMIT,
             "available": sum(row["state"] == "available" for row in pool),
             "live": sum("live" in row for row in rows), "live_limit": LIVE_LIMIT,
-            "deps_totals": reg.totals, "low_disk": pressure(reg.root)}
+            "deps_totals": reg.totals, "low_disk": pressure(reg.root), "services": services.report(reg)}
 
 
 def print_status(report):
@@ -546,13 +558,17 @@ def print_status(report):
         print(f"{owner:<22} {branch:<30} {state:<14} {location}")
     totals = report["deps_totals"]
     print("npm requests: " + ", ".join(f"{totals.get(k, 0)} {k}" for k in ("installed", "restored", "reused")))
+    state = report["services"]
+    if state["held"] or state["pools"]:
+        users = ", ".join(f"{kind}: {pool['users']}" for kind, pool in state["pools"].items())
+        print(f"Service reservations: {users or 'none'}" + (" (batch hold)" if state["held"] else ""))
     if report["low_disk"]:
         print("Low disk space: prewarming disabled")
 
 
 def doctor(reg):
     report = status(reg)
-    tools = {name: shutil.which(name) for name in ("node", "npm", "lsof", "pnpm", "yarn", "uv", "poetry")}
+    tools = {name: shutil.which(name) for name in ("node", "npm", "lsof", "pnpm", "yarn", "uv", "poetry", "docker")}
     hosts = {name: shutil.which(binary) for name, binary in agents.HOSTS.items()}
     env = environment(reg, reg.root)
     issues = []
@@ -570,6 +586,9 @@ def doctor(reg):
         issues.append("pool at capacity; check active leases")
     if any(row.get("agent", {}).get("state") == "interrupted" for row in report["worktrees"]):
         issues.append("interrupted agent; verify the host is closed before pause --closed")
+    pools = report["services"]["pools"]
+    if pools and not report["live"] and (not report["services"]["held"] or any(p["users"] for p in pools.values())):
+        issues.append("service records without live commands; run services gc on the original Docker engine")
     return {"git": git(reg.root, "--version"), "python": sys.version.split()[0],
             "root": str(reg.root), "registry": str(reg.home), "host_executables": hosts,
             "tools": tools, "profile": env, "issues": issues}
@@ -610,9 +629,14 @@ def main():
     flags.add_argument("--reuse-live", action="store_true",
                        help="reuse a matching preview on this lease, or start it in the foreground")
     flags.add_argument("--patch", metavar="FILE", help="check a patch in a scratch copy of a warm npm slot")
+    task.add_argument("--services", type=services.requested, default=(), metavar="LIST",
+                      help="live only: isolated postgres, redis or postgres,redis on local Docker")
     task.add_argument("lease")
     task.add_argument("command", nargs=argparse.REMAINDER)
     commands.add_parser("release", help="return a clean checkout; preserve the branch").add_argument("lease")
+    service = commands.add_parser("services", help="manage opt-in local Docker pools")
+    service.add_argument("operation", choices=("hold", "gc"),
+                         help="retain engines until stdin closes or collect stopped users")
     gc = commands.add_parser("gc", help="preview or apply idle retention policy")
     cleanup = gc.add_mutually_exclusive_group()
     cleanup.add_argument("--remove", metavar="ID")
@@ -639,6 +663,12 @@ def main():
         return 0
     if args.action == "run":
         return run(reg, args)
+    if args.action == "services":
+        if args.operation == "hold":
+            services.hold(reg)
+        else:
+            print(json.dumps(services.collect(reg), indent=2))
+        return 0
     if args.action == "deps":
         from npm_deps import prepare
 

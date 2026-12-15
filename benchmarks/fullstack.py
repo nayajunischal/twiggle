@@ -76,10 +76,12 @@ class Task:
     path: Path
     lease: str = ""
 
-    def command(self, *args, live=False):
+    def command(self, *args, live=False, services=None):
         if not self.lease:
             return args
         flags = ["--live"] if live else []
+        if services:
+            flags.extend(["--services", services])
         return [CLI, "run", *flags, self.lease, "--", *args]
 
 

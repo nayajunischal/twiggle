@@ -10,6 +10,8 @@ namespace = os.environ["RELAY_NAMESPACE"]
 url = os.environ["RELAY_REDIS"]
 app = Celery("relay", broker=url + "/0", backend=url + "/1")
 app.conf.update(
+    # This foreground worker has no use for Celery's broadcast control channel.
+    worker_enable_remote_control=False,
     task_default_queue=namespace,
     broker_transport_options={"global_keyprefix": f"{namespace}:"},
     result_backend_transport_options={"global_keyprefix": f"{namespace}:"},

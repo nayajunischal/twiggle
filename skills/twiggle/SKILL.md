@@ -1,7 +1,7 @@
 ---
 name: twiggle
 description: Manage Git workspaces and development environments for parallel coding tasks. Use before creating a worktree, starting another local app stack, switching a developer checkout, resuming work in a pooled directory, or cleaning up agent worktrees. Reuse prepared workspaces safely across coding tools and choose the smallest useful verification.
-compatibility: macOS or Linux, Git 2.35+, Python 3.9+. Cleanup of a specific slot also requires lsof.
+compatibility: macOS or Linux, Git 2.35+, Python 3.9+. Cleanup of a specific slot also requires lsof. Shared services require a local Docker engine.
 ---
 
 # Twiggle
@@ -113,12 +113,27 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   preview for the same lease, command, environment and clean commit, or starts
   a foreground preview when idle. Never share another writer's live state.
   One command at a time per lease; use the project's foreground supervisor for a stack.
-- **Stateful changes:** confirm isolation of test data, queues, worker and cache keys.
-  `run --live` supplies temporary `TWIGGLE_DB_PATH`, `TWIGGLE_CACHE_DIR` and
-  `TWIGGLE_NAMESPACE`. Confirm the app uses them; other services still need
-  project-specific isolation. Run migrations only against a confirmed
-  task-specific disposable database. If isolation cannot be established, report the
-  unverified behavior. Never apply a test patch to a developer's running checkout.
+- **Stateful changes:** `run --live` supplies temporary `TWIGGLE_DB_PATH`,
+  `TWIGGLE_CACHE_DIR` and `TWIGGLE_NAMESPACE`. Confirm the app uses them.
+  Run migrations only against a confirmed task-specific disposable database.
+  Never apply a test patch to a developer's running checkout.
+- **Shared infrastructure:** only for cooperating apps on managed leases with
+  the required local Docker images. Use `run --live --services postgres LEASE -- …`
+  for database-only checks (`postgres:17-bookworm`), `--services redis` for
+  queues (`redis:7-alpine`) or `--services postgres,redis` for both. Verify
+  the app uses `TWIGGLE_POSTGRES_URL` and/or `TWIGGLE_REDIS_URL` directly.
+  Keep those credentials private. Redis keys and channels must start with
+  `TWIGGLE_NAMESPACE` plus `:` in DB 0 or 1. Keep workers local to their
+  worktree and start them only when a job or readiness check requires one.
+  Use dedicated services for incompatible settings or administrative changes.
+  If isolation cannot be established, report the unverified behavior.
+  Include the same `--services` list with `--reuse-live`.
+- **Repeated waves:** overlapping service users share engines automatically.
+  For a known batch the coordinator can keep `twiggle services hold` open in
+  one foreground terminal until Enter or EOF. Each launch still gets empty
+  data. End the hold when done; the last user then removes each engine.
+  After interruption check `status --json` and use `services gc` to collect
+  abandoned service reservations. Never stop a container by name or port.
 
 ## Finish or resume
 

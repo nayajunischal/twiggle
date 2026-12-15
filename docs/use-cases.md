@@ -103,6 +103,33 @@ python3 benchmarks/fullstack.py --sessions --trials 1 --waves 2
 The driver checks branch contents, SQLite isolation, primary notes, ticket
 retirement and slot availability. See [benchmark methodology](../benchmarks/README.md).
 
+## Two previews and a migration
+
+Suppose three agents have independent prepared Relay leases in the same
+disposable clone. Run one foreground command per terminal:
+
+```sh
+./twiggle -C "$repo" run --live --services postgres "$api" -- .venv/bin/python dev.py api
+./twiggle -C "$repo" run --live --services postgres,redis "$ui" -- .venv/bin/python dev.py preview
+./twiggle -C "$repo" run --live --services postgres "$migration" -- .venv/bin/python dev.py migrate
+```
+
+The migration runs on a separate database and returns its permit when
+finished. The preview can serve tickets without a worker. Its first handoff
+starts one Celery worker in that worktree. Use `full` instead of `preview`
+when worker readiness is part of the check. A fourth live task must wait
+while all three commands are running.
+
+For back-to-back batches, start `./twiggle -C "$repo" services hold` in a
+coordinator terminal first. Press Enter when the batch is done. Check
+`status --json` for remaining users. After an interrupted supervisor,
+`services gc` can retire abandoned service data while preserving active
+commands. A new launch starts with empty state even on the same lease.
+
+To run the [isolation checks](../benchmarks/relay_checks.py) without manual
+setup of three leases, use `python3 benchmarks/relay_checks.py --shared`
+with [Relay's prerequisites](../examples/relay/README.md#run-locally).
+
 ## Review, documentation or a small fix
 
 For read-only review, run `inspect` and read the requested revision. No

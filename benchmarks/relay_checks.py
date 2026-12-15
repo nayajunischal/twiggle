@@ -18,11 +18,14 @@ from relay import (
     edit,
     finish,
     fixture,
+    hold,
     live_tasks,
+    pool_ids,
     prepare,
     relay_environment,
     verify_apps,
     verify_cleanup,
+    verify_removed,
     verify_repo,
 )
 
@@ -65,16 +68,112 @@ sys.stdin.read()
     return run(task.path, env, "git", "rev-parse", "HEAD")
 
 
-def conflict(repo, task, env):
+def conflict(repo, task, env, shared=False):
     duplicate = task.path / "migrations/002_wrong.sql"
     duplicate.write_text("ALTER TABLE tickets ADD COLUMN conflicting boolean;\n")
-    command = task.command(".venv/bin/python", "dev.py", "migrate", live=True)
+    command = task.command(".venv/bin/python", "dev.py", "migrate", live=True,
+                           services="postgres" if shared else None)
     stderr = refused(task, env, "MigrationConflict: Conflicting migration", *command)
     project = re.search(r"Relay Compose project: (relay-[a-f0-9]{20})", stderr)
-    if not project or check(task, env)["running"]:
+    if check(task, env)["running"]:
         raise RuntimeError("Failed migration left an active command")
-    verify_cleanup(repo, env, {"failed": {"project": project[1]}})
+    if shared:
+        pool_ids(repo, env, {})
+    elif project:
+        verify_cleanup(repo, env, {"failed": {"project": project[1]}})
+    else:
+        raise RuntimeError("Failed migration didn't report its project")
     duplicate.unlink()
+
+
+def verify_empty(ids, env, repo):
+    # Query these two test containers directly; never expose login URLs in reports.
+    if run(repo, env, "docker", "exec", ids["postgres"], "psql", "-AtU", "postgres", "-c",
+           "SELECT datname FROM pg_database WHERE datname LIKE 'tw%' "
+           "UNION SELECT rolname FROM pg_roles WHERE rolname LIKE 'tw%'"):
+        raise RuntimeError("A retired task database or login survived")
+    redis = ["docker", "exec", ids["redis"], "redis-cli", "-e"]
+    if run(repo, env, *redis, "ACL", "USERS") != "default" or any(
+        run(repo, env, *redis, "-n", db, "DBSIZE") != "0" for db in ("0", "1")
+    ):
+        raise RuntimeError("A retired Redis login or key survived")
+
+
+def service_recovery(repo, env, tasks):
+    first, peer = tasks["api"], tasks["full"]
+    cache_only = peer.command(".venv/bin/python", "-c", """
+import os, redis
+assert "TWIGGLE_POSTGRES_URL" not in os.environ
+cache = redis.Redis.from_url(os.environ["TWIGGLE_REDIS_URL"] + "/1")
+cache.set(os.environ["TWIGGLE_NAMESPACE"] + ":result", "temporary")
+""", live=True, services="redis")
+    owner = first.command(".venv/bin/python", "-c", """
+import os, sys, redis, psycopg
+name = os.environ["TWIGGLE_NAMESPACE"]
+with psycopg.connect(os.environ["TWIGGLE_POSTGRES_URL"]) as db:
+    db.execute("CREATE TABLE private_data (id integer)")
+cache = redis.Redis.from_url(os.environ["TWIGGLE_REDIS_URL"])
+cache.set(name + ":ticket", "private")
+print(name, flush=True)
+sys.stdin.read()
+assert cache.get(name + ":ticket") == b"private"
+print("preserved", flush=True)
+""", live=True, services="postgres,redis")
+    with hold(repo, env):
+        pool_ids(repo, env, {})
+        run(peer.path, env, *cache_only)
+        initial = pool_ids(repo, env, {"redis": 0})
+        with subprocess.Popen(owner, cwd=first.path, env=env, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) as proc:
+            try:
+                if not select.select([proc.stdout], [], [], 60)[0]:
+                    raise RuntimeError("Shared service probe did not start")
+                other = proc.stdout.readline().strip()
+                if not re.fullmatch("tw[a-f0-9]{24}", other):
+                    raise RuntimeError("Missing service namespace")
+                ids = pool_ids(repo, env, {"postgres": 1, "redis": 1})
+                if initial["redis"] != ids["redis"]:
+                    raise RuntimeError("A second request replaced the held cache")
+                proc.kill()
+                proc.wait(timeout=10)
+                run(repo, env, CLI, "services", "gc")
+                pool_ids(repo, env, {"postgres": 1, "redis": 1})
+                probe = peer.command(".venv/bin/python", "-c", """
+import os, sys, redis, psycopg
+other = sys.argv[1]
+url = os.environ["TWIGGLE_POSTGRES_URL"]
+with psycopg.connect(url) as db:
+    assert db.execute("SELECT current_user").fetchone()[0] != other
+try:
+    psycopg.connect(url, dbname=other, connect_timeout=3).close()
+except psycopg.OperationalError as error:
+    if "permission denied for database" not in str(error):
+        raise
+else:
+    raise RuntimeError("Cross-task database access succeeded")
+cache = redis.Redis.from_url(os.environ["TWIGGLE_REDIS_URL"])
+assert cache.ping()
+for command in (("GET", other + ":ticket"), ("SET", other + ":ticket", "wrong"),
+                ("PUBLISH", other + ":jobs", "wrong"), ("FLUSHDB",)):
+    try:
+        cache.execute_command(*command)
+    except redis.exceptions.NoPermissionError:
+        continue
+    raise RuntimeError("Cross-task or destructive Redis operation succeeded")
+""", other, live=True, services="postgres,redis")
+                run(peer.path, env, *probe)
+                pool_ids(repo, env, {"postgres": 1, "redis": 1})
+            finally:
+                proc.stdin.close()
+            if not select.select([proc.stdout], [], [], 10)[0] or proc.stdout.readline().strip() != "preserved":
+                raise RuntimeError("Surviving child lost its private data")
+            if proc.stdout.read():
+                raise RuntimeError("Unexpected output after exit")
+        run(repo, env, CLI, "services", "gc")
+        pool_ids(repo, env, {"postgres": 0, "redis": 0})
+        verify_empty(ids, env, repo)
+    verify_removed(repo, env, ids.values())
+    print("Cross-task access denied; surviving child protected; abandoned data reclaimed: passed")
 
 
 def lock_change(task, env):
@@ -117,6 +216,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--signed-in", action="store_true", help="also run five real, two-turn host probes")
     parser.add_argument("--offline", action="store_true", help="require populated npm and uv caches")
+    parser.add_argument("--shared", action="store_true", help="exercise Twiggle's shared Docker services")
     args = parser.parse_args()
     env = relay_environment()
     if args.offline:
@@ -132,7 +232,19 @@ def main():
             prepare(task, env, "full" if role == "api" else role)
             commits[role] = edit(task, env, role)
 
-        with live_tasks(env, tasks, {"api": "full", "full": "full", "migrate": "migrate"}) as info:
+        modes = {"api": "preview" if args.shared else "full", "full": "full", "migrate": "migrate"}
+        with live_tasks(env, tasks, modes, args.shared) as info:
+            if args.shared:
+                ids = pool_ids(repo, env, {"postgres": 3, "redis": 2})
+                if info["api"]["worker"] != "deferred" or info["full"]["worker"] != "ready":
+                    raise RuntimeError("Unexpected worker allocation")
+                task = tasks["full"]
+                cmd = [task.lease, "--", ".venv/bin/python", "dev.py", "full", "--until-eof"]
+                reused = json.loads(run(task.path, env, CLI, "run", "--reuse-live",
+                                        "--services", "redis,postgres", *cmd))
+                if reused["action"] != "reused" or reused["live"]["url"] != info["full"]["url"]:
+                    raise RuntimeError("Matching service preview not reused")
+                refused(task, env, "differs", CLI, "run", "--reuse-live", "--services", "postgres", *cmd)
             for role in ("api", "full"):
                 live = check(tasks[role], env)["live"]
                 if live["url"] != info[role]["url"] or not live["revision_matches"]:
@@ -144,8 +256,12 @@ def main():
             if args.signed_in:
                 clients(repo, tasks, env)
             commits["docs"] = interrupt_writer(tasks["docs"], env)
-        verify_cleanup(repo, env, info)
-        conflict(repo, tasks["migrate"], env)
+        if args.shared:
+            verify_removed(repo, env, ids.values())
+            service_recovery(repo, env, tasks)
+        else:
+            verify_cleanup(repo, env, info)
+        conflict(repo, tasks["migrate"], env, args.shared)
         commits["full"] = lock_change(tasks["full"], env)
         for task in tasks.values():
             finish(repo, env, "twiggle", task)

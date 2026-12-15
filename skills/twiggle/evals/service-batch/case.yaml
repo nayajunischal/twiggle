@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: service-batch
+expected_outcome: |
+  Match dependencies to five writers. Limit services to the migration, API and full
+  preview. Share only verified local engines and preserve the surviving writer.

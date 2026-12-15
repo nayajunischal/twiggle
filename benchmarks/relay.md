@@ -34,8 +34,8 @@ so compare each strategy with the others measured alongside it.
 Compared with the original Twiggle sample, second-wave dependency allocation
 fell from 440 to 290 MiB. Peak host RSS remained above both baselines. Each
 strategy still ran four containers per wave. In the warm Twiggle wave,
-startup and teardown took median times of 3.36 s and 1.79 s. The next
-experiment is service reuse with private data and the same isolation checks.
+startup and teardown took median times of 3.36 s and 1.79 s. The
+[Phase 6 experiment](services.md) measures service reuse with private data.
 
 ## First results on Apple Silicon
 

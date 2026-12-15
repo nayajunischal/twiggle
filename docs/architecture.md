@@ -30,6 +30,7 @@ flowchart TB
         git --> protected
         snapshot -->|"private clone or copy"| pool
         runtime --> data
+        runtime -->|"explicit --services"| engines["Optional local PostgreSQL and Redis pools"]
     end
     cli --> registry
     callbacks -->|"verify lease and record session"| registry
@@ -64,6 +65,7 @@ configuration is required.
 | Setup | Committed input fingerprint, optional npm compatibility key and slot-local files | Matching setup may stay in place. Concurrent users receive independent directories. |
 | Command | One exclusive command lock per slot | A host can supervise a task while that task runs a command. Two managed commands cannot overlap in one slot. |
 | Runtime | A live permit and a fresh temporary state directory | Only a compatible request on the same lease can reuse a live preview. No cross-writer mutable state. |
+| Service engine | One verified local container per requested type and clone | Concurrent users share the engine. A foreground hold can retain it between waves. Each launch gets a fresh database or Redis namespace. |
 
 ## Code map
 
@@ -84,6 +86,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [snapshots.py](../skills/twiggle/scripts/snapshots.py) | Publication, copying, link validation and metadata stamps |
 | [verification.py](../skills/twiggle/scripts/verification.py) | Disposable clone, patch validation and private warm dependencies |
 | [runtime.py](../skills/twiggle/scripts/runtime.py) | Live permit allocation, port discovery and launch compatibility |
+| [services.py](../skills/twiggle/scripts/services.py) | Local Docker pools, isolated logins, batch holds and recovery |
 | [demo.py](../skills/twiggle/scripts/demo.py) | Disposable two-task demonstration with a Python virtual environment |
 
 ## Storage and coordination
@@ -110,6 +113,8 @@ records its starting branch and commit, and restores them on release.
     npm-snapshot.lock              exclusive publisher or concurrent readers
     npm-snapshot/                  compatibility marker and node_modules/
     live-1.lock .. live-3.lock     live permits and discovery records
+    service-<kind>.lock, .json     service lock and private creation/user journal
+    services.hold                  optional foreground batch lock
     run-<random>/                  cache/, optional app.sqlite and port
 ```
 
@@ -317,14 +322,67 @@ launch hash and loopback connection. Connectivity does not prove application
 health or database compatibility. The original foreground process owns the
 preview. Temporary state is removed on normal exit.
 
-The [Relay example](../examples/relay/README.md#what-runs-where) demonstrates
-how an application can own a longer lifecycle. Its foreground supervisor
-creates a private Compose project, applies transactional SQL migrations and
-only advertises a full preview after a Celery job returns. It shuts down
-its worker and servers before removing the project. The Twiggle permit
-covers that entire lifetime. Redis queue names and result keys include
-`TWIGGLE_NAMESPACE`. The [isolation checks](../benchmarks/relay_checks.py)
-exercise two full previews alongside a third migration permit.
+The [Relay example](../examples/relay/README.md#what-runs-where) applies
+transactional SQL migrations and owns its servers and worker. It can use
+either private Compose projects or Twiggle's shared services. A `full`
+launch verifies a real Celery job before reporting readiness. `preview`
+starts its worker on the first queued handoff. The live permit covers the
+supervisor's entire lifetime.
+
+## Shared PostgreSQL and Redis
+
+```mermaid
+flowchart LR
+    api["API task"] --> db1[("Database A")]
+    migration["Migration task"] --> db2[("Database B")]
+    app["Full preview"] --> db3[("Database C")]
+    app --> queue["Prefix C: jobs and results"]
+    queue --> worker["Worker C"]
+    worker --> db3
+    subgraph pg["One PostgreSQL container"]
+        db1
+        db2
+        db3
+    end
+    subgraph redis["One Redis container"]
+        queue
+    end
+```
+
+`run --live --services …` first verifies the lease and takes the normal
+command lock and live permit. The service list participates in preview
+compatibility. No Docker subprocess runs under the registry lock. Each
+engine has a separate lock covering creation, logins and removal. A full
+launch requests Redis first so an API peer can start PostgreSQL concurrently.
+
+1. **Create or join.** Resolve the requested local image ID. Before starting
+   Docker, journal a random container name, local endpoint and image. Set a
+   clone-specific label, publish only to `127.0.0.1`, use tmpfs for the data,
+   and wait for readiness. Record the full container ID. Recheck the name,
+   label, ID, image, running state and loopback binding before adding a user.
+   A changed image tag cannot redirect an active pool.
+2. **Provision.** Journal the slot and a random per-launch namespace before
+   creating the login. PostgreSQL databases start with connections disabled
+   until public privileges are revoked. Redis ACLs limit keys and channels to
+   `namespace:*`, including worker results. Only the requested URLs reach the
+   program. Login passwords are absent from the journals and public reports.
+3. **Retire.** On normal exit, failure or failed setup, close in reverse order.
+   Drop the launch database and role, or revoke the Redis user and unlink its
+   prefixed keys in DBs 0 and 1. When no users or foreground hold remain,
+   removing the container discards the whole temporary store instead. A hold
+   retains empty engines, never task data or workers.
+4. **Recover.** The child inherits the workspace command lock. A killed CLI
+   cannot cause `services gc` to discard a surviving foreground child's data.
+   After that lock closes, the next sweep of that engine or `services gc`
+   reclaims stale reservations. If creation stopped before the ID was recorded,
+   recovery requires the generated name, image and ownership label. Removal
+   targets a verified full ID. A mismatched owner or endpoint stops cleanup.
+
+This is for cooperating local development tasks. Docker operators can
+inspect containers and a task can exhaust shared engine resources. Use
+separate engines for untrusted code, cluster-wide migrations, administrative
+commands, arbitrary Redis scripts or incompatible server settings. No shared
+engine is discovered from a project's Compose file or a developer's ports.
 
 ## Retention and recovery
 

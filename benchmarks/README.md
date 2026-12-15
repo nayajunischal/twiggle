@@ -3,6 +3,8 @@
 For React, FastAPI, PostgreSQL, Redis, Celery and Docker Compose, see
 [Phase 5: multi-service validation](relay.md). It adds a manually reused
 pool to the comparison and measures service startup and teardown separately.
+[Phase 6: shared service engines](services.md) holds workspace allocation
+constant and measures how much a shared PostgreSQL and Redis pair saves.
 
 How much work does Twiggle save when five agents share a clone and two need live
 previews? This runs real Git, npm, Node.js and SQLite processes against

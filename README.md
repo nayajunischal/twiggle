@@ -58,6 +58,26 @@ took 18.46 s with Twiggle, 22.59 s with fresh Git and 15.45 s with the manual
 pool (three-trial medians). Twiggle still used more peak host memory.
 See [timings, disk and memory](benchmarks/relay.md#dependency-matching-results).
 
+## Phase 6: share local PostgreSQL and Redis
+
+Two previews and a migration can use one PostgreSQL container while each
+launch owns its own database and login. Only tasks requesting Redis get
+an ACL user for their own keys and channels. Relay can defer starting its
+worker until the first handoff. Run the comparison with the prerequisites
+above:
+
+```sh
+python3 benchmarks/relay_checks.py --shared
+python3 benchmarks/relay.py --compare-services --trials 3 --waves 2 --resources
+```
+
+**Three-trial medians for ten tasks:** separate Compose projects took
+19.57 s, sharing while in use took 16.65 s and holding the engines across
+both waves took 16.02 s. The hold reduced container starts from eight to
+two and second-wave time from 8.02 s to 5.86 s.
+See the [service benchmark](benchmarks/services.md) and
+[three simultaneous commands](docs/use-cases.md#two-previews-and-a-migration).
+
 ## Launch an agent and resume its conversation
 
 From Twiggle's root, point `-C` at a trusted local project. For example:
@@ -279,13 +299,23 @@ opt in by reading these environment variables:
 | `TWIGGLE_DB_PATH` | File path for this run's disposable SQLite database. |
 | `TWIGGLE_CACHE_DIR` | Empty directory for this run's local cache. |
 | `TWIGGLE_NAMESPACE` | Unique prefix for cooperative cache keys or queue names. |
+| `TWIGGLE_POSTGRES_URL` | Only with `--services postgres`: connection URL for an empty, disposable database. |
+| `TWIGGLE_REDIS_URL` | Only with `--services redis`: authenticated base URL. Prefix keys and channels with `TWIGGLE_NAMESPACE` followed by `:`. |
 
 [Finch](examples/finch/server.js) demonstrates the port and database integration.
 `live.revision_matches` means the checkout was clean at startup and is clean
 at the same commit now. Verify what the app actually serves before relying on
 it. Discovery is limited to foreground Twiggle processes in this clone.
-Temporary state is removed when the foreground command finishes. External
-databases, Redis, workers and migrations remain project-specific.
+Temporary state is removed when the foreground command finishes.
+
+For apps configured to use these URLs, add `--services postgres`,
+`--services redis` or `--services postgres,redis` before the lease. This
+requires local Docker images and a managed workspace. Keep credentials
+private. The app runs migrations and owns its workers. The final user
+normally removes each engine. For consecutive batches, keep a separate
+`./twiggle -C "$repo" services hold` terminal open until Enter or EOF.
+Only the engines survive between runs. After interruption, see
+[`services gc`](docs/cli.md#shared-services).
 
 To resume a preview, use `run --reuse-live LEASE -- npm start`. With a free
 lease it starts a normal foreground preview. With a running preview it returns
@@ -366,10 +396,11 @@ explicit `start` launcher when Twiggle should select the directory first.
 | Environment profile | Discover common Node, Python, Go, Rust, Ruby, Java, PHP, Compose and Docker files; cache script names and a fingerprint of setup inputs on acquisition. |
 | Runtime | Up to three concurrent `run --live` commands per clone. Each gets a `TWIGGLE_SLOT` number (1–3). One foreground command at a time per checkout. |
 | State | Cooperating apps get per-run local database and cache paths, a namespace, and OS port allocation. |
+| Shared engines | Explicit `--services` requests use verified local containers with separate logins per launch. |
 
 `preparation_matches` is a hint, not proof that installed files, local tool versions
 or database state are compatible. Verify them before use. Only mark a successful
-complete setup with `--prepare`. The CLI never automatically runs discovered scripts,
+complete setup with `--prepare`. Discovery never runs project scripts,
 copies `.env` files, starts Docker, or applies migrations.
 
 ### Coordination and recovery

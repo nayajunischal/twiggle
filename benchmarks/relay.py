@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
@@ -37,6 +37,7 @@ FILES = (
     "api.py", "jobs.py", "store.py", "migrations/001_queue.sql", "dev.py", "prepare.py",
 )
 MODES = ("git", "manual", "twiggle")
+SERVICE_MODES = ("twiggle", "shared", "held")
 ROLES = {"ui": "claude", "api": "codex", "docs": "opencode", "migrate": "claude", "full": "codex"}
 NEEDS = {"ui": "node", "api": "python", "migrate": "python", "full": "node,python"}
 LIVE = ("api", "migrate", "full")
@@ -55,7 +56,7 @@ def fixture(repo, env):
 
 def acquire(repo, env, mode, role, number):
     branch = f"relay-{number}-{role}"
-    if mode == "twiggle":
+    if mode in SERVICE_MODES:
         flags = ["--cold"] if role == "docs" else ["--needs", NEEDS[role]]
         info = json.loads(run(repo, env, CLI, "start", ROLES[role], branch, "--reserve-only",
                               "--base", "main", *flags))
@@ -97,7 +98,7 @@ def edit(task, env, role):
 
 
 def finish(repo, env, mode, task):
-    if mode == "twiggle":
+    if mode in SERVICE_MODES:
         run(repo, env, CLI, "release", task.lease)
     elif mode == "manual":
         run(task.path, env, "git", "switch", "--detach")
@@ -112,8 +113,10 @@ def check_ui(task, env, output):
 
 
 @contextmanager
-def launch(task, env, mode):
-    command = task.command(".venv/bin/python", "dev.py", mode, "--until-eof", live=True)
+def launch(task, env, mode, shared=False):
+    services = "postgres,redis" if mode in ("full", "preview") else "postgres"
+    command = task.command(".venv/bin/python", "dev.py", mode, "--until-eof", live=True,
+                           services=services if shared else None)
     with subprocess.Popen(command, cwd=task.path, env=env, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True, start_new_session=True) as proc:
         try:
@@ -137,9 +140,10 @@ def containers(repo, env, project, *, stopped=False):
 
 
 @contextmanager
-def live_tasks(env, tasks, modes):
+def live_tasks(env, tasks, modes, shared=False):
     with ExitStack() as stack:
-        processes = {role: stack.enter_context(launch(tasks[role], env, mode)) for role, mode in modes.items()}
+        processes = {role: stack.enter_context(launch(tasks[role], env, mode, shared))
+                     for role, mode in modes.items()}
         info = {}
         try:
             for role, proc in processes.items():
@@ -154,7 +158,7 @@ def live_tasks(env, tasks, modes):
             projects = {item["project"] for item in info.values()}
             urls = {item["url"] for item in info.values() if "url" in item}
             if len(projects) != len(info) or len(urls) != sum(m != "migrate" for m in modes.values()):
-                raise RuntimeError("Compose projects or preview URLs collided")
+                raise RuntimeError("App namespaces or preview URLs collided")
             yield info
         finally:
             # Signal all three projects before joining any one of them.
@@ -170,6 +174,44 @@ def verify_cleanup(repo, env, info):
             run(repo, env, "docker", kind, "ls", "-q", "--filter", label) for kind in ("network", "volume")
         ):
             raise RuntimeError(f"Compose cleanup incomplete for {project}")
+
+
+def pool_ids(repo, env, expected):
+    pools = {}
+    for path in (repo / ".git/twiggle").glob("service-*.json"):
+        state = json.loads(path.read_text())
+        kind = path.stem.removeprefix("service-")
+        if len(state["users"]) != expected.get(kind):
+            raise RuntimeError(f"Unexpected {kind} reservations")
+        pools[kind] = state["id"]
+    if set(pools) != set(expected):
+        raise RuntimeError("Unexpected service allocation")
+    if pools:
+        running = run(repo, env, "docker", "ps", "--no-trunc", "-q", "--filter", "label=dev.twiggle.service")
+        if not set(pools.values()).issubset(running.splitlines()):
+            raise RuntimeError("Missing shared container")
+    return pools
+
+
+def verify_removed(repo, env, ids):
+    pool_ids(repo, env, {})
+    remaining = run(repo, env, "docker", "ps", "-aq", "--no-trunc", "--filter", "label=dev.twiggle.service")
+    if set(ids).intersection(remaining.splitlines()):
+        raise RuntimeError("Shared containers left behind")
+
+
+@contextmanager
+def hold(repo, env):
+    with subprocess.Popen([CLI, "services", "hold"], cwd=repo, env=env, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, text=True) as proc:
+        try:
+            if not select.select([proc.stdout], [], [], 10)[0] or not json.loads(proc.stdout.readline())["held"]:
+                raise RuntimeError("Service batch did not start")
+            yield
+        finally:
+            proc.stdin.close()
+            if proc.wait(timeout=120):
+                raise RuntimeError("Batch did not close cleanly")
 
 
 def expect_error(code, *args):
@@ -241,13 +283,14 @@ def verify_repo(repo, env, tasks, commits, mode):
     for role, commit in commits.items():
         if run(repo, env, "git", "rev-parse", tasks[role].branch) != commit:
             raise RuntimeError("Task commit lost")
-    if mode == "twiggle":
+    if mode in SERVICE_MODES:
         status = json.loads(run(repo, env, CLI, "status", "--json"))
         if status["available"] != status["pool"] or status["live"] or any((repo / ".git/twiggle").glob("*.ticket")):
             raise RuntimeError("Leaked lease, permit or session")
 
 
-def wave(repo, env, mode, number, metrics=None):
+def wave(repo, env, mode, number, seen, metrics=None):
+    shared = mode in ("shared", "held")
     with ThreadPoolExecutor(max_workers=5) as pool:
         def parallel(fn):
             return dict(zip(ROLES, pool.map(fn, ROLES)))
@@ -265,15 +308,18 @@ def wave(repo, env, mode, number, metrics=None):
         ui = pool.submit(check_ui, tasks["ui"], env, repo.parent / f"ui-{number}")
         docs = tasks["docs"]
         link = pool.submit(run, docs.path, env, *docs.command("git", "ls-files", "--error-unmatch", "api.py"))
-        with live_tasks(env, tasks, {role: role for role in LIVE}) as info:
+        with live_tasks(env, tasks, {role: role for role in LIVE}, shared) as info:
             ready = time.perf_counter()
             ui.result()
             link.result()
             if docs.branch not in (docs.path / "RUNBOOK.md").read_text():
                 raise RuntimeError("Wrong runbook")
-            ids = [cid for item in info.values() for cid in containers(repo, env, item["project"])]
-            if len(set(ids)) != 4:
-                raise RuntimeError("Expected three PostgreSQL containers and one Redis")
+            if shared:
+                ids = list(pool_ids(repo, env, {"postgres": 3, "redis": 1}).values())
+            else:
+                ids = [cid for item in info.values() for cid in containers(repo, env, item["project"])]
+            if len(set(ids)) != (2 if shared else 4):
+                raise RuntimeError("Unexpected number of containers")
             verify_apps(tasks, info)
             if metrics is not None:
                 metrics.update(resources(repo, env, tasks, ids))
@@ -282,10 +328,20 @@ def wave(repo, env, mode, number, metrics=None):
         parallel(lambda role: finish(repo, env, mode, tasks[role]))
         end = time.perf_counter()
         cpu = child_cpu() - cpu
-    verify_cleanup(repo, env, info)
+    started = len(set(ids) - seen)
+    seen.update(ids)
+    if mode == "held":
+        idle = pool_ids(repo, env, {"postgres": 0, "redis": 0})
+        if set(idle.values()) != seen:
+            raise RuntimeError("Held service was replaced")
+    elif shared:
+        verify_removed(repo, env, ids)
+    else:
+        verify_cleanup(repo, env, info)
     verify_repo(repo, env, tasks, commits, mode)
     return {
         "wave": number, "total_s": end - start, "child_cpu_s": cpu, "containers": len(ids),
+        "containers_started": started,
         "acquire_s": acquired - start, "prepare_s": prepared - acquired, "edit_s": edited - prepared,
         "startup_s": ready - edited, "verify_s": verified - ready, "teardown_s": down - verified,
         "release_s": end - down, "worktrees": [str(t.path) for t in tasks.values()],
@@ -299,22 +355,41 @@ def trial(root, env, mode, waves, measure=False):
         repo = Path(directory) / "primary"
         fixture(repo, env)
         results = []
-        paths = set()
-        for number in range(1, waves + 1):
-            if measure:
-                metrics = {"wave": number}
-                with monitor(metrics):
-                    wave(repo, env, mode, number, metrics)
-                results.append(metrics)
-            else:
-                row = wave(repo, env, mode, number)
-                paths.update(row.pop("worktrees"))
-                print(f"{mode:7s} wave {number}: {row['total_s']:.2f}s, {row['npm_installs']} npm installs, "
-                      f"{row['venv_creations']} new venvs", file=sys.stderr)
-                results.append(row)
+        paths, seen = set(), set()
+        start = time.perf_counter()
+        with hold(repo, env) if mode == "held" else nullcontext():
+            opening = time.perf_counter() - start
+            previous_cpu = 0
+            for number in range(1, waves + 1):
+                if measure:
+                    metrics = {"wave": number}
+                    with monitor(metrics):
+                        wave(repo, env, mode, number, seen, metrics)
+                    if mode == "held":
+                        current = metrics["container_cpu_s"]
+                        metrics["container_cpu_s"] = round(current - previous_cpu, 6)
+                        previous_cpu = current
+                    results.append(metrics)
+                else:
+                    row = wave(repo, env, mode, number, seen)
+                    paths.update(row.pop("worktrees"))
+                    results.append(row)
+            start, cpu = time.perf_counter(), child_cpu()
+        if mode == "held":
+            closing = time.perf_counter() - start
+            if not measure:
+                results[0]["startup_s"] += opening
+                results[0]["total_s"] += opening
+                results[-1]["teardown_s"] += closing
+                results[-1]["total_s"] += closing
+                results[-1]["child_cpu_s"] += child_cpu() - cpu
+            verify_removed(repo, env, seen)
         result = {"mode": mode, "waves": results}
         if not measure:
             result["worktrees"] = len(paths)
+            for row in results:
+                print(f"{mode:7s} wave {row['wave']}: {row['total_s']:.2f}s, {row['npm_installs']} npm installs, "
+                      f"{row['venv_creations']} new venvs, {row['containers_started']} starts", file=sys.stderr)
         return result
 
 
@@ -331,6 +406,8 @@ def main():
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--offline", action="store_true", help="require populated npm and uv caches")
     parser.add_argument("--resources", action="store_true", help="separate RSS, cgroup v2 and disk pass")
+    parser.add_argument("--compare-services", action="store_true",
+                        help="compare Twiggle with Compose, overlapping engines and a foreground batch hold")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     if min(args.trials, args.waves) < 1:
@@ -352,14 +429,15 @@ def main():
             "uv": run(root, env, "uv", "--version"), "python": run(prime, env, ".venv/bin/python", "-V"),
             "tasks": list(ROLES), "twiggle_needs": {**NEEDS, "docs": "cold"}, "runs": [],
         }
+        modes = SERVICE_MODES if args.compare_services else MODES
         for i in range(args.trials):
-            shift = i % len(MODES)
-            for mode in MODES[shift:] + MODES[:shift]:
+            shift = i % len(modes)
+            for mode in modes[shift:] + modes[:shift]:
                 report["runs"].append(trial(root, offline, mode, args.waves))
         if args.resources:
-            report["resources"] = [trial(root, offline, mode, args.waves, measure=True) for mode in MODES]
+            report["resources"] = [trial(root, offline, mode, args.waves, measure=True) for mode in modes]
     totals = {}
-    for mode in MODES:
+    for mode in modes:
         runs = [r for r in report["runs"] if r["mode"] == mode]
         totals[mode] = {key: round(statistics.median(sum(w[key] for w in r["waves"]) for r in runs), 3)
                         for key in runs[0]["waves"][0] if key != "wave"}

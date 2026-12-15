@@ -1,4 +1,4 @@
-"""One disposable local Relay environment. Own only this launch's processes and project."""
+"""One disposable local Relay environment, on private Compose or Twiggle services."""
 
 import argparse
 import json
@@ -23,6 +23,16 @@ HOST = "127.0.0.1"
 
 @contextmanager
 def services(full):
+    if "TWIGGLE_POSTGRES_URL" in os.environ or "TWIGGLE_REDIS_URL" in os.environ:
+        if "TWIGGLE_POSTGRES_URL" not in os.environ or full != ("TWIGGLE_REDIS_URL" in os.environ):
+            raise RuntimeError("Request postgres for api/migrate or postgres,redis for preview/full")
+        os.environ["RELAY_DB"] = os.environ.pop("TWIGGLE_POSTGRES_URL")
+        os.environ["RELAY_NAMESPACE"] = os.environ["TWIGGLE_NAMESPACE"]
+        if full:
+            os.environ["RELAY_REDIS"] = os.environ.pop("TWIGGLE_REDIS_URL")
+        yield os.environ["RELAY_NAMESPACE"]
+        return
+
     project = "relay-" + secrets.token_hex(10)
     password = secrets.token_hex(18)
     env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
@@ -83,26 +93,40 @@ def wait_for(probe, processes):
 
 
 def serve(mode, until_eof):
-    full = mode == "full"
+    full = mode in ("full", "preview")
     with services(full) as project, ExitStack() as stack:
         info = {"project": project, "schema": migrate()}
         processes = []
+
+        def start_worker():
+            processes.append(stack.enter_context(child(
+                sys.executable, "-m", "celery", "-A", "jobs", "--quiet", "worker",
+                "--pool=solo", "--concurrency=1", "--without-gossip", "--without-mingle",
+                "--without-heartbeat", "--hostname", f"{project}@localhost",
+            )))
+
+        pending = None
         if mode != "migrate":
+            api_env = os.environ.copy()
+            if full:
+                state = Path(stack.enter_context(TemporaryDirectory()))
+                if mode == "preview":
+                    pending = state / "worker-request"
+                    api_env["RELAY_WORKER_REQUEST"] = str(pending)
             with socket.socket() as sock:
                 sock.bind((HOST, 0))
                 port = sock.getsockname()[1]
                 processes.append(stack.enter_context(child(
                     sys.executable, "-m", "uvicorn", "api:app", "--log-level", "warning",
-                    "--fd", str(sock.fileno()), pass_fds=(sock.fileno(),),
+                    "--fd", str(sock.fileno()), pass_fds=(sock.fileno(),), env=api_env,
                 )))
             if full:
-                processes.append(stack.enter_context(child(
-                    sys.executable, "-m", "celery", "-A", "jobs", "--quiet", "worker",
-                    "--pool=solo", "--concurrency=1", "--without-gossip", "--without-mingle",
-                    "--without-heartbeat", "--hostname", f"{project}@localhost",
-                )))
-                ready = Path(stack.enter_context(TemporaryDirectory())) / "port"
-                processes.append(stack.enter_context(child("node", "web.mjs", f"http://{HOST}:{port}", ready)))
+                if mode == "full":
+                    start_worker()
+                ready = state / "port"
+                web_env = {k: v for k, v in os.environ.items() if not k.startswith("RELAY_")}
+                processes.append(stack.enter_context(child("node", "web.mjs", f"http://{HOST}:{port}", ready,
+                                                           env=web_env)))
                 port = int(wait_for(lambda: ready.is_file() and ready.read_text(), processes))
 
             info["url"] = f"http://{HOST}:{port}"
@@ -115,10 +139,12 @@ def serve(mode, until_eof):
                     return False
 
             wait_for(ready_api, processes)
-            if full:
+            if mode == "full":
                 from jobs import handoff
 
                 handoff.delay().get(timeout=15)
+            if full:
+                info["worker"] = "deferred" if pending else "ready"
             if file := os.getenv("TWIGGLE_PORT_FILE"):
                 Path(file).write_text(str(port))
 
@@ -126,6 +152,9 @@ def serve(mode, until_eof):
         if mode == "migrate" and not until_eof:
             return
         while all(p.poll() is None for p in processes):
+            if pending and pending.exists():
+                start_worker()
+                pending = None
             if until_eof:
                 if select.select([sys.stdin], [], [], 0.25)[0] and not sys.stdin.read(1):
                     return
@@ -140,7 +169,7 @@ def interrupt(*_):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("migrate", "api", "full"), nargs="?", default="full")
+    parser.add_argument("mode", choices=("migrate", "api", "preview", "full"), nargs="?", default="full")
     parser.add_argument("--until-eof", action="store_true", help="hold services until stdin closes")
     args = parser.parse_args()
     os.chdir(Path(__file__).resolve().parent)

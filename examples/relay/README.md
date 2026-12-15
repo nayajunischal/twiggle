@@ -1,6 +1,7 @@
 # Relay — a disposable support desk
 
-Relay is the multi-service fixture for [Twiggle's Phase 5 benchmark](../../benchmarks/relay.md).
+Relay is the multi-service fixture for [workspace allocation](../../benchmarks/relay.md)
+and [service reuse](../../benchmarks/services.md).
 Create an urgent ticket, generate a shift handoff, then resolve the ticket
 and generate another sheet. Each handoff is a real Celery job that queries
 PostgreSQL. Redis holds the queue and caches results for ten minutes.
@@ -29,6 +30,7 @@ on shutdown.** Source edits and installed packages stay on disk.
 | UI only | `python3 prepare.py ui` | `npm run build` (TypeScript + Vite) |
 | Migration | `python3 prepare.py migrate` | `.venv/bin/python dev.py migrate` |
 | API + PostgreSQL | `python3 prepare.py api` | `.venv/bin/python dev.py api` then open `/docs` on that URL |
+| Interactive preview | `python3 prepare.py full` | `.venv/bin/python dev.py preview` starts its worker on the first handoff |
 | Full application | `python3 prepare.py full` | `.venv/bin/python dev.py full` |
 
 `prepare.py` runs `uv sync --locked` for Python roles. For frontend roles it
@@ -36,6 +38,28 @@ uses script-free `npm ci` and stores an input digest in `node_modules`. The
 digest covers the npm manifests, platform, Node and npm versions. It assumes
 the benchmark's fixed npm settings and intact installed files. This is a
 fixture-specific shortcut, not a general package manager.
+
+## Shared service mode
+
+In a disposable repository with Relay at its root, prepare a managed lease
+and launch a preview from the Twiggle checkout:
+
+```sh
+./twiggle -C "$repo" run --prepare "$lease" -- python3 prepare.py full
+./twiggle -C "$repo" run --live --services postgres,redis "$lease" -- .venv/bin/python dev.py preview
+```
+
+`dev.py` uses the provided URLs instead of creating a Compose project.
+For `api` and `migrate` request only `--services postgres`. In `preview`
+mode, the API signals the supervisor after enqueueing the first handoff.
+One worker serves subsequent jobs until shutdown. `full` requests both
+services and runs a test job before it reports readiness. Workers never
+run code from a different task. The API and Vite still bind independent ports.
+
+For an automated exercise, run `python3 benchmarks/relay_checks.py --shared`
+from the Twiggle root. The [CLI guide](../../docs/cli.md#shared-services)
+explains batch retention and recovery. The Compose cleanup instructions
+below apply only to a standalone Compose launch.
 
 ## What runs where
 
@@ -54,7 +78,7 @@ flowchart LR
     end
 ```
 
-- [dev.py](dev.py) generates a random project name and database password.
+- In standalone mode [dev.py](dev.py) generates a random project name and database password.
   Compose publishes only dynamic loopback ports and stores data in tmpfs.
   No source tree or local database is mounted. The API and migration roles
   start just PostgreSQL. The full role adds Redis, a worker and Vite.

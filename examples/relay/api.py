@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException
@@ -53,7 +54,10 @@ if os.getenv("RELAY_REDIS"):
 
     @app.post("/api/handoffs", status_code=202)
     def generate():
-        return {"id": handoff.delay().id}
+        job = handoff.delay()
+        if marker := os.getenv("RELAY_WORKER_REQUEST"):
+            Path(marker).touch()
+        return {"id": job.id}
 
     @app.get("/api/handoffs/{job_id}")
     def result(job_id: UUID):
