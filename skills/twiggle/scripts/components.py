@@ -7,7 +7,7 @@ import os
 import shutil
 from pathlib import Path
 
-from discovery import COMPONENTS, Refused, affects, valid_scope
+from discovery import COMPONENTS, Refused, affects, kind_of, valid_scope
 from policy import npm_context
 
 
@@ -85,10 +85,10 @@ def invalidated(slot, profile, context):
     for key, mark in slot.get("components", {}).items():
         if profile["component_fingerprints"].get(key) != mark["fingerprint"] or modified(profile, key):
             reasons[key] = "inputs changed"
-        elif context[key.partition(":")[0]] != mark["context"]:
-            reasons[key] = "tool context changed"
         elif identity(Path(slot["path"]), key) != mark["directory"]:
             reasons[key] = "dependency directory missing or changed"
+        elif context[key.partition(":")[0]] != mark["context"]:
+            reasons[key] = "tool context changed"
     return reasons
 
 
@@ -96,11 +96,39 @@ def prepared(slot, profile, invalid):
     return not invalid and not profile.get("modified_inputs") and slot.get("prepared") == profile["fingerprint"]
 
 
-def report(slot, profile):
+def roots(profile):
+    """Don't double-count synthetic repository-wide keys for nested-only installs."""
+    keys = profile["component_fingerprints"]
+    nested = {k.partition(":")[0] for k in keys if ":" in k}
+    top = {kind_of(path) for path in profile["inputs"] if "/" not in path}
+    return {k for k in keys if k not in nested or k in top}
+
+
+def evidence(slot, profile, context, keys):
+    """Separate a project's setup stamp from individual component evidence."""
     marks = slot.get("components", {})
-    invalid = invalidated(slot, profile, contexts()) if marks else {}
-    return {
-        "requested_components": slot.get("needs", []),
-        "matching_components": sorted(marks.keys() - invalid.keys()),
-        "preparation_matches": prepared(slot, profile, invalid),
-    }
+    invalid = invalidated(slot, profile, context)
+    matches = marks.keys() - invalid.keys()
+    project = prepared(slot, profile, invalid)
+    states = {}
+    for key in sorted(keys):
+        if key in matches:
+            state = "matched"
+        elif invalid.get(key) == "tool context changed":
+            state = "revalidation_required"
+        elif key in invalid:
+            state = "stale"
+        elif project or (slot and identity(Path(slot["path"]), key)):
+            state = "unrecorded"
+        else:
+            state = "missing"
+        states[key] = state
+    return {"components": states, "matching_components": sorted(matches),
+            "invalidated": invalid, "preparation_matches": project}
+
+
+def report(slot, profile):
+    requested = slot.get("needs", [])
+    keys = roots(profile).union(requested, slot.get("components", {}))
+    return {"requested_components": requested,
+            **evidence(slot, profile, contexts() if slot.get("components") else None, keys)}

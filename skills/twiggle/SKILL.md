@@ -110,7 +110,11 @@ hint or `--needs` keys. For previews add `--live`, for example
 `workspace.candidates` for competing slots. For an existing lease, add `--lease LEASE`.
 Declare required services with `--services postgres,redis` and known shared mutable
 endpoints with e.g. `--shared queue`. Use `--services none` only for a known
-service-free preview. Read `decision`, `issues` and `setup_required`. On
+service-free preview. Read `decision`, `issues`, `setup_required` and
+`review_required`. Check each requested key in `matching_components`:
+`preparation_matches` describes the project record only. `unrecorded` and
+`revalidation_required` mean check before considering an install. Explain
+each ranked alternative from its own `components` and `comparison`. On
 `defer_live`, prefer a targeted check without services. Resolve isolation and
 resource issues before launch. The report does not verify application routing,
 reserve the predicted slot or authorize an install. Never infer a dependency hit

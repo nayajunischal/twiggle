@@ -2,7 +2,6 @@
 
 import re
 import shutil
-from pathlib import Path
 
 import components
 import processes
@@ -72,26 +71,13 @@ def predict(reg, summary, cold, fresh, needs, reusable):
 
 
 def setup(slot, summary, needs, cold):
-    matches = components.report(slot, summary)
-    keys = summary["component_fingerprints"]
-    if not needs and not cold:
-        # Show real nested roots, not also their synthetic repository-wide keys.
-        nested = {k.split(":")[0] for k in keys if ":" in k}
-        roots = {kind_of(path) for path in summary["inputs"] if "/" not in path}
-        needs = sorted(k for k in keys if k not in nested or k in roots)
-    states = {}
-    for key in needs:
-        if key in matches["matching_components"]:
-            state = "matched"
-        elif key in slot.get("components", {}):
-            state = "stale"
-        elif matches["preparation_matches"] or (slot and components.identity(Path(slot["path"]), key)):
-            state = "unverified"
-        else:
-            state = "missing"
-        states[key] = state
-    return {"components": states, "preparation_matches": matches["preparation_matches"],
-            "setup_required": [k for k, state in states.items() if state in ("missing", "stale")]}
+    keys = needs or ([] if cold else components.roots(summary))
+    context = components.contexts() if slot.get("components") else None
+    result = components.evidence(slot, summary, context, keys)
+    states = result["components"]
+    result["setup_required"] = [k for k, state in states.items() if state in ("missing", "stale")]
+    result["review_required"] = [k for k, state in states.items() if state in ("unrecorded", "revalidation_required")]
+    return result
 
 
 def advise(workspace, dependencies, resources, live, isolation, issues):
@@ -106,8 +92,10 @@ def advise(workspace, dependencies, resources, live, isolation, issues):
         issues.extend(f"{name} isolation {state}" for name, state in isolation.items())
         if dependencies["setup_required"]:
             issues.append("dependency setup required")
-    if "unverified" in dependencies["components"].values():
+    if "unrecorded" in dependencies["components"].values():
         issues.append("verify unrecorded dependencies")
+    if "revalidation_required" in dependencies["components"].values():
+        issues.append("revalidate existing dependencies before considering a reinstall")
     if live and issues:
         return "defer_live", "Defer live preview. Prefer a targeted check with verified local dependencies."
     if issues:
@@ -165,6 +153,12 @@ def report(reg, args, reusable):
             "cold": cold, "needs": needs, **dependencies}
 
 
+def component_label(result, key):
+    state = result["components"][key].replace("_", " ")
+    reason = result["invalidated"].get(key)
+    return f"{state} ({reason})" if reason else state
+
+
 def display(result, explain=False):
     workspace = result["workspace"]
     resources = result["resources"]
@@ -175,15 +169,15 @@ def display(result, explain=False):
     print("Workspace       " + decision)
     if explain:
         for key, row in workspace.get("candidates", {}).items():
-            details = [row["reason"]]
-            if row.get("matching_components"):
-                details.append("matches " + ", ".join(row["matching_components"]))
-            details.extend(f"{part}: {why}" for part, why in row.get("invalidated", {}).items())
-            print(f"  {key}  " + "; ".join(details))
-    for key, state in result["components"].items():
-        print(f"{key:<15} {state}")
+            print(f"  {key}  {row['reason']}")
+            for part in row.get("components", {}):
+                print(f"    {part:<15} {component_label(row, part)}")
+    for key in result["components"]:
+        print(f"{key:<15} {component_label(result, key)}")
     if result["preparation_matches"]:
-        print("Project setup   recorded match")
+        print("Project record  matches (does not verify individual dependencies)")
+    if workspace.get("unmatched_components"):
+        print("No match here   " + ", ".join(workspace["unmatched_components"]))
     for name, state in result["services"].items():
         print(f"{name:<16}isolation {state}")
     flags = {True: "pressure", False: "normal", None: "unknown"}

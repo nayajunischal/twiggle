@@ -439,9 +439,9 @@ one wins. This leaves the combined worktree free for a full-stack writer.
 Ranking is per reservation, without predicting future arrivals. A component
 match is rechecked after checkout and on `check`.
 
-With equal matches, minimize unrelated recorded components, prefer a
-matching complete setup, then favor the slot that already has the requested
-trees. An invalidated Node install
+For explicit requests, count matches first, then intact requested trees
+needing a context check. Minimize unrelated records, then favor existing
+requested records. The project stamp has no vote here. An invalidated Node install
 does not count as a hit, but refreshing it in place can avoid allocating a
 second copy in a Python-only slot. The [development day](../benchmarks/day.md)
 measures this case.
@@ -453,6 +453,9 @@ npm compatibility and recency. A partial install no longer ties with an
 empty directory on recency alone. Explicit npm requests prefer compatible
 managed npm setups. [Selection explanations](cli.md#why-this-workspace)
 are computed from the same ordered criteria, never persisted in the registry.
+Ranked alternatives identify the winner and the first differing criterion.
+The same component assessment supplies preflight, selection, acquisition and
+`check`; a context mismatch calls for review before considering installation.
 
 For `deps`, a hash of selected environment settings and tool paths helps
 rank candidates. The authoritative compatibility key also includes effective

@@ -1,10 +1,11 @@
 """Real pool decisions, including cold fallbacks and invalidated setup records."""
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
-from test_twiggle import RepoCase
+from test_twiggle import CLI, RepoCase
 
 
 class Selection(RepoCase):
@@ -38,12 +39,54 @@ class Selection(RepoCase):
         selection = task["selection"]
         self.assertEqual(selection["reason"], "more matching components")
         self.assertEqual(selection["candidates"][warm["id"]]["matching_components"], ["python"])
-        self.assertIn("winner:", selection["candidates"][cold["id"]]["reason"])
+        self.assertEqual(selection["candidates"][cold["id"]]["comparison"],
+                         {"winner": warm["id"], "criterion": "more matching components"})
         self.assertFalse(self.cli("check", task["lease"])["preparation_matches"])
         for text in ("private-branch", warm["path"], warm["lease"], task["lease"]):
             self.assertNotIn(text, json.dumps(selection))
         self.cli("release", task["lease"])
         self.assertNotIn("selection", self.cli("work", "codex", "task/next", "--compact"))
+
+    def test_no_python_hit_distinguishes_project_stamp_and_context_review(self):
+        project = self.acquire("project")
+        self.cli("run", "--prepare", project["lease"], "--", "true")
+        self.cli("release", project["lease"])
+        empty = self.acquire("empty", "--fresh")
+        self.cli("release", empty["lease"])
+        python = self.prepare("backend", "python")
+        self.env["UV_PYTHON"] = "private-python-setting"
+        flags = ["preflight", "--needs", "python"]
+        result = self.cli(*flags, "--json")
+        self.assertEqual(result["decision"], "review")
+        self.assertEqual(result["setup_required"], [])
+        self.assertEqual(result["review_required"], ["python"])
+        self.assertEqual(result["matching_components"], [])
+        choice = result["workspace"]
+        self.assertEqual(choice["unmatched_components"], ["python"])
+        self.assertEqual(choice["id"], python["id"])
+        rows = choice["candidates"]
+        self.assertEqual(rows[python["id"]]["components"]["python"], "revalidation_required")
+        self.assertEqual(rows[empty["id"]]["components"]["python"], "missing")
+        self.assertTrue(rows[project["id"]]["preparation_matches"])
+        self.assertEqual(rows[project["id"]]["components"]["python"], "unrecorded")
+        text = subprocess.check_output([CLI, *flags, "--explain"], cwd=self.repo, env=self.env, text=True)
+        self.assertIn(f"not selected; {python['id']} won on", text)
+        self.assertIn("revalidation required (tool context changed)", text)
+        self.assertNotIn("private-python-setting", text + json.dumps(result))
+        selected = self.acquire("inspect", "--needs", "python", "--explain")
+        self.assertEqual(selected["selection"]["candidates"], rows)
+        self.assertEqual(self.cli("check", selected["lease"])["invalidated"], result["invalidated"])
+
+    def test_conflicting_project_stamps_explain_actual_tie_break(self):
+        first, second = self.prepare("first"), self.prepare("second")
+        self.age_slots(first["id"])
+        choice = self.cli("preflight", "--json")["workspace"]
+        self.assertEqual(choice["id"], second["id"])
+        loser = choice["candidates"][first["id"]]
+        self.assertTrue(loser["preparation_matches"])
+        self.assertEqual(loser["comparison"], {"winner": second["id"], "criterion": "more recently used"})
+        self.age_slots(second["id"])
+        self.assertEqual(self.cli("preflight", "--json")["workspace"]["reason"], "slot ID tie-break")
 
     def test_changed_setup_loses_to_older_verified_component(self):
         partial = self.prepare("partial", "python")

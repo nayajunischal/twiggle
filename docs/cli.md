@@ -170,11 +170,14 @@ change availability between this snapshot and allocation.
   `--explain` lists the candidates for a new reservation in the terminal.
   JSON always includes these [ranking details](#why-this-workspace) under
   `workspace.candidates`. A held lease has no competing candidates.
-- `components`: `matched` checks recorded inputs, context and directory
-  identity. `stale` and `missing` appear in `setup_required`. `unverified`
-  means a directory or whole-project record lacks a matching component
-  record. Check artifacts before relying on them. With no component hint,
-  preflight lists recognized roots for review; `--cold` skips this estimate.
+- `components` describes the requested keys. Without a hint it lists
+  recognized roots; `--cold` skips this estimate. `matched` checks recorded
+  inputs, context and directory identity. `stale` (changed inputs or tree)
+  and `missing` (no evidence) appear in `setup_required`.
+- `review_required` separates `unrecorded` (directory or project stamp,
+  no component record) and `revalidation_required` (existing record needs
+  a compatibility check) from missing setup. Neither is a hit. Check the
+  exact key in `matching_components`, even if `preparation_matches` is true.
 - `--live`, a `preview` or `live` hint, `--services` or `--shared` requests
   a live assessment. Declare required services with `--services postgres,redis,queue`
   or known shared mutable endpoints with `--shared queue`. Here `queue`
@@ -315,15 +318,19 @@ Use `twiggle preflight --explain` for a read-only prediction. Add
 - `selection.reason` describes the tie-break against the runner-up or
   explains why only one directory qualified or a new one was needed.
 - `selection.candidates` lists managed IDs and reasons. For example,
-  `reserved` is unavailable; `winner: more requested matches` means another
-  slot covered more of this request. `invalidated` distinguishes input,
-  tool-context and directory changes. Only the winning checkout goes
+  `reserved` is unavailable. Each ranked alternative names the winning
+  ID and the first criterion that differed in `comparison.winner` and
+  `comparison.criterion`, including recency or an ID tie-break. Each
+  ranked, non-cold row has its own `components` and `invalidated` reasons.
+  Only the winning checkout goes
   through final Git and listener validation; a refusal triggers a retry.
 - `selection.unmatched_components` lists requested keys without a matching
   preparation record at selection time. With no requested keys it is empty,
   even on a new workspace. Verify actual setup with `check` before use.
 
-Without a selector, a matching whole-project setup takes precedence, then
+With `--needs`, a project record never substitutes for a requested key
+or wins a tie. With equal matches, prefer rechecking an existing requested
+tree before creating another copy. Without a selector, a matching whole-project setup takes precedence, then
 compatible partial setups win over empty directories. A stale component
 voids the whole-project match, not independent matches. `--cold` preserves
 warm slots where possible. `--fresh` bypasses every existing directory.

@@ -18,7 +18,7 @@ def exclusion(key, slot, skipped, fresh):
     return None
 
 
-def rank(slot, summary, context, cold, requested, npm, row):
+def rank(slot, summary, context, cold, requested, npm, row, keys):
     recorded = slot.get("components", {}).keys()
     managed = bool(slot.get("npm_key"))
     warm = bool(slot.get("prepared") or managed or recorded)
@@ -32,21 +32,22 @@ def rank(slot, summary, context, cold, requested, npm, row):
             row["reason"] = "npm context changed"
             return None
 
-    invalid = components.invalidated(slot, summary, context)
-    matches = recorded - invalid.keys()
-    complete = components.prepared(slot, summary, invalid)
-    row.update(matching_components=sorted(matches), invalidated=invalid, preparation_matches=complete)
+    row.update(components.evidence(slot, summary, context, keys))
+    invalid = row["invalidated"]
+    matches = set(row["matching_components"])
     if requested:
-        # Keep broader setups free for other writers. On equivalent coverage
-        # prefer refreshing a stale requested tree over expanding a specialist.
+        # A project stamp says nothing about an explicitly requested component.
+        # Prefer checking an intact requested tree to installing into an empty one.
         return {"more requested matches": len(requested & matches),
+                "more requested components to revalidate": sum(
+                    invalid.get(k) == "tool context changed" for k in requested),
                 "fewer unrelated components": -len(recorded - requested),
-                "whole setup matches": complete,
-                "refresh existing components": len(recorded & requested),
+                "more existing requested records": len(recorded & requested),
                 "unprepared slot preferred": not warm}
     # A valid partial setup must beat an empty directory even without a hint.
     # A whole-project mark is only useful if all its recorded trees still match.
-    return {"managed npm preferred": npm and managed and not invalid, "whole setup matches": complete,
+    return {"managed npm preferred": npm and managed and not invalid,
+            "matching project record": row["preparation_matches"],
             "more matching components": len(matches), "fewer stale components": -len(invalid),
             "compatible npm setup": managed and not invalid,
             "unprepared slot preferred": not warm}
@@ -56,6 +57,7 @@ def pick(slots, summary, skipped, *, cold=False, fresh=False, needs=(), npm=Fals
     requested = set(needs)
     rows, scores = {}, {}
     context = None
+    keys = components.roots(summary) | requested if explain and not cold else set()
     for key, slot in slots.items():
         row = rows[key] = {}
         reason = exclusion(key, slot, skipped, fresh)
@@ -64,7 +66,7 @@ def pick(slots, summary, skipped, *, cold=False, fresh=False, needs=(), npm=Fals
             continue
         if context is None and not cold and (slot.get("components") or slot.get("npm_key")):
             context = components.contexts()
-        priorities = rank(slot, summary, context, cold, requested, npm, row)
+        priorities = rank(slot, summary, context, cold, requested, npm, row, keys)
         if priorities is not None:
             priorities["more recently used"] = slot["updated"]
             priorities["slot ID tie-break"] = key
@@ -85,10 +87,12 @@ def pick(slots, summary, skipped, *, cold=False, fresh=False, needs=(), npm=Fals
         elif key == best:
             rows[key]["reason"] = "selected"
         else:
-            rows[key]["reason"] = "winner: " + next(k for k, value in score.items() if scores[best][k] != value)
+            criterion = next(k for k, value in score.items() if scores[best][k] != value)
+            rows[key]["comparison"] = {"winner": best, "criterion": criterion}
+            rows[key]["reason"] = f"not selected; {best} won on {criterion}"
 
     if best is not None:
-        reason = rows[order[1]]["reason"].removeprefix("winner: ") if len(order) > 1 else "only eligible workspace"
+        reason = rows[order[1]]["comparison"]["criterion"] if len(order) > 1 else "only eligible workspace"
     else:
         reason = ("pool full" if full else "fresh workspace requested" if fresh else
                   "preserve prepared slots" if scores else "no eligible workspace")
