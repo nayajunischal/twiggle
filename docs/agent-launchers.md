@@ -66,6 +66,20 @@ work in progress. `setup` honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
 `XDG_CONFIG_HOME` for the corresponding config files. Keep the linked
 source folder available.
 
+### Updating a linked installation
+
+Keep the dedicated Twiggle checkout at the same physical path. After
+finishing running commands, fast-forward its clean branch to the reviewed
+revision. From that checkout, run `./twiggle setup --check`, then
+`twiggle setup --check` through your normal PATH. Restart open dashboards
+and use fresh chats for new tasks.
+
+`setup` links to the resolved skill directory. If you need to relocate
+it, use the old checkout's `./twiggle setup --remove` before moving,
+update the CLI link, then run `./twiggle setup` and both checks again.
+If another skill is already present, inspect the conflicting link before
+continuing. See the [offline upgrade rehearsal](../benchmarks/README.md#portable-install-and-upgrade).
+
 ## Launch a separate agent
 
 When you want Twiggle to select the folder **before** a client starts,
@@ -265,9 +279,37 @@ succeeds. Desktop and interactive sessions still need explicit release.
 The [signed-in test](../benchmarks/README.md#signed-in-client-validation)
 exercises actual terminal clients. [Offline launcher tests](../tests/test_agents.py)
 exercise delayed callbacks, stale IDs and interrupted processes with stand-ins.
-For the desktop check, verify the folder shown in the app against `check`,
-open a local chat there, and confirm that `release` is blocked until the
-workspace is closed and you run `pause HANDLE --closed`.
+
+### Interactive Codex checks
+
+Use a [disposable Finch clone](use-cases.md#step-1-make-a-disposable-project)
+and keep `repo` set in the same terminal. Use a fresh branch for each
+launch. Keep the printed handle private and use it as `session` in the
+[finish steps](#4-finish).
+
+1. **CLI hooks.** Run `./twiggle -C "$repo" start codex task/hooks --base main --hooks`.
+   In the interactive client, review Twiggle's definitions in `/hooks`.
+   If a new launch is required, exit and use
+   `./twiggle -C "$repo" resume "$session" --hooks`. Ask: “Read orders.js
+   and name one validation rule. Make no changes.” After exit, run
+   `./twiggle -C "$repo" check "$session"`. Pass if the task is paused,
+   the conversation is verified and `agent.events` includes `SessionStart`,
+   `UserPromptSubmit` and `PreToolUse`. Release the clean workspace.
+2. **Desktop launcher.** With Codex App installed, run
+   `./twiggle -C "$repo" start codex-app task/desktop --base main`.
+   In a local chat ask: “Report the current folder and Git branch. Read
+   orders.js and name one validation rule. Make no changes.” Both values
+   must match `check`. While the app is open, `check` must report `external`
+   and `release` must refuse. Close the workspace and confirm work has
+   stopped before running `./twiggle -C "$repo" pause "$session" --closed`.
+   Release must now succeed.
+3. **Ordinary desktop chat.** Run `./twiggle -C "$repo" enable` and open
+   the primary Finch folder in a fresh local chat. Ask: “Add a comment
+   explaining one rule in orders.js. Run `node --check orders.js`, commit
+   only the comment and report the path and branch.” Pass if one private
+   workspace holds the commit, `main` and `notes.txt` are unchanged and
+   the original chat can release the clean workspace. Check `status`
+   for a free slot, then disable routing in this disposable clone.
 
 See also: [CLI reference](cli.md) · [Architecture](architecture.md) ·
 [Use cases](use-cases.md).

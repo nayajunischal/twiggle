@@ -75,7 +75,7 @@ every participating writer following the lease protocol.
 | 8.5. Process lifecycle | Implemented | Listener and resource inventory, checkout guards, lease-scoped shutdown, orphan grace and [sustained rotation](../benchmarks/lifecycle.md). |
 | 8.6. Performance engineering | Implemented and measured | Redacted timings, pinned setup metadata, concurrent inspection, shared listener scans, targeted ref lookups, [paired results](../benchmarks/performance.md#final-comparison) and [two-hour validation](../benchmarks/performance.md#two-hours-of-paced-activity). |
 | 8.7. Existing chats and terminal UI | Implemented; three terminal clients verified | Personal setup, per-clone routing, `work` for ordinary prompts, [signed-in results](../benchmarks/README.md#ordinary-chat-validation), [inline command picker and optional dashboard](cli.md#interactive-terminal). |
-| 9. Controlled project pilot | In progress | [Private pilot steps](pilot.md) and repeatable fixture checks. Compare the project's actual workflow against its own baseline locally. |
+| 9. Controlled project pilot | Automated fixtures passed; manual checks open | [Pilot steps](pilot.md) and [remaining validation](#remaining-validation). Compare the project's actual workflow against its own baseline locally. |
 | 9.1. Chat lease recovery | Implemented and tested offline | [Compact receipts and conversation lookup](cli.md#chat-receipts), guarded terminal recovery, [concurrency and stale-handle tests](../tests/test_chat_recovery.py) and [two five-writer waves](../benchmarks/README.md#lost-receipt-validation). |
 | 9.3. Yarn install-state retention | Verified offline | [Release and reuse](use-cases.md#reuse-a-yarn-install) with nested dependency directories. A [Yarn 4 test](../benchmarks/README.md#yarn-install-state-validation) passed twice with one install. |
 | 9.4. Python package metadata | Verified offline | [Python environment reuse](use-cases.md#reuse-a-python-environment) with ignored setuptools metadata. [Two synthetic chats](../benchmarks/README.md#python-install-metadata-validation) ran the same pytest test with one setup. |
@@ -93,13 +93,14 @@ every participating writer following the lease protocol.
 | 9.6.6. Service isolation | Passed on native disposable engines | [PostgreSQL, Redis and two concurrent workers](../benchmarks/README.md#native-service-isolation): four jobs, 16 cross-access denials, independent revocation and fresh replacement. |
 | 9.7. Five-writer comparison | Passed on `2d81657` | [Guarded trial and control](pilot.md#guarded-comparison-and-source-only-control): 23.620 s active with fresh Git, 12.146 s with Twiggle. Git won the source-only comparison. [Raw trials](../benchmarks/pilot-guarded-five-macos.json). |
 | 9.8. Development day | Passed on `aac7a5d` | [Eight hours](pilot.md#eight-hour-result): 49 waves, 294/294 branch tips verified, eight slots returned. [Final samples](../benchmarks/pilot-day-macos.json) and [acceptance criteria](pilot.md#repeatable-endurance-check). |
-| 10. Distribution | Planned | Package the portable skill and CLI, document installation and upgrades, and validate clean installs. |
+| 10. Distribution | Packaging planned | [Source install and upgrade](../benchmarks/README.md#portable-install-and-upgrade) passed on macOS. Still to verify: packaged artifact, Linux installation and rollback. |
 
 ### Remaining validation
 
 - Confirm effective PostgreSQL, Redis and worker routing in a separately
   approved live pilot. A successful settings check alone cannot prove data separation.
-- Verify ordinary prompts in a Codex App local chat, plus the separate
+- Run the [interactive Codex checks](agent-launchers.md#interactive-codex-checks).
+  Verify ordinary prompts in a Codex App local chat, plus the separate
   launcher flow's folder choice, chat activity and window closure. The
   launcher returned successfully and the lease stayed protected.
 - Exercise Codex command hooks in a signed-in interactive session after

@@ -179,7 +179,9 @@ workflow with Twiggle in an isolated clone. Scale from two tasks to
 the first passing check, CPU, memory and disk. Require separate task data,
 every commit preserved, an untouched developer checkout and clean shutdown.
 
-[Phase 10](docs/README.md#roadmap) covers packaging, installation and upgrades.
+[Phase 10](docs/README.md#roadmap) covers packaging and distribution. The
+[source install and upgrade rehearsal](benchmarks/README.md#portable-install-and-upgrade)
+runs offline with a temporary home.
 
 ## Documentation
 
@@ -610,6 +612,10 @@ For ordinary prompts use [the one-time setup](#use-your-usual-chat).
 Run `twiggle setup --check` to verify the links and rules. `twiggle disable`
 turns off routing for the current clone. `twiggle setup --remove` removes
 the personal setup. Existing reservations still need their normal release.
+
+For upgrades, keep the source at the same physical path. Changing just the
+CLI symlink can leave agents using the old skill. See [updating a linked
+installation](docs/agent-launchers.md#updating-a-linked-installation).
 
 For manual discovery only, the self-contained folder is [skills/twiggle](skills/twiggle/SKILL.md). Copy
 or link the **whole folder**, including `scripts/`, to a skill search path. For

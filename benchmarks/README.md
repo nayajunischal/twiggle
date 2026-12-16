@@ -47,6 +47,30 @@ of six writers, two managed previews and one independent server. All 294
 commits survived and all eight slots returned. See [measured latency,
 pressure and shutdown](../docs/pilot.md#eight-hour-result).
 
+## Portable install and upgrade
+
+Run from a Twiggle Git checkout. The [offline rehearsal](install.py)
+uses only the committed `skills/twiggle` directory, including its assets,
+Python modules and OpenCode plugin. It uses a temporary home and sample
+repository, without changing the installed pilot or starting a client.
+
+```sh
+python3 -EBS benchmarks/install.py
+python3 -EBS benchmarks/install.py --from-revision ef630c4
+```
+
+The second command requires the older commit locally. It reserves a
+workspace before replacing the skill at the same physical path, then
+checks the original synthetic chat's receipt, branch, slot and path
+and releases it with the new CLI. Both runs verify personal setup,
+clone opt-in, `--brief`, the offline demo, removal and the primary note.
+
+Both passed on macOS arm64 at `cd4055f` (same skill tree as `2d81657`).
+Redirecting only a CLI symlink to a different install directory failed
+`setup --check`: the personal links still targeted the previous version.
+Use the [linked installation procedure](../docs/agent-launchers.md#updating-a-linked-installation).
+The test exercises source archives, not a published package.
+
 ## Ordinary chat validation
 
 After [personal setup](../docs/agent-launchers.md#use-an-existing-chat),
@@ -461,6 +485,11 @@ All five slots became available with no outstanding tickets.
 | Claude Code 2.1.346 | `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop`, `SessionEnd` |
 | OpenCode 2.4.5 | `prompt`, `execute.before`, plugin unload; the bridge reports these as `UserPromptSubmit`, `PreToolUse`, `PluginUnload` |
 | Codex CLI 0.175.0 | Signed-in runs emitted `thread.started`. The CLI skipped unreviewed hooks. A separate isolated Codex home with reviewed test definitions and a loopback model fixture emitted the same five command events as Claude Code. |
+
+On 16 December 2026 the two-turn probe passed again with signed-in Codex
+CLI 0.177.4 on `2d81657`. It resumed the exact conversation using
+`thread.started`. Both event maps were empty, so the [interactive command
+hook check](../docs/agent-launchers.md#interactive-codex-checks) remains open.
 
 The desktop launcher separately accepted the leased path and returned
 success. `check` reported `external` and release was refused. The GUI folder,
