@@ -1,11 +1,11 @@
 """Explicit, lease-bound verification of Python records predating environment stamps."""
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
 
+import alignment
 import components
 import python_env
 from discovery import Refused, changes, profile
@@ -18,7 +18,7 @@ print(json.dumps([os.path.realpath(sys.prefix), sys.prefix != sys.base_prefix, i
 """
 
 
-def baseline(slot, part):
+def baseline(slot, part, env):
     old = slot.get("components", {}).get(part)
     if not old or "venv" in old or "python_context" in old:
         raise Refused("adoption requires an existing legacy Python record")
@@ -35,7 +35,7 @@ def baseline(slot, part):
     stamp = python_env.snapshot(directory)
     if not stamp or not stamp["isolated"]:
         raise Refused("adoption requires an intact isolated Python environment")
-    exact, groups = python_env.context()
+    exact, groups = python_env.context(env)
     if not groups["python3"] or "unreadable" in groups.values():
         raise Refused("cannot verify Python tool identity")
     return directory, dict(old, context=exact, python_context=groups, venv=stamp)
@@ -51,6 +51,7 @@ def adopt(reg, args):
         key, slot = reg.find_lease(args.lease)
         if slot.get("borrowed"):
             raise Refused("adoption requires a managed workspace")
+        _, env = alignment.snapshot(reg)
         head = reg.trees[slot["path"]]["HEAD"]
         running = reserve(reg.command_lock(key))
         if not running:
@@ -63,9 +64,9 @@ def adopt(reg, args):
             if (command[0].startswith("-") or script.suffix != ".py" or not script.is_file()
                     or script.resolve() != script or not script.is_relative_to(root)):
                 raise Refused("use a checkout Python verification script, -m pytest or -m unittest")
-        directory, mark = baseline(slot, part)
+        directory, mark = baseline(slot, part, env)
         python = directory / "bin/python"
-        env = dict(os.environ, PWD=str(root))
+        env["PWD"] = str(root)
         for name in ("TWIGGLE_POSTGRES_URL", "TWIGGLE_REDIS_URL"):
             env.pop(name, None)
         options = {"cwd": root, "env": env, "pass_fds": (running.fileno(),)}
@@ -84,7 +85,7 @@ def adopt(reg, args):
             current_key, current = reg.find_lease(args.lease)
             if (current_key != key or current["path"] != slot["path"] or reg.trees[slot["path"]]["HEAD"] != head
                     or current.get("components", {}).get(part) != slot["components"][part]
-                    or baseline(current, part) != (directory, mark)):
+                    or baseline(current, part, env) != (directory, mark)):
                 raise Refused("workspace or Python environment changed during verification; adoption refused")
             current["components"][part] = mark
             reg.save()

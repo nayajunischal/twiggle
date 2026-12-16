@@ -163,6 +163,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [preflight.py](../skills/twiggle/scripts/preflight.py) | Read-only setup estimates, declared isolation risks, pressure and live capacity |
 | [provisioning.py](../skills/twiggle/scripts/provisioning.py) | Five resource levels, targeted preparation and command admission |
 | [adoption.py](../skills/twiggle/scripts/adoption.py) | Explicit interpreter probe and trusted verification of legacy Python records |
+| [alignment.py](../skills/twiggle/scripts/alignment.py) | Clone-local approval and the effective environment shared by Python checks and execution |
 | [routing.py](../skills/twiggle/scripts/routing.py) | Clone-local name mappings, child environment and private effective-settings comparison |
 | [welcome.py](../skills/twiggle/scripts/welcome.py) | Terminal capability checks, pixel logo and static command guide |
 | [dashboard.py](../skills/twiggle/scripts/dashboard.py) | Keyboard navigation, watch mode, public worktree details and confirmed routing changes |
@@ -208,6 +209,7 @@ records its starting branch and commit, and restores them on release.
     fetch.lock, fetch.json         coalesce overlapping origin fetches
     inputs.json                    one versioned, checksummed commit profile
     profile.json                   last setup fingerprint and script names
+    python-unset.json              optional list of approved inherited names to omit
     scan-<uid>-<tool>.join          transient join point, unlinked before probing
     prewarm.lock                   one prewarming coordinator at a time
     npm-snapshot.lock              exclusive publisher or concurrent readers
@@ -424,6 +426,18 @@ file identity, size and timestamps, and the versioned `site-packages`
 directory identity. It neither starts the interpreter nor imports packages.
 In-place edits to individual packages can still escape detection.
 
+[Alignment](cli.md#python-alignment) happens **before** comparing digests.
+An idle clone's primary checkout can replace the list under the registry
+lock. Readers accept only a bounded, unlinked regular file containing one
+or both supported names. A missing file means inherit both. Invalid data
+blocks selection and execution but doesn't prevent stop or release.
+Each operation copies its caller's environment and removes only the
+approved keys. Setup and adoption compute their marks from the same
+mapping used for the child. Nothing reclassifies a meaningful difference
+as cosmetic. The CLI starts Python with `-EBS` so inherited Python search
+paths cannot supply its own imports before it reads the clone policy.
+The variables are still visible in `os.environ` for strict comparisons.
+
 For new Python records Twiggle keeps separate digests for the resolved
 `python3` and `uv` tools, home, activation, Python, pip, pyenv, uv and
 shell settings. Only `PYTHONUNBUFFERED`, `PYTHONDONTWRITEBYTECODE`,
@@ -437,12 +451,16 @@ not configuration values, executable paths or hashes.
 
 ```mermaid
 flowchart TD
-    request["Requested Python key"] --> record{"Component recorded?"}
+    request["Client environment and requested Python key"] --> policy{"Clone approval?"}
+    policy -->|Absent| effective["Effective command environment"]
+    policy -->|Valid| omit["Omit only approved names"] --> effective
+    policy -->|Invalid| refuse["Stop before selection or execution"]
+    effective --> record{"Component recorded?"}
     record -->|No| unknown["Unrecorded or missing, even with a project stamp"]
     record -->|Yes| inputs{"Inputs, directory and environment intact?"}
     inputs -->|No| stale["Stale: no reuse credit"]
     inputs -->|Yes| exact{"Tool context matches?"}
-    exact -->|Yes| hit["Match: verify with a targeted check after reservation"]
+    exact -->|Yes| hit["Match: run a targeted check with the same policy after reservation"]
     exact -->|No| shell{"New baseline, isolated environment and only allowed shell changes?"}
     shell -->|Yes| validated["Revalidated match"]
     validated --> hit

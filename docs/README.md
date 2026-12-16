@@ -18,6 +18,7 @@ Allocating those resources separately is the main design decision.
 | Can I see two independent tasks reuse a directory? | [Finch Coffee tutorial](use-cases.md#tutorial-two-tasks-one-prepared-workspace) or `./twiggle demo` |
 | How do I use my usual coding chat? | [Enable a project](agent-launchers.md#use-an-existing-chat), [ask two agents](use-cases.md#ask-two-agents-to-build-features) and [watch the terminal](cli.md#interactive-terminal) |
 | What if the chat lost its lease? | [Find the original receipt or recover a closed workspace](use-cases.md#lost-chat-receipt) |
+| Why do two chats disagree about Python reuse? | [Compare the environments](use-cases.md#codex-sees-a-match-but-claude-reports-python-or-pyenv-changes) and [review clone-local alignment](cli.md#python-alignment) |
 | How do I run a private project pilot? | [Concurrent tasks, isolated previews, five writers and a full day](pilot.md) |
 | How do I start a new client in a chosen worktree? | [Launch, pause, resume and release](agent-launchers.md#launch-a-separate-agent) |
 | How do the components fit together? | [System diagram](architecture.md#system-diagram), [allocation sequence](architecture.md#allocation-and-release) and [state machine](architecture.md#workspace-and-host-states) |
@@ -85,6 +86,7 @@ every participating writer following the lease protocol.
 | 9.6.2.1. Selection diagnostics | Verified offline | [Per-component evidence](cli.md#environment-preflight), explicit comparisons and a three-slot case with zero requested matches. |
 | 9.6.2.2. Python revalidation | Verified offline | [Python compatibility](cli.md#python-compatibility), [cross-chat checks](../tests/test_python_env.py) and a [measured three-slot comparison](../benchmarks/README.md#cross-agent-python-revalidation). |
 | 9.6.2.3. Legacy adoption | Verified in a disposable clone | [Signed-in Codex and Claude](../benchmarks/README.md#signed-in-codex-to-claude-handoff) used [selective verification](cli.md#adopt-an-older-python-record) and reused the same environment after aligning shell settings. |
+| 9.6.2.4. Python alignment | Verified in two disposable clones | [Names-only clone approval](cli.md#python-alignment), [regression cases](../tests/test_alignment.py) and [signed-in handoff](../benchmarks/README.md#automatic-python-alignment) with unmodified client environments. |
 | 9.6.3. Resource-aware provisioning | Verified offline | [Five resource levels](cli.md#resource-levels) and [guarded setup, reuse and launch tests](../tests/test_provisioning.py). |
 | 9.6.4. Application routing | Implemented; engine integration pending | [Clone-local mappings and settings check](cli.md#application-routing), [offline tests](../tests/test_routing.py) and [two-preview fixture](../benchmarks/README.md#routed-preview-validation). |
 | 9.7. Five-writer comparison | Measured on Finch | [15 tasks with two live previews per wave](pilot.md#five-writer-fixture-results): 25.374 s fresh Git, 9.958 s Twiggle. |

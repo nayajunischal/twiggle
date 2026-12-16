@@ -64,6 +64,10 @@ to disposable values and checks the app's effective settings before launch.
 For Python reuse across chats, run `twiggle preflight --needs python --explain`.
 It shows which slot has matching Python evidence, which needs a recheck and
 why each alternative ranked lower. A project setup record alone doesn't verify Python.
+If the project can run without inherited `PYTHONPATH` or `PYENV_ROOT`,
+[approve the omissions once per clone](docs/cli.md#python-alignment).
+Twiggle then uses the same settings for matching and running checks across chats.
+
 [Python compatibility](docs/cli.md#python-compatibility) ·
 [Verify a legacy record without reinstalling](docs/cli.md#adopt-an-older-python-record)
 

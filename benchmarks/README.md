@@ -280,6 +280,40 @@ stayed at **32 KiB**. Both saw `ready` for the targeted test and `defer_live`
 for a full preview with no headroom and undeclared routing. The slot
 returned with zero live permits, no queue and the primary note intact.
 
+### Automatic Python alignment
+
+Phase 9.6.2.4 repeated the handoff on macOS with Codex CLI 0.177.4 and
+Claude Code 2.1.348. Two fresh clones each had one `591e2fa` legacy record
+and a local module. The previous CLI (`4784371`) used inherited settings.
+In the second clone the operator ran `twiggle align set PYTHONPATH PYENV_ROOT`
+**before** adoption. Both fixed helpers passed the complete client environment
+to Twiggle. Codex supplied both variables and Claude supplied neither in
+both trials. Only presence was recorded. The updated verifier checked that
+neither name reached the child, in addition to checking the prefix, module
+location, pinned version and behavior.
+
+| CLI and host | Outcome | Helper wall | Child CPU | Max child RSS |
+| --- | --- | ---: | ---: | ---: |
+| `4784371` · Codex | Adopted, `exact`, released | 12.728 s | 2.145 s | 28.73 MiB |
+| `4784371` · Claude | `review` for Python and pyenv; stopped before reservation | 0.326 s | 0.245 s | 28.31 MiB |
+| Aligned · Codex | Adopted, `exact`, released | 1.985 s | 1.535 s | 29.59 MiB |
+| Aligned · Claude | `exact`, guarded test passed, released | 2.044 s | 1.523 s | 29.67 MiB |
+
+One observation per row, with the same helper timing boundaries as above.
+The first Claude run ended at preflight. The workloads and system pressure
+are not controlled for a speed comparison. The result is **one successful
+handoff instead of a stop**. In the aligned clone, both clients recovered
+their own bound receipts and used the same slot. There were zero installs.
+All 16 environment entries kept their identities, sizes and modification
+times, regular file contents matched and allocation stayed at **32 KiB**.
+Both clients saw `ready` for the test and `defer_live` for the full preview
+without headroom. The slot returned with no tickets, queued or live work.
+The primary checkout kept its original commit and unfinished note.
+
+For an offline reproduction of the policy, scoped setup, guarded reuse
+and rollback, run `python3 -m unittest discover -s tests -p test_alignment.py`.
+For a host comparison use the [pilot prompts](../docs/pilot.md#optional-python-alignment).
+
 ## Routed preview validation
 
 ```sh

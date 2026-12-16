@@ -172,6 +172,7 @@ def run_host(argv, env, guard, args, observe_thread):
 
 
 def launch(reg, token, args, release):
+    import alignment
     import native
 
     with reg.locked():
@@ -184,7 +185,8 @@ def launch(reg, token, args, release):
         host = agent["host"]
         binary = executable(host, args)
         path = slot["path"]
-        env = dict(os.environ, PWD=path, TWIGGLE_SESSION=agent["ticket"],
+        _, env = alignment.snapshot(reg)
+        env.update(PWD=path, TWIGGLE_SESSION=agent["ticket"],
                    TWIGGLE_CLI=str(Path(__file__).resolve().with_name("twiggle.py")))
         env.pop("TWIGGLE_ATTACHMENT", None)
         if host == "opencode":

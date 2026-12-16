@@ -27,7 +27,7 @@ def supervise(reg, args, env, key, launch, number, permit, running):
     with os.fdopen(write, "wb") as controller:
         try:
             guard = subprocess.Popen(
-                [sys.executable, "-S", str(Path(__file__).resolve()), str(read)], env=env,
+                [sys.executable, "-EBS", str(Path(__file__).resolve()), str(read)], env=env,
                 pass_fds=(read, request["permit"], request["running"]),
             )
         finally:

@@ -12,7 +12,7 @@ Requires macOS or Linux, Git 2.35+ and Python 3.9+. Listener checks and
 slot removal use `lsof`; resource samples use `ps` and `du`. Shared
 services require a local Docker engine.
 
-Use the installed `twiggle` CLI or `python3 -S "/absolute/path/to/this/skill/scripts/twiggle.py"`.
+Use the installed `twiggle` CLI or `python3 -EBS "/absolute/path/to/this/skill/scripts/twiggle.py"`.
 For a personal setup the latter also works at `"$HOME/.agents/skills/twiggle/scripts/twiggle.py"`.
 Resolve the CLI before switching workspaces.
 Pass `-C "/absolute/path/to/repo"` **before** the command. Use `status --json`
@@ -84,7 +84,7 @@ opens Worktrees. For the agent's own tools use the scriptable commands.
 ## If Twiggle launched this session
 
 When `TWIGGLE_SESSION` and `TWIGGLE_CLI` are present, run
-`python3 -S "$TWIGGLE_CLI" check "$TWIGGLE_SESSION"` before editing. Match the
+`python3 -EBS "$TWIGGLE_CLI" check "$TWIGGLE_SESSION"` before editing. Match the
 returned branch and path to the current task. Use the private `@` handle
 in place of `LEASE` below. Do not request a second slot. If the check fails
 or the host cannot access the registry, stop and report the mismatch.
@@ -203,8 +203,17 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   or `twiggle adopt python:services/api LEASE -- -m pytest services/api/tests`.
   Check the exact key again. Never adopt on a read-only request.
   Never print environment values or manufacture a setup mark with a no-op.
-  Preserve ignored setuptools `*.egg-info/` metadata. If release refuses,
-  keep the reservation for review rather than deleting or hiding files.
+   Preserve ignored setuptools `*.egg-info/` metadata. If release refuses,
+   keep the reservation for review rather than deleting or hiding files.
+- **Different Python settings across chats:** `twiggle align show` and
+  `preflight`'s `python_alignment` list the approved names omitted by
+  Twiggle. Empty means inherit. Use `twiggle run` with the component's
+  interpreter so the policy reaches the test. Never strip variables yourself
+  or infer approval from `review`. Only on an explicit user request for
+  project-approved names, from the idle primary checkout, use `twiggle align
+  set PYTHONPATH PYENV_ROOT` (or just the approved name). This replaces the
+  list for all worktrees. `twiggle align remove` restores inheritance.
+  Repeat read-only preflight before reserving. Stop on unexplained changes.
 - **Yarn reuse:** For a prior whole-project `run --prepare`, omit `--task` and
   `--needs` to prefer that setup. Check the installed artifacts before testing.
   Keep ignored `node_modules/`, `.yarn/install-state.gz` and TypeScript's

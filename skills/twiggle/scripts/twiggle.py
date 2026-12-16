@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -EBS
 """Twiggle: reusable Git workspaces for parallel coding agents."""
 
 import argparse
@@ -15,6 +15,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import agents
+import alignment
 import components
 import processes
 import provisioning
@@ -181,7 +182,7 @@ def inspect(reg):
             "deps_totals": reg.totals, "low_disk": pressure(reg.root)}
 
 
-def choose(reg, summary, skipped, *, handoff=False, cold=False, fresh=False, needs=(), npm=False, explain=False):
+def choose(reg, summary, skipped, *, env, handoff=False, cold=False, fresh=False, needs=(), npm=False, explain=False):
     if handoff:
         path = str(reg.root)
         if any(slot["path"] == path for slot in reg.slots.values()):
@@ -190,7 +191,7 @@ def choose(reg, summary, skipped, *, handoff=False, cold=False, fresh=False, nee
         return key, {"path": path, "borrowed": True}, "handoff", {
             "id": key, "action": "handoff", "reason": "explicit handoff", "candidates": {}}
 
-    choice = selection.pick(reg.slots, summary, skipped, cold=cold, fresh=fresh, needs=needs,
+    choice = selection.pick(reg.slots, summary, skipped, env=env, cold=cold, fresh=fresh, needs=needs,
                             npm=npm, explain=explain)
     if choice["action"] == "reuse":
         key = choice["id"]
@@ -262,8 +263,9 @@ def acquire(reg, args):
                     raise Refused("this chat already has a reservation; run twiggle current")
             if any(s.get("lease") and s["branch"] == branch for s in reg.slots.values()):
                 raise Refused("task branch is already reserved")
+            unset, child_env = alignment.snapshot(reg)
             key, candidate, action, choice = choose(
-                reg, summary, skipped, handoff=args.handoff, cold=args.cold, fresh=args.fresh,
+                reg, summary, skipped, env=child_env, handoff=args.handoff, cold=args.cold, fresh=args.fresh,
                 needs=needs, npm=getattr(args, "npm", False), explain=args.explain)
             previous = reg.slots.get(key)
             slot = dict(candidate, branch=branch, owner=args.owner, lease=token, source=args.action,
@@ -313,23 +315,24 @@ def acquire(reg, args):
     env = environment(reg, path, clean_base=summary)
     if slot.get("prepared") != fingerprint:
         slot.pop("prepared", None)
-    report = components.report(slot, env)
+    report = components.report(slot, env, child_env)
     if args.explain:
         report["selection"] = choice
     counts = {action: 1, "requested": len(needs),
               "matched": len(set(needs).intersection(report["matching_components"]))}
     reg.finish(key, pending, slot, counts=counts)
     return {"action": action, "id": key, "path": str(path), "lease": token,
-            "branch": branch, "base": base, "profile": env, "plan": plan, **report}
+            "branch": branch, "base": base, "profile": env, "plan": plan, "python_alignment": unset, **report}
 
 
 def check(reg, token):
     key, slot = reg.find_lease(token)
+    unset, child_env = alignment.snapshot(reg)
     env = environment(reg, Path(slot["path"]), head=reg.trees[slot["path"]]["HEAD"])
     running = reg.busy(key)
     return {"id": key, "path": slot["path"], "branch": slot["branch"], "profile": env,
             "agent": agents.public_state(reg, key, slot),
-            **components.report(slot, env), "running": running,
+            **components.report(slot, env, child_env), "python_alignment": unset, "running": running,
             "live": discover_live(reg, key, slot) if running else None}
 
 
@@ -416,12 +419,12 @@ def run(reg, args):
         raise Refused("--release-on-success requires a final check or --live command")
     preparing = args.prepare or args.prepare_part
     with ExitStack() as stack:
-        env = os.environ.copy()
-        for name in ("TWIGGLE_POSTGRES_URL", "TWIGGLE_REDIS_URL"):
-            env.pop(name, None)
         descriptors = []
         with reg.locked(read_only=not preparing):
             key, slot = reg.find_lease(args.lease)
+            _, env = alignment.snapshot(reg)
+            for name in ("TWIGGLE_POSTGRES_URL", "TWIGGLE_REDIS_URL"):
+                env.pop(name, None)
             if args.release_on_success and (slot.get("borrowed") or reg.host_busy(key)
                                             or slot.get("agent", {}).get("state", "paused") != "paused"):
                 raise Refused("automatic release requires a managed lease with no attached host")
@@ -448,7 +451,7 @@ def run(reg, args):
             if preparing or args.level:
                 before = environment(reg, path)
             if args.level:
-                hit = provisioning.guard(args, slot, before)
+                hit = provisioning.guard(args, slot, before, env)
                 if hit:
                     print(json.dumps(hit))
                     return 0
@@ -467,7 +470,7 @@ def run(reg, args):
             if args.level and args.wait:
                 with reg.locked(read_only=True):
                     _, slot = reg.find_lease(args.lease)
-                    provisioning.guard(args, slot, environment(reg, path))
+                    provisioning.guard(args, slot, environment(reg, path), env)
             if not supervised:
                 prepare_live(reg, stack, key, path, env, launch, (), number, permit)
                 descriptors.append(permit.fileno())
@@ -489,7 +492,7 @@ def run(reg, args):
                 if (after["fingerprint"] != before["fingerprint"]
                         or after["modified_inputs"] != before["modified_inputs"]):
                     raise Refused("setup inputs changed during preparation; not recorded")
-                components.record(slot, after, args.prepare_part)
+                components.record(slot, after, args.prepare_part, env=env)
                 if args.prepare:
                     slot["prepared"] = after["fingerprint"]
                 reg.save()
@@ -569,7 +572,8 @@ def prewarm(reg, args):
             if pressure(reg.root):
                 raise Refused("low disk space; stopping prewarm")
             with reg.locked():
-                key, candidate, action, _ = choose(reg, summary, seen, npm=True)
+                _, env = alignment.snapshot(reg)
+                key, candidate, action, _ = choose(reg, summary, seen, env=env, npm=True)
                 seen.add(key)
                 previous = reg.slots.get(key)
                 slot = dict(candidate, branch=None, owner=None, lease=None,
@@ -787,6 +791,13 @@ def main():
     setup_mode.add_argument("--remove", action="store_true", help="remove this installation's links and rules")
     commands.add_parser("enable", help="use Twiggle for coding chats in this clone")
     commands.add_parser("disable", help="turn off automatic chat routing in this clone")
+    align = commands.add_parser("align", help="manage clone-local Python environment alignment",
+                                description="Omit approved inherited names from checks and commands in this clone.")
+    policy = align.add_subparsers(dest="operation", required=True)
+    policy.add_parser("show", help="show the approved names without their values")
+    policy.add_parser("remove", help="restore inherited settings")
+    policy.add_parser("set", help="replace the approved list").add_argument(
+        "names", nargs="+", metavar="NAME", help="PYTHONPATH and/or PYENV_ROOT (names only)")
     commands.add_parser("current", help="find this chat's reservation without exposing its raw lease")
     recovery = commands.add_parser("recover", help="interactively release a closed chat's lost reservation")
     recovery.add_argument("branch", nargs="?", help="exact task branch; required for multiple reservations")
@@ -961,6 +972,8 @@ def main():
         if not args.json:
             preflight.display(output, args.explain)
             return 0
+    elif args.action == "align":
+        output = alignment.manage(reg, args)
     elif args.action == "routes":
         import routing
 

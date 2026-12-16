@@ -369,6 +369,22 @@ Keep standard Git-ignored setuptools `*.egg-info/` metadata alongside
 the environment. If release reports untracked changes or unfamiliar
 metadata, keep the lease for review and preserve the files.
 
+### Codex sees a match but Claude reports Python or pyenv changes
+
+Run `twiggle align show` and `twiggle preflight --level test --needs python --explain`
+in both chats before reserving. The setting categories alone cannot tell you
+which variable changed. If the project needs a custom import path or pyenv
+installation, keep it and use the project's matching launch context.
+
+When the project explicitly supports running without either setting,
+the operator can [approve both omissions](cli.md#python-alignment) once
+while the pool is idle. Do that **before** preparing or verifying a legacy
+environment. Recheck both chats using the exact component key. Run the
+same service-free test through `twiggle run` on successive reservations.
+The [signed-in comparison](../benchmarks/README.md#automatic-python-alignment)
+shows the expected change from `review` to an `exact` handoff. An existing
+modern record still has to match; never rewrite its evidence to force reuse.
+
 ### Reuse a Yarn install
 
 For a Yarn project using the `node-modules` linker, keep the ignored

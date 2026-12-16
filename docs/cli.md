@@ -39,6 +39,7 @@ static guide and exit. For scripts use `status --json` or `doctor --json`.
 | `setup --check` | Read-only. Prints `Ready` or `Absent` per destination; exits 1 if incomplete or conflicting. |
 | `setup --remove` | Unlink matching skill symlinks and remove intact rule blocks. Conflicting links or edited blocks require manual review. |
 | `enable` / `disable` | Set `twiggle.enabled` in local Git config for this clone and its worktrees. Returns `enabled`, `scope` and `root`. Existing reservations survive. |
+| `align show` / `align set NAME...` / `align remove` | Inspect, replace or remove the clone's [Python alignment](#python-alignment). Independent of chat routing. |
 | `work HOST BRANCH [--compact] [--explain] [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, starting at **local HEAD** by default. Returns `acquire` JSON with a private `lease`, or a short receipt with `--compact`. No host launch, fetch or dependency install. |
 | `current` | Read-only lookup in the original chat. Returns a private chat handle in `lease`, plus `id`, `path`, `branch` and `running`. No match returns `lease: null` and `session_available`. |
 | `recover [BRANCH]` | Operator-only fallback to release a clean, abandoned chat workspace. Requires a separate interactive terminal, `lsof` and confirmation of the displayed owner. Specify the exact branch if several reservations exist. |
@@ -401,6 +402,45 @@ first, see `invalidated` instead.
 These checks never launch the environment or verify every installed package.
 Use the [cross-chat procedure](use-cases.md#reuse-a-python-environment)
 for a targeted test. Preflight does not refresh the stored baseline.
+
+### Python alignment
+
+By default, Twiggle inherits the client's settings. `twiggle align show`
+returns `{"scope": "clone", "unset": []}` without creating a registry.
+Only approve an omission when every affected project command works without
+that setting. `PYTHONPATH` can supply required imports. `PYENV_ROOT` can
+select a specific pyenv installation.
+
+From the primary checkout with all reservations returned, **if both
+omissions are approved**:
+
+```sh
+twiggle align set PYTHONPATH PYENV_ROOT
+twiggle align show
+twiggle preflight --level test --needs python --explain
+```
+
+`set` replaces the list. To omit only the import path, use `twiggle align
+set PYTHONPATH`. Only these two names are accepted, without values or
+duplicates. To restore inheritance, run `twiggle align remove` while idle.
+Changes are refused during reservations or transitions. No tracked file,
+shell profile or global host setting changes. Linked worktrees see the
+same policy; independent clones do not. Use the updated CLI in every chat.
+
+`python_alignment` in preflight, full allocation and `check` JSON lists
+approved omissions, whether or not the caller had those variables. The
+text report shows `Python unset` when active. `--compact` stays short.
+The policy applies to all Python keys, including nested roots. It also
+applies to **every** `run` child (including setup, tests and live commands),
+`adopt` and hosts launched with `start` or `resume`. Routed applications
+still use their stricter environment filter. Direct commands in an existing
+chat bypass Twiggle; use `twiggle run` and the component's own interpreter.
+
+This does not select an interpreter, add imports or change a stored record.
+`PATH`, activation, `PYENV_VERSION`, pip and uv settings still matter. A
+record made with an omitted value can require review. If preflight still
+reports `review`, compare the approved setup locally. Only a legacy record
+can use the explicit verification below.
 
 ### Adopt an older Python record
 

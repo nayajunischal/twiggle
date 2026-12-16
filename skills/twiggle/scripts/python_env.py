@@ -24,8 +24,8 @@ def executable(path):
     return digest([str(target), info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns])
 
 
-def context():
-    settings = {k: v for k, v in os.environ.items()
+def context(env):
+    settings = {k: v for k, v in env.items()
                 if k.startswith(("UV_", "PYTHON", "PIP_", "PYENV_")) or k in ("HOME", "VIRTUAL_ENV")}
     groups = {"home": {}, "activation": {}, "Python settings": {}, "uv settings": {},
               "pip settings": {}, "pyenv settings": {}, SHELL_GROUP: {}}
@@ -43,7 +43,7 @@ def context():
         groups[group][key] = value
     checks = {name: digest(values) for name, values in groups.items()}
     for tool in ("python3", "uv"):
-        binary = shutil.which(tool)
+        binary = shutil.which(tool, path=env.get("PATH"))
         settings[tool] = os.path.realpath(binary or os.devnull)
         try:
             checks[tool] = executable(Path(binary)) if binary else None

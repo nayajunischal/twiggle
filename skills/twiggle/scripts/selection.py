@@ -53,7 +53,7 @@ def rank(slot, summary, context, cold, requested, npm, row, keys):
             "unprepared slot preferred": not warm}
 
 
-def pick(slots, summary, skipped, *, cold=False, fresh=False, needs=(), npm=False, explain=True):
+def pick(slots, summary, skipped, *, env, cold=False, fresh=False, needs=(), npm=False, explain=True):
     requested = set(needs)
     rows, scores = {}, {}
     context = None
@@ -65,7 +65,7 @@ def pick(slots, summary, skipped, *, cold=False, fresh=False, needs=(), npm=Fals
             row["reason"] = reason
             continue
         if context is None and not cold and (slot.get("components") or slot.get("npm_key")):
-            context = components.contexts()
+            context = components.contexts(env)
         priorities = rank(slot, summary, context, cold, requested, npm, row, keys)
         if priorities is not None:
             priorities["more recently used"] = slot["updated"]

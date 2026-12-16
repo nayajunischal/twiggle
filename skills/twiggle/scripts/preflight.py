@@ -3,6 +3,7 @@
 import re
 import shutil
 
+import alignment
 import components
 import processes
 import provisioning
@@ -57,7 +58,7 @@ def requirements(args):
     return live, states if live else {}
 
 
-def predict(reg, summary, cold, fresh, needs, reusable):
+def predict(reg, summary, cold, fresh, needs, reusable, env):
     # The slow Git/listener checks run on our snapshot, outside the registry lock.
     # Do not join the writer scan: its rendezvous creates a temporary file.
     skipped = {}
@@ -82,12 +83,12 @@ def predict(reg, summary, cold, fresh, needs, reusable):
                 skipped[key] = "listener scan failed"
             elif scan and processes.blocked(path, *scan):
                 skipped[key] = "active listener"
-    choice = selection.pick(reg.slots, summary, skipped, cold=cold, fresh=fresh, needs=needs)
+    choice = selection.pick(reg.slots, summary, skipped, env=env, cold=cold, fresh=fresh, needs=needs)
     choice["skipped"] = skipped
     return choice, scan is False
 
 
-def setup(slot, summary, needs, cold, ranked=None):
+def setup(slot, summary, needs, cold, env, ranked=None):
     keys = [] if cold else needs or sorted(components.roots(summary))
     if cold:
         result = components.evidence({}, summary, None, [])
@@ -97,7 +98,7 @@ def setup(slot, summary, needs, cold, ranked=None):
                   ("matching_components", "invalidated", "python_checks", "preparation_matches")}
         result["components"] = {key: ranked["components"][key] for key in keys}
     else:
-        context = components.contexts() if slot.get("components") else None
+        context = components.contexts(env) if slot.get("components") else None
         result = components.evidence(slot, summary, context, keys)
     states = result["components"]
     result["setup_required"] = [k for k, state in states.items() if state in ("missing", "stale")]
@@ -162,6 +163,7 @@ def report(reg, args, reusable):
     resources = budget(reg.root)
     issues = []
     with reg.locked(read_only=True):
+        unset, env = alignment.snapshot(reg)
         resources["live"] = sum(reg.held(reg.home / f"live-{n}.lock") for n in range(1, LIVE_LIMIT + 1))
         resources["queued"] = len(queue(reg))
         if args.lease is not None:
@@ -177,7 +179,7 @@ def report(reg, args, reusable):
                 issues.append("uncommitted setup inputs")
             summary = dict(reg.committed(revision), modified_inputs=edits)
             cold, needs = preferences(args, summary, live, slot)
-            dependencies = setup(slot, summary, needs, cold)
+            dependencies = setup(slot, summary, needs, cold, env)
 
     if args.lease is None:
         summary = dict(reg.committed(reg.resolved), modified_inputs=[])
@@ -185,10 +187,10 @@ def report(reg, args, reusable):
         if level == "read":
             workspace, unknown = {"action": "none", "id": None, "candidates": {}}, False
         else:
-            workspace, unknown = predict(reg, summary, cold, args.fresh, needs, reusable)
+            workspace, unknown = predict(reg, summary, cold, args.fresh, needs, reusable, env)
         if unknown:
             issues.append("listener scan unavailable")
-        dependencies = setup({}, summary, needs, cold, workspace["candidates"].get(workspace["id"]))
+        dependencies = setup({}, summary, needs, cold, env, workspace["candidates"].get(workspace["id"]))
     if not cold and not dependencies["components"] and summary["detected"]:
         issues.append("no supported dependency roots; review project setup")
     decision, recommendation = advise(workspace, dependencies, resources, live, isolation, issues)
@@ -202,7 +204,7 @@ def report(reg, args, reusable):
     elif level == "test" and decision in ("defer_setup", "setup_required") and not plan["headroom"]:
         recommendation = "Defer new setup under pressure. Use only existing verified components."
     return {"decision": decision, "recommendation": recommendation, "issues": issues,
-            "provisioning": plan, **routing_plan,
+            "provisioning": plan, "python_alignment": unset, **routing_plan,
             "workspace": workspace, "live": live, "services": isolation, "resources": resources,
             "cold": cold, "needs": needs, **dependencies}
 
@@ -228,6 +230,8 @@ def display(result, explain=False):
     print("Twiggle · Environment preflight")
     plan = result["provisioning"]
     print(f"Level           {plan['requested']} · recommended: {plan['recommended']}")
+    if result["python_alignment"]:
+        print("Python unset    " + ", ".join(result["python_alignment"]))
     decision = workspace["action"] + (" " + workspace["id"] if workspace["id"] else "")
     if workspace.get("reason"):
         decision += " · " + workspace["reason"]

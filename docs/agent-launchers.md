@@ -37,7 +37,12 @@ to check the setting and load Twiggle before editing. If blocked, give
 the client access to the specific checkout and retry. The skill instructs
 it to stop rather than switch back to the developer's files. If `twiggle`
 is missing from the client's PATH, it can use
-`python3 -S "$HOME/.agents/skills/twiggle/scripts/twiggle.py"`.
+`python3 -EBS "$HOME/.agents/skills/twiggle/scripts/twiggle.py"`.
+
+If the clients inherit different Python settings, review [clone-local
+alignment](cli.md#python-alignment). A launched host inherits the approved
+omissions. An existing chat keeps its shell: use `twiggle run` for tests
+so that the settings used for matching also reach the child process.
 
 Keep the conversation for follow-up edits. Ask the agent to check its
 existing lease before continuing and release it once the work is preserved.

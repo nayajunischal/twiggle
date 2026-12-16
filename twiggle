@@ -3,4 +3,4 @@ case "$0" in
   */*) root=${0%/*} ;;
   *) root=. ;;
 esac
-exec python3 -S "$root/skills/twiggle/scripts/twiggle.py" "$@"
+exec python3 -EBS "$root/skills/twiggle/scripts/twiggle.py" "$@"

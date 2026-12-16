@@ -18,8 +18,9 @@ unfinished reservations. For new tasks use fresh local chats, without a
 host-created worktree. See [chat setup and permissions](agent-launchers.md#use-an-existing-chat).
 
 **Older Python setup needs review?** Start with the
-[read-only comparison](#read-only-python-comparison) and, only for a
-legacy mismatch, [verify without reinstalling](#optional-legacy-verification-without-reinstalling).
+[read-only comparison](#read-only-python-comparison). Review
+[alignment](#optional-python-alignment) before any setup or
+[legacy verification](#optional-legacy-verification-without-reinstalling).
 
 **Already passed the frontend and backend checks?** Start at
 [release one at a time](#release-one-at-a-time). Skip any chat that has
@@ -55,6 +56,35 @@ can explain a hit across different shells. `review` is a correct outcome
 for a meaningful change or an older, unexplained context mismatch; it is
 not a reuse pass. Stop there if setup or isolation is uncertain. See the
 [offline comparison](../benchmarks/README.md#cross-agent-python-revalidation).
+
+### Optional Python alignment
+
+**Operator · before either chat takes a lease.** If the project can run
+without both inherited settings, approve the omission once from the idle
+primary checkout. Otherwise omit only an approved name or skip this step.
+Use the same CLI version in both chats.
+
+```sh
+twiggle align show
+twiggle align set PYTHONPATH PYENV_ROOT
+twiggle align show
+```
+
+**Paste in both Codex CLI and Claude Code:**
+
+> Run `twiggle align show` and `twiggle preflight --level test --needs python --json`.
+> Compare `unset` with `python_alignment`. Report only the approved names,
+> selected slot ID, Python status and whether the key matches. Stop here.
+> Do not change settings, print environment values, reserve, install, run
+> project code or launch services.
+
+**Pass:** Both chats show the same approved names and agree on the same
+idle slot and Python evidence. This checks the policy. For a reuse pass,
+require the same key in `matching_components` and a passing guarded test
+in each chat, one reservation at a time. If both report `legacy context
+unavailable`, use the next section. For other mismatches stop and review
+locally. `twiggle align remove` restores inheritance when idle. Neither
+operation changes the stored dependency evidence.
 
 ### Optional legacy verification without reinstalling
 
@@ -97,11 +127,10 @@ it checked. If the second chat reports `review`, investigate the setting
 categories locally. Do not adopt the new record again.
 
 **If Claude reports Python or pyenv changes:** Stop before reserving.
-Compare how the two clients were launched. Use the same project-approved
-interpreter selection and import paths, then repeat read-only preflight.
-The [signed-in fixture](../benchmarks/README.md#signed-in-codex-to-claude-handoff)
-passed after aligning those settings. A project may depend on them, so
-do not remove settings just to obtain a match.
+Compare interpreter selection, import paths and the [approved omissions](cli.md#python-alignment)
+locally. The [signed-in fixture](../benchmarks/README.md#automatic-python-alignment)
+needed neither inherited setting. A project may depend on them, so do not
+remove settings just to obtain a match.
 
 ### Resource guard check
 

@@ -57,7 +57,7 @@ def configure(args):
     args.services = args.services or ()
 
 
-def guard(args, slot, profile):
+def guard(args, slot, profile, env):
     """Called with the command lock held. Return a receipt to skip redundant setup."""
     if slot.get("borrowed"):
         raise Refused("guarded provisioning requires a managed workspace")
@@ -72,7 +72,7 @@ def guard(args, slot, profile):
         raise Refused("requested component has no recognized setup inputs")
     if not keys and profile["detected"]:
         raise Refused("unsupported dependency roots; review project setup")
-    evidence = components.evidence(slot, profile, components.contexts(), keys)
+    evidence = components.evidence(slot, profile, components.contexts(env), keys)
     if args.prepare_part:
         part = args.prepare_part
         if evidence["components"][part] == "matched":

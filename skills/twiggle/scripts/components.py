@@ -1,6 +1,7 @@
 """Allocation hints for independently prepared parts of a mixed checkout."""
 
 import argparse
+import os
 from pathlib import Path
 
 import python_env
@@ -19,9 +20,9 @@ def needs(text):
     return sorted({component(part) for part in text.split(",")})
 
 
-def contexts():
+def contexts(env):
     # Do not start interpreters, package managers or project scripts during allocation.
-    exact, checks = python_env.context()
+    exact, checks = python_env.context(env)
     return {"node": npm_context(), "python": exact, "python_context": checks}
 
 
@@ -54,10 +55,10 @@ def modified(profile, part):
     return any(affects(part, name) for name in edits) if part else bool(edits)
 
 
-def record(slot, profile, part=None):
+def record(slot, profile, part=None, *, env=os.environ):
     """Only called after a successful setup, under the workspace command lock."""
     fingerprints = profile["component_fingerprints"]
-    context = contexts()
+    context = contexts(env)
     for key in ([part] if part else fingerprints):
         kind = key.partition(":")[0]
         directory = identity(Path(slot["path"]), key)
@@ -133,8 +134,8 @@ def evidence(slot, profile, context, keys):
             "invalidated": invalid, "python_checks": checks, "preparation_matches": project}
 
 
-def report(slot, profile):
+def report(slot, profile, env):
     requested = slot.get("needs", [])
     keys = roots(profile).union(requested, slot.get("components", {}))
     return {"requested_components": requested,
-            **evidence(slot, profile, contexts() if slot.get("components") else None, keys)}
+            **evidence(slot, profile, contexts(env) if slot.get("components") else None, keys)}
