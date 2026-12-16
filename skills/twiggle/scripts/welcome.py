@@ -13,8 +13,6 @@ from discovery import Refused
 from orchestration import LIVE_LIMIT
 from registry import Registry
 
-# Two square pixels per cell, matching the fork in assets/twiggle.svg.
-FORK = ("███   ███", "▀█▀   ▀█▀", " ▀▀▀█▀▀▀", "   ███")
 TEAL, GREEN = 30, 29
 COMMANDS = {
     "ui": "Open the dashboard",

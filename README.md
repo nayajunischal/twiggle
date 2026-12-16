@@ -1,4 +1,4 @@
-<img src="skills/twiggle/assets/twiggle.svg" alt="Twiggle pixel fork" width="80" height="80" align="right">
+<img src="skills/twiggle/assets/twiggle.svg" alt="Twiggle squirrel with a terminal and branching twig" width="150" height="100" align="right">
 
 # Twiggle
 
