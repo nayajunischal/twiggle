@@ -526,6 +526,9 @@ The lease stays valid. Shared inventory reports omit that path. See
 
 ### Build outputs on release
 
+Run `twiggle help release` (or `twiggle release --help`) for the offline
+troubleshooting guide. It works outside a repository without a lease.
+
 For managed worktrees, `release` moves whole Git-ignored directories named
 `build`, `.build`, `dist`, `target`, `out` or `coverage` at any depth
 into a new private directory under the clone's Twiggle registry. Git must
@@ -539,6 +542,12 @@ its **exact** path from the repository root (no glob or trailing slash):
 ```sh
 git config --local --add twiggle.outputDirectory 'packages/web/generated assets'
 git config --local --get-all twiggle.outputDirectory
+```
+
+To revoke just that path for future releases:
+
+```sh
+git config --local --fixed-value --unset-all twiggle.outputDirectory 'packages/web/generated assets'
 ```
 
 Retry release in the original chat. This setting doesn't override Git's

@@ -355,8 +355,12 @@ On managed release Twiggle moves eligible ignored build directories into
 a private archive. If `output_archive` is returned, tell the user outputs
 were preserved and where to find them locally. Archives consume disk until
 reviewed. Never delete them or set `twiggle.outputDirectory` without approval.
-For a blocked custom output, suggest the exact clone-relative directory only
-after confirming its purpose. Don't broadly whitelist ignored files.
+If blocked, read `twiggle release --help` yourself. In the verified task
+worktree, inspect the ignored names and matching rule without reading file
+contents. Distinguish a whole ignored output directory from individual
+files or unsafe entries. For a confirmed custom output, propose the exact
+clone-local setting and ask once for approval. Retry the same lease after
+the blocker is resolved. Don't broadly whitelist ignored files.
 
 When the coordinator knows a check or one-shot terminal turn is the last
 step, `run --release-on-success LEASE -- PROGRAM ARGS...` or

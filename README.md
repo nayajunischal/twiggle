@@ -196,6 +196,7 @@ move, **Enter** to select and **Esc** to cancel.
 | Check reuse and resource pressure before starting anything | `twiggle preflight --level full --explain` |
 | Find the process listening on a port | `twiggle status --port 4310` |
 | See which idle worktrees could be removed | `twiggle gc` |
+| Troubleshoot a blocked release or ignored build files | `twiggle help release` |
 
 ### Before starting a preview
 

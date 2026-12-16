@@ -11,6 +11,44 @@ from discovery import Refused, git_program
 DEFAULTS = {"build", ".build", "dist", "target", "out", "coverage"}
 
 
+def release_guide():
+    names = ", ".join(sorted(DEFAULTS))
+    return f"""If release is blocked
+  In the original chat, run twiggle current and twiggle check LEASE.
+  Keep the handle private. If ownership is uncertain, stop. Don't
+  allocate a replacement. Use twiggle status to check active work.
+
+Ignored files need review
+  In the verified task worktree, inspect names and the ignore rule:
+    git status --short --ignored=matching
+    git check-ignore -v -- 'app/generated/'
+
+  Twiggle archives whole ignored directories named:
+    {names}
+  For a different directory, confirm it contains only generated output.
+  With approval, register its exact repo-relative path once per clone.
+  Replace app/generated below. No glob or trailing slash:
+    git config --local --add twiggle.outputDirectory 'app/generated'
+    git config --local --get-all twiggle.outputDirectory
+  To undo that rule:
+    git config --local --fixed-value --unset-all twiggle.outputDirectory 'app/generated'
+
+  If Git lists individual files instead of the whole ignored directory,
+  the setting won't help. Links, nested .git entries and special files
+  also block archiving. Keep unknown data and secrets for owner review.
+  Never run git clean or broaden ignore rules just to release.
+
+Other blockers
+  Changes: keep drafts reserved. Commit only with permission.
+  Busy: wait for the task or close its own preview when no longer needed.
+  Attached host: let its coordinator release after the host exits.
+
+Retry from the primary checkout
+  Once saved, clean and idle, retry twiggle release LEASE as the owner.
+  On success, output_archive identifies any preserved files. Archives
+  consume disk until reviewed and removed manually; gc leaves them alone."""
+
+
 def output_directory(root, relative):
     if relative.name not in DEFAULTS:
         result = subprocess.run([git_program(), "-C", str(root), "config", "--local", "-z",

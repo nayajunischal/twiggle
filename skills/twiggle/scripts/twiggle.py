@@ -337,6 +337,13 @@ def check(reg, token):
 
 
 def release(reg, token):
+    try:
+        return _release(reg, token)
+    except Refused as error:
+        raise Refused(f"{error}\nRelease troubleshooting: twiggle release --help") from error
+
+
+def _release(reg, token):
     with reg.locked():
         key, slot = reg.lookup(token)
         if reg.host_busy(key) or slot.get("agent", {}).get("state", "paused") != "paused":
@@ -781,7 +788,7 @@ def allocation_options(group):
 
 def main():
     parser = argparse.ArgumentParser(prog="twiggle", description=__doc__,
-                                     epilog="Run twiggle without a command to choose an action in your shell.")
+                                     epilog="Blocked release or ignored files? Run twiggle release --help.")
     # Python 3.14 otherwise chooses fixed foreground colors for command names in help.
     if hasattr(parser, "color"):
         parser.color = False
@@ -885,7 +892,13 @@ def main():
     task.add_argument("--release-on-success", action="store_true", help="return a clean lease after a final check")
     task.add_argument("lease")
     task.add_argument("command", nargs=argparse.REMAINDER)
-    commands.add_parser("release", help="return a clean checkout; preserve the branch").add_argument("lease")
+    from artifacts import release_guide
+
+    release_parser = commands.add_parser(
+        "release", help="return a clean checkout; preserve the branch",
+        description="Return a clean checkout while preserving the task branch.",
+        formatter_class=argparse.RawDescriptionHelpFormatter, epilog=release_guide())
+    release_parser.add_argument("lease", metavar="LEASE", help="private handle for this reservation")
     commands.add_parser("stop", help="ask this lease's guardian to stop its live command").add_argument("lease")
     routes = commands.add_parser("routes", help="manage clone-local application variable mappings",
                                  description="Store names only. Apply with --routes NAME --route-check FILE.")
@@ -905,7 +918,12 @@ def main():
     cleanup = gc.add_mutually_exclusive_group()
     cleanup.add_argument("--remove", metavar="ID")
     cleanup.add_argument("--apply", action="store_true", help="retire eligible idle slots")
+    commands.add_parser("help", help="show command help, e.g. twiggle help release").add_argument(
+        "topic", nargs="?", choices=commands.choices, metavar="COMMAND")
     args = parser.parse_args()
+    if args.action == "help":
+        (commands.choices[args.topic] if args.topic else parser).print_help()
+        return 0
     if args.brief and args.action:
         parser.error("use --brief without a command")
     if args.action in (None, "ui") and args.timings:
