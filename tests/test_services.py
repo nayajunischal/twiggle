@@ -119,3 +119,15 @@ class ServiceRecovery(RepoCase):
                     endpoint.assert_called_once()
                 docker.assert_not_called()
                 self.assertEqual(json.loads(self.pool.file.read_text()), replacement)
+
+    def test_pressure_retires_an_empty_held_engine_without_extending_for_predicted_demand(self):
+        write_json(self.pool.file, dict(self.state, users={}, launches=2, idle_since=114))
+        with reserve(self.reg.home / "services.hold"), patch.object(services.time, "time", return_value=120), \
+                patch.object(services, "budget", return_value={"scheduled_limit": 2}), \
+                patch.object(services, "incoming_batch", return_value=True) as forecast, \
+                patch.object(services, "endpoint", return_value=self.pool.host), \
+                patch.object(services.Pool, "call", return_value="") as lookup:
+            services.expire_idle(self.reg, 60)
+        forecast.assert_not_called()
+        lookup.assert_called_once_with("ps", "-aq", "--no-trunc", "--filter", "id=" + self.state["id"])
+        self.assertFalse(self.pool.file.exists())

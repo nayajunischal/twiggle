@@ -296,6 +296,9 @@ Use `twiggle status --json` for process ownership, elapsed time, CPU,
 RSS and TCP bindings. Add `--port 4310` for a specific local port or
 `--disk` when you need allocation per checkout. Read `usage.scan`; an
 incomplete sample or no visible listener does not guarantee a free port.
+Compare `usage.managed` and `usage.unmanaged` before attributing pressure.
+`usage.pool_allocated_kib` can count shared blocks more than once. Prefer
+verified targeted tests while any pressure signal is true or unknown.
 Prefer OS-assigned ports. Never print credentials or private handles.
 
 Match the branch, checkout and owner with `check LEASE`. A direct launch

@@ -1,0 +1,72 @@
+{
+  "waiters": 5,
+  "timeout_s": 6,
+  "available": 5,
+  "pool_kib": 420,
+  "medians": {
+    "baseline": {
+      "wall_s": 6.235,
+      "child_cpu_s": 1.324,
+      "flocks": 1888,
+      "sysctls": 15
+    },
+    "current": {
+      "wall_s": 6.234,
+      "child_cpu_s": 0.985,
+      "flocks": 631,
+      "sysctls": 0
+    }
+  },
+  "samples": {
+    "baseline": [
+      {
+        "wall_s": 6.191,
+        "child_cpu_s": 1.324,
+        "flocks": 1873,
+        "sysctls": 15
+      },
+      {
+        "wall_s": 6.472,
+        "child_cpu_s": 1.57,
+        "flocks": 1888,
+        "sysctls": 15
+      },
+      {
+        "wall_s": 6.235,
+        "child_cpu_s": 1.321,
+        "flocks": 1897,
+        "sysctls": 15
+      }
+    ],
+    "current": [
+      {
+        "wall_s": 6.234,
+        "child_cpu_s": 0.968,
+        "flocks": 631,
+        "sysctls": 0
+      },
+      {
+        "wall_s": 6.222,
+        "child_cpu_s": 0.985,
+        "flocks": 634,
+        "sysctls": 0
+      },
+      {
+        "wall_s": 6.244,
+        "child_cpu_s": 1.026,
+        "flocks": 631,
+        "sysctls": 0
+      }
+    ]
+  },
+  "memory": {
+    "baseline": {
+      "peak_child_rss_mib": 147.38,
+      "rss_samples": 78
+    },
+    "current": {
+      "peak_child_rss_mib": 147.56,
+      "rss_samples": 78
+    }
+  }
+}

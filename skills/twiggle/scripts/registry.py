@@ -91,19 +91,22 @@ class Registry:
             write_json(self.home / "inputs.json", self._discovered)
 
     @contextmanager
-    def locked(self, read_only=False):
+    def locked(self, read_only=False, *, load=True):
+        """Queue-only writers can defer loading the journal until they win a permit."""
         lock = self.home / "registry.lock"
         if not read_only:
             self.home.mkdir(exist_ok=True, mode=0o700)
         if read_only and not lock.exists():
             if self.file.exists():
                 raise Refused("registry lock file missing")
-            self.load()
+            if load:
+                self.load()
             yield
             return
         with lock.open("r" if read_only else "a") as stream:
             fcntl.flock(stream, fcntl.LOCK_SH if read_only else fcntl.LOCK_EX)
-            self.load()
+            if load:
+                self.load()
             yield
 
     def load(self):

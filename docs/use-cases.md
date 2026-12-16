@@ -132,6 +132,13 @@ work on one member. Run workspace installs locally in each checkout.
 
 ## Queue a fourth live check
 
+Use `twiggle status --disk --json` to compare `usage.managed` with
+`usage.unmanaged` and the pool's allocation. When another server is using
+memory, contact its owner. Returning a Git lease or deleting an idle
+directory does not stop that process. For a batch with expensive engines,
+use a timed hold: pressure caps idle retention at five seconds. A queued
+request waits without acquiring a service login.
+
 When two previews and a migration are active, keep editing on the remaining
 leases. A fourth live check can wait for capacity without allocating services.
 For a prepared Relay checkout with its changes already committed, the

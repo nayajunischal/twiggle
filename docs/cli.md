@@ -108,6 +108,8 @@ The record has `action`, `elapsed_ms` and `events`. Each event is
 Labels cover direct children (`git.status`, `lsof`, `npm`, `program`, etc.),
 `flock` calls and `fsync`. Overlapping durations do not add up to elapsed
 time. A managed live launch also emits a `guardian` record with its own clock.
+Each process keeps at most the last 4,096 events. If a long queue wait or
+service hold exceeds that limit, `dropped_events` counts omitted samples.
 Use an external timer to include interpreter startup, parsing and exit.
 
 Timing records omit arguments, file paths, credentials, child output and
@@ -150,6 +152,11 @@ pressure; `null` means unknown. `activity` counts completed acquisitions by
 action, releases, requested components and matches at acquisition since the
 upgrade. Matches are hints, not a count of skipped installs. `deps_totals`
 counts actual `deps` results. `queue` uses public slot IDs.
+`usage.managed` and `usage.unmanaged` give separate process counts, CPU
+percentages and RSS in KiB. With `--disk`, `usage.pool_allocated_kib` sums
+the managed checkout allocations or returns `null` for incomplete coverage.
+Cloned files may share physical blocks. These totals do not measure the
+entire host. Check `usage.scan` before interpreting them.
 
 ### Resource levels
 
@@ -689,9 +696,10 @@ users finish normally. Only one holder is allowed per clone.
 
 With `--idle-seconds N` (1–86400), each idle engine has an expiry target:
 one quarter of N (at least one second) after one launch, N after repeated
-use. Under pressure the target is normally at most five seconds. Two recent
-managed leases requesting dependencies signal another batch: keep the
-engine for up to 15 seconds of idle time during that burst, bounded by N.
+use. Under pressure or unknown signals the target is at most five seconds,
+even during a predicted burst. With normal headroom, two recent managed
+leases requesting dependencies extend a shorter window to 15 seconds,
+bounded by N.
 The holder checks roughly once per second. It stays open for the next
 burst. Without the flag engines remain warm for the whole hold.
 

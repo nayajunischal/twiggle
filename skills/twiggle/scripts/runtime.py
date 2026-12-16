@@ -61,13 +61,11 @@ def admit(reg, stack, key, token, wait, priority):
     guard = None
     refresh = 0
     limit = LIVE_LIMIT
+    delay = 0.05
     try:
         while True:
-            now = time.monotonic()
-            if wait and now >= refresh:
-                limit = budget(reg.root)["scheduled_limit"]
-                refresh = now + 2
-            with reg.locked():
+            sample = False
+            with reg.locked(load=False):
                 if wait and time.monotonic() >= entered + wait:
                     raise Refused("timed out waiting for a live permit; lease retained")
                 rows = queue(reg, prune=True)
@@ -79,7 +77,12 @@ def admit(reg, stack, key, token, wait, priority):
                     json.dump({"id": key, "priority": priority, "entered": entered}, guard)
                     guard.flush()
                     rows = queue(reg)
-                if not rows or rows[0]["id"] == key:
+                first = not rows or rows[0]["id"] == key
+                # Only probe pressure if the head could actually get a permit.
+                # Drop the lock for the probe, then recheck all conditions.
+                if first and wait and time.monotonic() >= refresh:
+                    sample = not all(reg.held(reg.home / f"live-{i}.lock") for i in range(1, LIVE_LIMIT + 1))
+                elif first:
                     free = permit(reg, limit)
                     if free:
                         number, lock = free
@@ -89,14 +92,20 @@ def admit(reg, stack, key, token, wait, priority):
                             ticket.unlink()
                             guard.close()
                             guard = None
+                        reg.load()
                         reg.find_lease(token)  # Recheck Git ownership after any wait.
                         return number, lock
                 if not wait:
                     raise Refused("all three live slots are busy or queued; retry with --wait SECONDS")
-            time.sleep(min(0.1, max(0, entered + wait - time.monotonic())))
+            if sample:
+                limit = budget(reg.root)["scheduled_limit"]
+                refresh = time.monotonic() + 2
+                continue
+            delay = min(delay * 2, 0.2 if first else 0.5)
+            time.sleep(min(delay, max(0, entered + wait - time.monotonic())))
     finally:
         if guard:
-            with reg.locked():
+            with reg.locked(load=False):
                 guard.close()
                 ticket.unlink(missing_ok=True)
 

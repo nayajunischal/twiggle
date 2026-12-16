@@ -7,11 +7,13 @@ import os
 import subprocess
 import sys
 import time
+from collections import deque
 
 GIT = {"branch", "cat-file", "check-ignore", "check-ref-format", "checkout", "clone", "fetch", "for-each-ref",
        "ls-files", "ls-tree", "remote", "rev-parse", "status", "switch", "worktree", "apply", "--version"}
 TOOLS = {"docker", "du", "lsof", "node", "npm", "ps", "sysctl", "xcrun"}
 PREFIX = "twiggle-timing: "
+MAX_EVENTS = 4096
 
 
 def label(argv):
@@ -26,9 +28,13 @@ def label(argv):
 def enable(action):
     """Installed only in a one-shot CLI (or guardian), after argument parsing."""
     start = time.perf_counter_ns()
-    events = []
+    # A wait may last a day. Never retain a day's worth of per-lock samples.
+    events = deque(maxlen=MAX_EVENTS)
+    total = 0
 
     def record(name, began):
+        nonlocal total
+        total += 1
         events.append([name, round((began - start) / 1e6, 3), round((time.perf_counter_ns() - began) / 1e6, 3)])
 
     class Child(subprocess.Popen):
@@ -72,6 +78,8 @@ def enable(action):
     def report():
         data = {"action": action, "elapsed_ms": round((time.perf_counter_ns() - start) / 1e6, 3),
                 "events": sorted(events, key=lambda event: event[1])}
+        if total > len(events):
+            data["dropped_events"] = total - len(events)
         try:
             print(PREFIX + json.dumps(data, separators=(",", ":")), file=sys.stderr, flush=True)
         except OSError:

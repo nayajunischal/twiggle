@@ -12,6 +12,7 @@ from test_twiggle import CLI, RepoCase
 sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
 import orchestration
 import runtime
+from discovery import Refused
 from registry import Registry, reserve
 
 
@@ -73,10 +74,36 @@ class Scheduling(RepoCase):
         self.assertFalse(orchestration.incoming_batch(reg, 60))
         self.acquire("second", "--needs", "node")
         self.assertTrue(orchestration.incoming_batch(reg, 60))
-        self.assertEqual(orchestration.idle_budget(12, 1, True, True), 12)
-        self.assertEqual(orchestration.idle_budget(90, 2, True, True), 15)
+        self.assertEqual(orchestration.idle_budget(12, 1, False, True), 12)
+        self.assertEqual(orchestration.idle_budget(60, 2, False, True), 60)
+        self.assertEqual(orchestration.idle_budget(12, 1, True, True), 3)
+        self.assertEqual(orchestration.idle_budget(90, 2, True, True), 5)
         self.age_slots(first["id"])
         self.assertFalse(orchestration.incoming_batch(reg, 60))
+
+    def test_unknown_pressure_constrains_queue_and_retention(self):
+        with patch.object(orchestration.sys, "platform", "darwin"), \
+                patch.object(orchestration.subprocess, "check_output", return_value=b"0\n"), \
+                patch.object(orchestration.os, "getloadavg", return_value=(0, 0, 0)):
+            sample = orchestration.budget(self.repo)
+        self.assertIsNone(sample["pressure"]["memory"])
+        self.assertEqual(sample["scheduled_limit"], 2)
+
+    def test_waiter_rechecks_expiry_after_slow_pressure_probe(self):
+        task = self.acquire("delayed")
+        reg = Registry(self.repo)
+        clock = [0]
+
+        def slow_probe(_):
+            clock[0] += 2
+            return {"scheduled_limit": 3}
+
+        with patch.object(runtime.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(runtime, "budget", side_effect=slow_probe), ExitStack() as stack, \
+                self.assertRaisesRegex(Refused, "timed out"):
+            runtime.admit(reg, stack, task["id"], task["lease"], 1, "normal")
+        self.assertFalse(list(reg.home.glob("wait-*.json")))
+        self.assertFalse(list(reg.home.glob("live-*.lock")))
 
     def queued(self, count):
         deadline = time.monotonic() + 8

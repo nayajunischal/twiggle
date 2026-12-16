@@ -98,7 +98,7 @@ class Lifecycle(RepoCase):
         with self.server(task["path"]) as (unmanaged, sibling, _), self.server(
             self.repo, CLI, "run", "--live", "--release-on-success", handle, "--", wrapped=True
         ) as (proc, pid, port):
-            report = self.cli("status", "--json")
+            report = self.cli("status", "--json", "--disk")
             by_pid = {p["pid"]: p for p in report["usage"]["processes"]}
             live = self.cli("check", handle)["live"]
             self.assertNotEqual(live["pid"], pid)
@@ -107,6 +107,11 @@ class Lifecycle(RepoCase):
             self.assertTrue(by_pid[pid]["owner"].startswith("codex:"))
             self.assertFalse(by_pid[sibling]["managed"])
             self.assertIsNone(by_pid[sibling]["owner"])
+            usage = report["usage"]
+            self.assertEqual(usage["unmanaged"]["rss_kib"], by_pid[sibling]["rss_kib"])
+            self.assertEqual(usage["managed"]["rss_kib"], by_pid[pid]["rss_kib"] + by_pid[live["pid"]]["rss_kib"])
+            self.assertEqual(usage["pool_allocated_kib"],
+                             sum(w["allocated_kib"] for w in report["worktrees"] if w["kind"] == "pool"))
             self.assertNotIn(handle, json.dumps(report))
             self.cli("stop", other["lease"], error="no supervised")
             self.assertEqual(self.cli("stop", handle)["action"], "stop_requested")

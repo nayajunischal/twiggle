@@ -655,7 +655,9 @@ A supervised group must match a held launch, its leader and guardian parent.
 A directory match alone is **unmanaged**, including a server an agent
 launched directly in its leased worktree. Unrelated process details are
 omitted. `--port` can still report that a number is occupied. `--disk`
-adds per-checkout allocation outside the registry lock.
+adds per-checkout allocation outside the registry lock. The same sample
+feeds separate managed and unmanaged CPU and RSS totals; the pool disk
+total excludes external and primary checkouts and is unknown if incomplete.
 
 For existing checkouts one worker thread runs a fresh listener scan alongside
 Git validation before reuse, handoff, release or prewarm. The switch waits
@@ -684,7 +686,10 @@ flowchart TD
     C --> D{"Wait requested?"}
     D -->|No| E["Try immediately behind existing waiters"]
     D -->|Yes| F["Join priority queue with deadline"]
-    F --> G{"First in queue and capacity available?"}
+    F --> head{"First in queue and a free permit?"}
+    head -->|No| H
+    head -->|Yes| sample["Refresh pressure outside lock when due"]
+    sample --> G{"Still first, within deadline and capacity available?"}
     G -->|No| H{"Expired?"}
     H -->|No| F
     H -->|Yes| X["Return without starting services"]
@@ -700,19 +705,25 @@ and five seconds for normal work. Background work gets no head start.
 Older requests therefore eventually outrank new ones. Each queued process
 holds a file lock. Reports skip dead waiters; admission removes their
 records. No prompt, command line or lease is written to the queue. There is
-no registry lock held during sleeps, provisioning or program execution.
+no registry lock held during sleeps, pressure probes, provisioning or
+program execution. Waiters back off to 500 ms between queue checks, or
+200 ms at the head. Queue checks use the lock without decoding the entire
+workspace journal. The winner reloads it and validates the current lease
+and branch before launching.
 
 The [budget](../skills/twiggle/scripts/orchestration.py) reduces scheduled
 concurrency from three to two if any of these signals is active: macOS
 memory warning or worse, Linux `MemAvailable` below 10%, one-minute load
-per logical CPU at least 1.25, or low disk as defined below. A waiter
-refreshes its sample every two seconds. This is a host-level heuristic,
+per logical CPU at least 1.25, low disk as defined below, or an unknown
+signal. Only the head samples when a permit is free, refreshing after
+two seconds if still waiting. This is a host-level heuristic,
 not a cgroup guarantee. A lower limit never interrupts running work.
 Immediate requests retain the three-permit ceiling. The same pressure
-signals shorten adaptive foreground holds. Two managed leases acquired
+signals cap adaptive foreground holds at five idle seconds, overriding
+predicted demand. With headroom, two managed leases acquired
 or updated within the last 15 seconds with component requests signal a
-new burst. During that window the holder can bridge up to 15 seconds of
-idle time, still capped by `--idle-seconds`. It samples leases before
+new burst. During that window the holder can extend a shorter target to
+15 seconds, still capped by `--idle-seconds`. It samples leases before
 taking the engine lock. Expiry rechecks the service journal under its
 engine lock and cannot remove a live user's engine.
 

@@ -314,6 +314,29 @@ For an offline reproduction of the policy, scoped setup, guarded reuse
 and rollback, run `python3 -m unittest discover -s tests -p test_alignment.py`.
 For a host comparison use the [pilot prompts](../docs/pilot.md#optional-python-alignment).
 
+## Five blocked commands
+
+The [queue driver](queue_cost.py) holds all three permit locks in a
+disposable Finch repo. Five real CLIs each wait six seconds and must time
+out without starting a child application. Run
+`python3 benchmarks/queue_cost.py /path/to/previous/twiggle` with the
+baseline checkout's launcher. The [macOS samples](pilot-queue-macos.json)
+compare `14a8648` with Phase 9.6.5, alternating order for three pairs.
+
+| Five waiters | Previous | Updated |
+| --- | ---: | ---: |
+| Median elapsed including timeout | 6.235 s | 6.234 s |
+| Median child CPU | 1.324 s | 0.985 s |
+| Median lock calls | 1,888 | 631 |
+| Median pressure probes (`sysctl`) | 15 | 0 |
+| Peak sampled descendant RSS | 147.38 MiB | 147.56 MiB |
+
+Child CPU fell 26% and lock calls fell 67%. RSS was essentially flat.
+The RSS sampler ran in a separate pass to exclude `ps` from CPU timing.
+All five slots returned; no wait tickets or launch directories remained.
+This measures contention, not foreground application memory. Once a
+permit opens, the queue head still checks resource pressure and ownership.
+
 ## Routed preview validation
 
 ```sh

@@ -283,7 +283,7 @@ def expire_idle(reg, maximum):
     constrained = budget(reg.root)["scheduled_limit"] < LIVE_LIMIT
     # Check this outside the engine lock. New worktrees may be preparing
     # dependencies between waves; keep the existing engine briefly for them.
-    incoming = incoming_batch(reg, maximum)
+    incoming = not constrained and incoming_batch(reg, maximum)
     for kind, row in idle.items():
         limit = idle_budget(maximum, row["launches"], constrained, incoming)
         if row.get("idle_s", maximum) < limit:

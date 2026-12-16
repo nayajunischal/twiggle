@@ -16,6 +16,22 @@ from registry import Registry
 
 
 class Performance(RepoCase):
+    def test_long_timing_trace_is_bounded_and_reports_truncation(self):
+        sample = """
+import fcntl, sys
+sys.path.insert(0, sys.argv[1])
+import timings
+timings.enable('run')
+with open('README') as stream:
+    for _ in range(timings.MAX_EVENTS + 10):
+        fcntl.flock(stream, fcntl.LOCK_SH)
+"""
+        proc = subprocess.run([sys.executable, "-IBS", "-c", sample, CLI.parent / "skills/twiggle/scripts"],
+                              cwd=self.repo, env=self.env, text=True, capture_output=True, check=True)
+        trace = json.loads(proc.stderr.removeprefix("twiggle-timing: "))
+        self.assertEqual(len(trace["events"]), 4096)
+        self.assertEqual(trace["dropped_events"], 10)
+
     def measured(self, *args):
         result = subprocess.run([CLI, "--timings", *args], cwd=self.repo, env=self.env,
                                 text=True, capture_output=True, timeout=30, check=False)

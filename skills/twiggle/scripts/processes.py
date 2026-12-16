@@ -161,6 +161,8 @@ def observe(report, root, *, disk=False, port=None):
     if disk:
         for path, row in roots.items():
             row["allocated_kib"] = allocated(path) if row["state"] != "review" else None
+        sizes = [row["allocated_kib"] for row in rows if row["kind"] == "pool"]
+        usage["pool_allocated_kib"] = None if None in sizes else sum(sizes)
     if port:
         usage["port"] = {"number": port, "listening": None}
     try:
@@ -205,6 +207,10 @@ def observe(report, root, *, disk=False, port=None):
             report["available"] -= 1
     usage["rss_kib"] = sum(p["rss_kib"] for p in usage["processes"])
     usage["cpu_pct"] = round(sum(p["cpu_pct"] for p in usage["processes"]), 2)
+    for name, owned in (("managed", True), ("unmanaged", False)):
+        group = [p for p in usage["processes"] if p["managed"] == owned]
+        usage[name] = {"count": len(group), "rss_kib": sum(p["rss_kib"] for p in group),
+                       "cpu_pct": round(sum(p["cpu_pct"] for p in group), 2)}
 
 
 def display(report):
@@ -216,6 +222,10 @@ def display(report):
         verdict = {None: "unknown", False: "no visible listener", True: "listening"}
         print(f"TCP {usage['port']['number']}: {verdict[usage['port']['listening']]}")
     if usage["processes"]:
+        for name in ("managed", "unmanaged"):
+            group = usage[name]
+            print(f"{name.capitalize()}: {group['count']} processes, {group['rss_kib'] / 1024:.1f} MiB RSS, "
+                  f"{group['cpu_pct']:.1f}% CPU")
         print("PID      PROGRAM          CPU       RSS      ELAPSED      CONTROL     TCP / OWNER / DIRECTORY")
     for item in usage["processes"]:
         control = "managed" if item["managed"] else "unmanaged"

@@ -69,11 +69,12 @@ def memory_pressure():
         if sys.platform == "darwin":
             level = subprocess.check_output(["/usr/sbin/sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
                                             stderr=subprocess.DEVNULL, timeout=1)
-            return int(level) >= 2
+            return {1: False, 2: True, 4: True}.get(int(level))
         if sys.platform.startswith("linux"):
             info = {line.split(":")[0]: int(line.split()[1]) for line in Path("/proc/meminfo").read_text().splitlines()
                     if line.startswith(("MemTotal:", "MemAvailable:"))}
-            return info["MemAvailable"] < info["MemTotal"] / 10
+            if 0 <= info["MemAvailable"] <= info["MemTotal"] and info["MemTotal"] > 0:
+                return info["MemAvailable"] < info["MemTotal"] / 10
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         pass
     return None
@@ -87,7 +88,7 @@ def budget(root):
     signals = {"memory": memory_pressure(), "cpu": None if load is None else load >= 1.25,
                "disk": pressure(root)}
     return {"pressure": signals, "load_per_cpu": round(load, 2) if load is not None else None,
-            "scheduled_limit": 2 if any(signals.values()) else LIVE_LIMIT}
+            "scheduled_limit": 2 if any(flag is not False for flag in signals.values()) else LIVE_LIMIT}
 
 
 def incoming_batch(reg, maximum):
@@ -102,5 +103,5 @@ def idle_budget(maximum, launches, constrained, incoming=False):
     # A one-off launch gets a short window to establish repeated demand.
     window = maximum if launches >= 2 else max(1, maximum // 4)
     if constrained:
-        window = min(5, window)
+        return min(5, window)
     return max(window, min(15, maximum)) if incoming else window
