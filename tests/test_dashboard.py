@@ -6,6 +6,7 @@ import os
 import pty
 import re
 import select
+import signal
 import struct
 import subprocess
 import termios
@@ -16,7 +17,7 @@ from test_twiggle import CLI, RepoCase
 
 
 class Dashboard(RepoCase):
-    def inline(self, *args, width=80, color=True, cwd=None):
+    def brief(self, *args, width=80, color=True, cwd=None):
         env = dict(self.env, TERM="xterm-256color", PYTHONUTF8="1", COLUMNS=str(width))
         for key in ("CI", "TWIGGLE_PLAIN", "NO_COLOR"):
             env.pop(key, None)
@@ -26,7 +27,7 @@ class Dashboard(RepoCase):
         try:
             fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, width, 0, 0))
             before = termios.tcgetattr(slave)
-            subprocess.run([CLI, *args], cwd=cwd or self.repo, env=env, check=True, timeout=5,
+            subprocess.run([CLI, "--brief", *args], cwd=cwd or self.repo, env=env, check=True, timeout=5,
                            stdin=slave, stdout=slave, stderr=slave)
             self.assertEqual(termios.tcgetattr(slave), before)
             output = b""
@@ -42,8 +43,8 @@ class Dashboard(RepoCase):
         self.assertNotIn("\x1b", text)
         return text
 
-    def test_default_prints_a_read_only_summary_and_returns_without_a_keypress(self):
-        text = self.inline()
+    def test_brief_prints_a_read_only_summary_and_returns_without_a_keypress(self):
+        text = self.brief()
         self.assertIn("test project / main", text)
         self.assertIn("1 worktree ", text)
         self.assertIn("twiggle enable", text)
@@ -51,7 +52,7 @@ class Dashboard(RepoCase):
         self.assertFalse((self.repo / ".git/twiggle").exists())
         self.cli("enable")
         task = self.acquire("review/my-work")
-        text = self.inline("-C", task["path"], color=False)
+        text = self.brief("-C", task["path"], color=False)
         self.assertIn("test project / review/my-work", text)
         self.assertIn("chat routing on", text)
         self.assertIn("2 worktrees", text)
@@ -61,20 +62,84 @@ class Dashboard(RepoCase):
         # An old permit file alone doesn't indicate an active live command.
         with (self.repo / ".git/twiggle/live-2.lock").open("w") as permit:
             fcntl.flock(permit, fcntl.LOCK_EX)
-            self.assertIn("1 live", self.inline())
-        self.assertIn("0 live", self.inline())
+            self.assertIn("1 live", self.brief())
+        self.assertIn("0 live", self.brief())
         with (self.repo / ".git/twiggle/registry.lock").open() as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            self.assertIn("Summary unavailable", self.inline())
+            self.assertIn("Summary unavailable", self.brief())
         self.cli("release", task["lease"])
-        self.assertIn("0 reserved", self.inline())
+        self.assertIn("0 reserved", self.brief())
 
     def test_narrow_terminal_and_untrusted_checkout_name(self):
         self.repo = self.repo.rename(self.repo.with_name("a\x1b[2J\nproject"))
-        text = self.inline(width=36, color=False)
+        text = self.brief(width=36, color=False)
         self.assertIn("a?[2J?project", text)
         self.assertLessEqual(max(map(len, text.splitlines())), 36)
-        self.assertIn("twiggle demo", self.inline(cwd=self.repo.parent))
+        self.assertIn("twiggle demo", self.brief(cwd=self.repo.parent))
+
+    def picker(self, *args, keys, color=True, width=80):
+        env = dict(self.env, TERM="xterm-256color", COLUMNS=str(width), LINES="26")
+        for name in ("CI", "TWIGGLE_PLAIN", "NO_COLOR"):
+            env.pop(name, None)
+        if not color:
+            env["NO_COLOR"] = "1"
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 26, width, 0, 0))
+        original = termios.tcgetattr(slave)
+        process = subprocess.Popen([CLI, *args], cwd=self.repo, env=env, stdin=slave, stdout=slave, stderr=slave)
+        self.addCleanup(process.wait, timeout=5)
+        self.addCleanup(process.kill)
+        output = b""
+        while b"Esc " not in output:
+            self.assertTrue(select.select([master], [], [], 5)[0], output)
+            output += os.read(master, 8192)
+        if keys is None:
+            process.send_signal(signal.SIGINT)
+        else:
+            os.write(master, keys)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if select.select([master], [], [], 0.1)[0]:
+                output += os.read(master, 8192)
+            elif process.poll() is not None:
+                break
+        self.assertEqual(process.wait(timeout=1), 130 if keys is None else 0, output)
+        # macOS sets PENDIN temporarily when switching back to canonical input.
+        restored = termios.tcgetattr(slave)
+        restored[3] &= ~getattr(termios, "PENDIN", 0)
+        self.assertEqual(restored, original)
+        self.assertNotIn(b"\x1b[?1049", output)
+        self.assertNotIn(b"\x1b[2J", output)
+        return output.decode()
+
+    def test_inline_picker_uses_terminal_text_color_and_runs_selected_command(self):
+        text = self.picker(keys=b"\x1b[A\r")  # Wrap from status to --help.
+        self.assertIn("What would you like to do?", text)
+        self.assertIn("└  twiggle --help", text)
+        self.assertIn("usage: twiggle", text)
+        self.assertNotIn("\x1b[2m", text)
+        colors = re.findall(r"\x1b\[38;5;\d+m(.*?)\x1b\[0m", text)
+        self.assertEqual(set(colors), {"│", "◆", "■"})
+        self.assertFalse((self.repo / ".git/twiggle").exists())
+
+    def test_inline_selection_respects_target_and_cancellation(self):
+        task = self.acquire("review/my-work")
+        text = self.picker("-C", task["path"], keys=b"\x1b[B\x1b", width=36, color=False)
+        self.assertIn("review/my-work", text)
+        self.assertIn("■ Check task readiness", text)
+        self.assertIn("Cancelled", text)
+        self.assertNotIn("\x1b[38;", text)
+        self.assertNotIn(task["lease"], text)
+        self.cli("release", task["lease"])
+
+    def test_picker_interrupt_restores_echo_and_default_action_is_read_only(self):
+        self.assertIn("Cancelled", self.picker(keys=None))
+        text = self.picker(keys=b"\r")
+        self.assertIn("└  twiggle status", text)
+        self.assertIn("protected", text)
+        self.assertFalse((self.repo / ".git/twiggle").exists())
 
     def test_piped_output_is_a_static_guide_outside_git(self):
         for args in ([], ["ui"]):

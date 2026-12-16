@@ -1,8 +1,11 @@
-"""One shell-friendly overview. Only the explicit dashboard reads keys."""
+"""An inline command picker and its non-interactive shell guide."""
 
 import os
+import select
 import shutil
 import sys
+import termios
+import tty
 import unicodedata
 
 import integration
@@ -12,15 +15,16 @@ from registry import Registry
 
 # Two square pixels per cell, matching the fork in assets/twiggle.svg.
 FORK = ("███   ███", "▀█▀   ▀█▀", " ▀▀▀█▀▀▀", "   ███")
-GOLD, ORANGE = 221, 209
+TEAL, GREEN = 30, 29
 COMMANDS = {
     "ui": "Open the dashboard",
     "setup": "Connect your coding agents",
+    "setup --check": "Check agent connections",
     "enable": "Enable chat routing in this clone",
     "demo": "Try two tasks in a temporary repo",
-    "doctor": "Check your project setup",
-    "preflight": "Check setup and preview readiness",
-    "status": "List worktrees and previews",
+    "doctor": "Run project diagnostics",
+    "preflight": "Check task readiness",
+    "status": "View worktrees and previews",
     "current": "Find this chat's reservation",
     "recover": "Return a closed chat's clean workspace",
     "--help": "List all commands",
@@ -70,54 +74,106 @@ def overview(directory):
             reserved = sum(bool(slot.get("lease")) for slot in reg.slots.values())
             live = sum(reg.held(reg.home / f"live-{i}.lock") for i in range(1, LIVE_LIMIT + 1))
             project = f"{reg.primary.name} / {branch}"
-        summary = f"{count} worktree{'s' if count != 1 else ''}   {reserved} reserved   {live} live"
+        summary = f"{count} worktree{'s' if count != 1 else ''}  ·  {reserved} reserved  ·  {live} live"
         return project, summary, integration.enabled(reg)
     except (Refused, OSError, ValueError, KeyError):
         return reg.root.name, "Summary unavailable. Try twiggle status.", None
 
 
-def show(directory="."):
-    terminal = interactive()
-    width = max(1, shutil.get_terminal_size().columns - 2)
-    bold = muted = gold = orange = reset = ""
-    if terminal and not os.getenv("NO_COLOR"):
-        bold, muted, reset = "\033[1m", "\033[2m", "\033[0m"
-        if "256color" in os.environ["TERM"]:
-            gold, orange = f"\033[38;5;{GOLD}m", f"\033[38;5;{ORANGE}m"
-        else:
-            gold, orange = "\033[93m", "\033[33m"
-
-    # Keep project information out of pipes, logs and the static guide.
-    info = overview(directory) if terminal else None
-    commands = ("demo", "setup", "ui", "--help")
-    mark = terminal and width >= 55
-    space = width - 12 if mark else width
-    title = f"{bold}twiggle{reset}"
-    tagline = "Git worktrees for parallel agents"
-    if space >= len(tagline) + 10:
-        title += f"   {muted}{tagline}{reset}"
-    lines = [title]
-    if info:
-        project, summary, enabled = info
-        commands = ("status", "ui", "enable" if enabled is False else "doctor", "--help")
-        routing = "" if enabled is None else "   chat routing " + ("on" if enabled else "off")
-        if space < len(routing) + cells(project):
-            routing = ""
-        lines += ["", f"{bold}{fit(project, space - len(routing))}{reset}{muted}{routing}{reset}",
-                  fit(summary, space)]
-    elif mark:
-        lines += ["", "Run twiggle in a Git checkout", "to see your worktrees here."]
-
-    print()
-    for i, line in enumerate(lines):
-        prefix = f"{gold if i < 2 else orange}{FORK[i]:9}{reset}   " if mark else ""
-        print(f"  {prefix}{line}".rstrip())
-    print()
-    hints = width >= 17 + max(len(COMMANDS[name]) for name in commands)
+def guide(commands, width):
+    """Static output stays copyable, including when stdout is not UTF-8."""
+    column = max(len(name) for name in commands) + 10
+    hints = width >= column + max(len(COMMANDS[name]) for name in commands)
     for name in commands:
         command = f"twiggle {name}"
-        if hints:
-            print(f"  {gold}{command:<17}{reset}{COMMANDS[name]}")
+        print(f"  {command:<{column}}{COMMANDS[name]}" if hints else f"  {command}")
+
+
+def keypress(fd):
+    key = os.read(fd, 1)
+    if (key == b"\x1b" and select.select([fd], [], [], 0.06)[0]
+            and os.read(fd, 1) in (b"[", b"O") and select.select([fd], [], [], 0.06)[0]):
+        return {b"A": b"k", b"B": b"j"}.get(os.read(fd, 1), b"?")
+    return key
+
+
+def choose(commands, size, rail, marker, bold, reset):
+    """Redraw only the options and footer. Leave the shell and its history in place."""
+    fd = sys.stdin.fileno()
+    original = termios.tcgetattr(fd)
+    index = 0
+    column = max(len(COMMANDS[name]) for name in commands) + 4
+    show_commands = size.columns > column + 13 + max(map(len, commands))
+    hint = "↑↓ Move   Enter Select   Esc Cancel" if size.columns >= 40 else "↑↓ Move  ↵ Run  Esc Back"
+    up = f"\r\033[{len(commands) + 1}A"
+    try:
+        tty.setcbreak(fd, termios.TCSANOW)
+        while True:
+            rows = []
+            for i, name in enumerate(commands):
+                label = fit(COMMANDS[name], size.columns - 6)
+                text = f"{label:<{column}}twiggle {name}" if show_commands else label
+                option = f"{marker} {bold}{text}{reset}" if i == index else f"□ {text}"
+                rows.append(f"{rail}  {option}")
+            print("\n".join([*rows, rail, f"└  {hint}"]), end="", flush=True)
+            key = keypress(fd)
+            while key not in (b"", b"\x04", b"\x1b", b"q", b"Q", b"\r", b"\n", b"j", b"k", b"\t"):
+                key = keypress(fd)
+            if shutil.get_terminal_size() != size:
+                # A reflow can move the cursor outside the menu. Never erase earlier output.
+                print("\nTerminal resized. Run twiggle again.")
+                return None
+            if key not in (b"j", b"k", b"\t"):
+                selected = commands[index] if key in (b"\r", b"\n") else None
+                print(up + "\033[A\033[J" + ("└  twiggle " + selected if selected else "└  Cancelled"))
+                return selected
+            index = (index + (-1 if key == b"k" else 1)) % len(commands)
+            print(up, end="")
+    finally:
+        # Only input flags changed. Restoring them needn't wait for the PTY reader.
+        termios.tcsetattr(fd, termios.TCSANOW, original)
+
+
+def show(directory=".", *, prompt=False):
+    size = shutil.get_terminal_size()
+    width = max(1, size.columns - 4)
+    if not interactive():
+        print("Twiggle  -  Git worktrees for parallel agents\n")
+        guide(("demo", "setup", "ui", "--help"), width)
+        return None
+
+    # Only color graphic marks. Text inherits the user's foreground on both light and dark themes.
+    rail, diamond, marker = "│", "◆", "■"
+    bold = reset = ""
+    if not os.getenv("NO_COLOR"):
+        bold, reset = "\033[1m", "\033[0m"
+        if "256color" in os.environ["TERM"]:
+            rail = f"\033[38;5;{TEAL}m│{reset}"
+            diamond = f"\033[38;5;{TEAL}m◆{reset}"
+            marker = f"\033[38;5;{GREEN}m■{reset}"
+
+    info = overview(directory)
+    project = ""
+    if info:
+        name, summary, enabled = info
+        project = ("  ·  " if cells(name) + 12 <= width else f"\n{rail}  ") + fit(name, width)
+        routing = "" if enabled is None else "  ·  chat routing " + ("on" if enabled else "off")
+        if len(summary + routing) <= width:
+            summary += routing
+        elif len(summary) > width:
+            summary = summary.replace("  ·  ", "  ")
+        commands = ("status", "preflight", "doctor", "setup --check", "ui", "--help")
+    else:
+        summary = "Git worktrees for parallel agents"
+        commands = ("demo", "setup --check", "ui", "--help")
+    print(f"┌  {bold}Twiggle{reset}{project}\n{rail}  {fit(summary, width)}\n{rail}")
+    if not prompt or size.columns < 28 or size.lines < len(commands) + 8:
+        print("└  Commands")
+        if info:
+            guide(("status", "ui", "enable" if enabled is False else "doctor", "--help"), width)
         else:
-            print(f"  {gold}{command}{reset}")
-    print()
+            guide(("demo", "setup", "ui", "--help"), width)
+        return None
+
+    print(f"{diamond}  {bold}{fit('What would you like to do?', width)}{reset}")
+    return choose(commands, size, rail, marker, bold, reset)

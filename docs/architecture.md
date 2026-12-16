@@ -12,7 +12,7 @@ flowchart TB
     chat["Existing local chat"] --> rule["Personal instructions check local Git config"]
     rule -->|"Enabled, needs independent edits"| skill["Portable agent skill"]
     skill -->|"work / check / run / release"| cli
-    cli --> terminal["Inline overview, optional dashboard or scriptable reports"]
+    cli --> terminal["Inline command picker, optional dashboard or scriptable reports"]
     cli --> adapters["Local host launchers"]
     adapters --> claude["Claude Code"]
     adapters --> codex["Codex CLI"]
@@ -165,7 +165,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [adoption.py](../skills/twiggle/scripts/adoption.py) | Explicit interpreter probe and trusted verification of legacy Python records |
 | [alignment.py](../skills/twiggle/scripts/alignment.py) | Clone-local approval and the effective environment shared by Python checks and execution |
 | [routing.py](../skills/twiggle/scripts/routing.py) | Clone-local name mappings, child environment and private effective-settings comparison |
-| [welcome.py](../skills/twiggle/scripts/welcome.py) | Inline checkout overview, terminal-safe text, pixel fork and command guide |
+| [welcome.py](../skills/twiggle/scripts/welcome.py) | Inline command picker, checkout overview, terminal-safe text and static guide |
 | [dashboard.py](../skills/twiggle/scripts/dashboard.py) | Keyboard navigation, watch mode, public worktree details and confirmed routing changes |
 | [integration.py](../skills/twiggle/scripts/integration.py) | Skill links, conditional personal rules, local opt-in and existing-chat reservations |
 | [agents.py](../skills/twiggle/scripts/agents.py) | Host arguments, private receipts, attachment lock, launch and recovery |
@@ -641,11 +641,14 @@ lifecycles. See [CLI details](cli.md#stop-a-live-command).
 
 ### What the dashboard measures
 
-The bare CLI prints once and exits. In a terminal it reads Git's worktree
-registrations and local routing setting, counts recorded reservations and
-probes the live permit locks. It skips checkout validation, process scans
+The inline picker and `--brief` read Git's worktree
+registrations and local routing setting, count recorded reservations and
+probe the live permit locks. They skip checkout validation, process scans
 and disk measurement. If the shared registry lock is busy, the summary
-is unavailable. Pipes and CI get a project-independent guide.
+is unavailable. The picker releases the lock before reading keys, restores
+terminal input settings and sends the selected built-in command through
+the normal CLI parser. `--brief` exits without reading keys. Pipes and CI
+get a project-independent guide.
 
 `ui` and `status` share a single sampling function. The menu, command guide
 and personal installation check need no process scan. Watch mode requests

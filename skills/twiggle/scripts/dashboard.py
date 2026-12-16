@@ -157,8 +157,10 @@ class Dashboard:
         self.lines = []
         self.updated = 0
         self.error = ""
-        self.bold, self.muted = curses.A_BOLD, curses.A_DIM
-        self.accent = self.warm = self.warn = self.bold
+        self.bold, self.muted = curses.A_BOLD, curses.A_NORMAL
+        self.accent = self.bold
+        self.warn = self.bold | curses.A_UNDERLINE
+        self.fork = (self.bold, self.bold)
         self.selected = curses.A_REVERSE | self.bold
         with suppress(curses.error):
             curses.curs_set(0)
@@ -167,14 +169,11 @@ class Dashboard:
         if curses.has_colors():
             with suppress(curses.error):
                 curses.use_default_colors()
-        if curses.has_colors() and not os.getenv("NO_COLOR"):
+        if curses.has_colors() and curses.COLORS >= 256 and not os.getenv("NO_COLOR"):
             with suppress(curses.error):
-                colors = (welcome.GOLD, welcome.ORANGE, 203) if curses.COLORS >= 256 else (3, 3, 1)
-                for pair, fg in enumerate(colors, 1):
+                for pair, fg in enumerate((welcome.TEAL, welcome.GREEN), 1):
                     curses.init_pair(pair, fg, -1)
-                curses.init_pair(4, 0, colors[0])
-                self.accent, self.warm, self.warn = (curses.color_pair(i) for i in range(1, 4))
-                self.selected = curses.color_pair(4) | self.bold
+                self.fork = (curses.color_pair(1), curses.color_pair(2))
 
     def put(self, y, x, text, style=0, width=None):
         remaining = self.width - x
@@ -187,7 +186,7 @@ class Dashboard:
         top = (self.height - 12) // 2
         x = max(0, (self.width - 53) // 2)
         for i, pixels in enumerate(welcome.FORK):
-            self.put(top + i, x, pixels, self.accent if i < 2 else self.warm)
+            self.put(top + i, x, pixels, self.fork[i // 2])
         self.put(top + 1, x + 12, "twiggle", self.bold)
         tagline = "Git worktrees for parallel agents" if self.width >= 45 else "Git worktrees for agents"
         self.put(top + 2, x + 12, tagline, self.muted)
@@ -208,7 +207,7 @@ class Dashboard:
         self.screen.refresh()
         try:
             if self.page == 6:
-                self.lines = [(f"twiggle {name}", hint) for name, hint in welcome.COMMANDS.items()] + [
+                self.lines = [(f"twiggle {name}", hint) for name, hint in welcome.COMMANDS.items() if " " not in name] + [
                     ("twiggle disable", "Turn off chat routing for this clone"),
                     ("twiggle gc", "Preview idle workspace cleanup"),
                 ]
@@ -259,7 +258,7 @@ class Dashboard:
         sizes = f"{pool}/{report['pool_limit']}   {report['available']} idle"
         previews = f"Live {live}/{report['live_limit']}   {len(report['queue'])} queued"
         self.put(5, 0, f"Pool  {meter}  {sizes}    {previews}" if self.width >= 54 else f"Pool {sizes}  {previews}",
-                 self.warm)
+                 self.bold)
         label = self.width - 14 - min(self.width // 3, 24)
         self.put(7, 2, "BRANCH", self.muted)
         self.put(7, label, "OWNER", self.muted)

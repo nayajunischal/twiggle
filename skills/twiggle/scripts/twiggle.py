@@ -770,8 +770,12 @@ def allocation_options(group):
 
 def main():
     parser = argparse.ArgumentParser(prog="twiggle", description=__doc__,
-                                     epilog="Run twiggle without a command for a brief inline overview.")
+                                     epilog="Run twiggle without a command to choose an action in your shell.")
+    # Python 3.14 otherwise chooses fixed foreground colors for command names in help.
+    if hasattr(parser, "color"):
+        parser.color = False
     parser.add_argument("-C", dest="directory", default=".", help="target Git checkout")
+    parser.add_argument("--brief", action="store_true", help="print the overview without waiting for input")
     parser.add_argument("--timings", action="store_true", help="report command, child and lock timings on stderr")
     commands = parser.add_subparsers(dest="action")
     commands.add_parser("demo", help="try two tasks in a disposable offline repository")
@@ -891,14 +895,22 @@ def main():
     cleanup.add_argument("--remove", metavar="ID")
     cleanup.add_argument("--apply", action="store_true", help="retire eligible idle slots")
     args = parser.parse_args()
-    if args.action in (None, "ui"):
-        if args.timings:
-            parser.error("use --timings status for a single dashboard sample")
-        if args.action is None:
-            from welcome import show
+    if args.brief and args.action:
+        parser.error("use --brief without a command")
+    if args.action in (None, "ui") and args.timings:
+        parser.error("use --timings status for a single dashboard sample")
+    if args.action is None:
+        from welcome import show
 
-            show(args.directory)
+        try:
+            selected = show(args.directory, prompt=not args.brief)
+        except KeyboardInterrupt:
+            print("\n└  Cancelled")
+            return 130
+        if not selected:
             return 0
+        args = parser.parse_args([f"-C{args.directory}", *selected.split()])
+    if args.action == "ui":
         from dashboard import open_ui
 
         return open_ui(args.directory, sample, doctor)

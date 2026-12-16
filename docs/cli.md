@@ -9,14 +9,24 @@ Use Git 2.35+, Python 3.9+, macOS or Linux.
 
 ## Interactive terminal
 
-`twiggle` or `twiggle -C "$repo"` prints a short overview in your shell
-and exits. You can scroll back to it or copy a suggested command. In a
-project it shows the current branch, chat routing setting, all registered
+`twiggle` or `twiggle -C "$repo"` shows a command picker in your shell.
+Use **↑ / ↓** or **k / j** to move, **Enter** to run the selected command,
+or **Esc** or **q** to cancel. Your shell history stays visible. The picker
+shows the equivalent CLI commands when there is room. Outside a checkout
+you can try the demo or check your agent setup.
+
+![Inline keyboard picker with worktree counts and six actions on a light background](welcome.png)
+
+All text uses the terminal's own foreground color. [Dark terminal example](welcome-dark.png).
+The filled square marks the selection even with `NO_COLOR=1`.
+
+`twiggle --brief` prints the overview and exits immediately. In a project,
+the overview shows the current branch, chat routing setting, registered
 Git worktrees, Twiggle reservations and held live permits. A busy registry
 shows “Summary unavailable” instead of making you wait. Use `twiggle status`
 for individual branches, owners and processes.
 
-![Inline overview with the shell prompt ready for the next command](welcome.png)
+### Full dashboard
 
 `twiggle ui` or `twiggle -C "$repo" ui` opens the keyboard dashboard in
 Worktrees. Outside Git it opens the menu. Use a UTF-8 terminal at least 46
@@ -35,10 +45,9 @@ columns by 17 rows with Python's standard `curses` module.
 | `?`, Esc, `q` | Command guide, back, quit. |
 
 Views use `status` and `doctor` data. They don't display leases or give
-control of another task's processes. `NO_COLOR=1` disables the palette.
-The inline view never animates or moves your cursor. `TWIGGLE_PLAIN=1`,
-CI, pipes, redirected input or output and unsupported terminals get a
-static guide and exit. For scripts use `status --json` or `doctor --json`.
+control of another task's processes. `TWIGGLE_PLAIN=1`, CI, pipes,
+redirected input or output and unsupported terminals get a static guide
+and exit. For scripts use `status --json` or `doctor --json`.
 
 ## Chat setup
 

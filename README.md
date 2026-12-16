@@ -73,17 +73,20 @@ Twiggle then uses the same settings for matching and running checks across chats
 
 ## Try it offline
 
-Run `twiggle` for a quick summary right in your shell. In a Git project
-it shows your branch, chat routing, worktree count, reservations and live
-commands. Your prompt returns immediately. Outside Git you get a short
-guide. Try `twiggle demo` anywhere.
+Run `twiggle` to choose a command right in your shell. Use **↑ / ↓** to
+move, **Enter** to run the selected command or **Esc** to cancel. For a
+quick summary without a prompt, run `twiggle --brief`.
 
 ```sh
 ./twiggle
+./twiggle --brief
 ./twiggle demo
 ```
 
-<img src="docs/welcome.png" width="640" alt="Twiggle prints the Finch project, main branch, five worktrees, three reservations and four commands, then returns to the shell prompt">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/welcome-dark.png">
+  <img src="docs/welcome.png" width="660" alt="Twiggle in the shell with Finch's branch, worktree counts and a keyboard picker showing the command for each action">
+</picture>
 
 For the interactive dashboard, run `twiggle ui`. Select a worktree with
 **↑ / ↓**, press **Enter** for details or **w** to watch. Press **4** to
