@@ -561,6 +561,42 @@ foreground check in each wave. The table above is historical: it launched
 checks alongside startup. One early attempt stopped on CPU pressure after
 13 of 18 timed waves. Exclude partial trials from the comparison.
 
+**Guarded result, 16 December 2026.** The [completed run](../benchmarks/pilot-guarded-five-macos.json)
+at `2d81657` used 417 packages, five writers, two simultaneous previews
+and two concurrent dependency preparations. All three alternating pairs
+finished, followed by one resource pass per workflow. Each trial began
+with an empty pool and covered 15 tasks. The driver checked isolated
+orders, saved edits, primary notes and removal of live processes and tickets.
+
+| Guarded measurement | Fresh Git | Twiggle |
+| --- | ---: | ---: |
+| Median elapsed per trial, including waits | 43.353 s | 12.146 s |
+| Median explicit pressure wait per trial | 20.023 s | 0.000 s |
+| Median active time per trial | 23.620 s | 12.146 s |
+| Median first passing check per wave | 4.860 s | 2.448 s |
+| Median warm wave (waves 2 and 3) | 7.923 s | 2.985 s |
+| Median acquisition total per trial | 0.216 s | 1.001 s |
+| Median removal or release total per trial | 8.520 s | 0.762 s |
+| Median child CPU per trial | 70.974 s | 20.347 s |
+| Peak sampled child RSS | 681.84 MiB | 493.09 MiB |
+| Unique APFS dependency allocation | 464.36 MiB | 116.09 MiB |
+| Worktrees created / npm installs per trial | 15 / 12 | 5 / 1 |
+
+Git waited 30.061, 0 and 20.023 seconds in its three trials. Twiggle
+encountered no waits. The observed 72% elapsed reduction includes that
+imbalance. Subtracting each trial's actual pauses **before** taking the
+median gives **49% less active time**. Independently calculated medians
+need not add up. Active time still reflects other load on the host.
+
+Twiggle spent longer acquiring worktrees, but installed once, restored
+three copies and reused eight installations in place per trial. It used
+71% less child CPU and 28% less sampled peak RSS. The separate resource
+pass included another 26.049 seconds of Git waits. The 75% disk saving
+applies to [deduplicated APFS dependency blocks](../benchmarks/usage.py),
+including the snapshot. Counting each clone separately gave 580.45 MiB
+for Twiggle versus 464.36 MiB for Git. These results measure scripted
+Finch tasks on one Mac, not model response times.
+
 For intermittent CPU or memory warnings, the direct driver can pause
 at setup and launch boundaries. A four-install run exhausted its ten-minute
 pause allowance after 13 timed waves. This lower-peak configuration
@@ -568,6 +604,7 @@ prepares dependencies in pairs in both workflows and allows up to 30
 minutes of waiting **across the entire run**. Use a new results path each time:
 
 ```sh
+results_directory=$(mktemp -d)
 python3 benchmarks/fullstack.py --offline --sessions --large --trials 3 --waves 3 \
   --resources --setup-jobs 2 --wait-headroom 1800 --json "$results_directory/five.json"
 ```

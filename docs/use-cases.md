@@ -206,7 +206,10 @@ to prepare two worktrees at a time and `--wait-headroom 60` to let brief
 CPU or memory warnings clear. If the driver defers, keep the
 result marked incomplete. To measure five concurrent edits without
 installs or live applications, add `--source-only`. See
-[benchmark methodology](../benchmarks/README.md#workload).
+[benchmark methodology](../benchmarks/README.md#workload) and the
+[completed comparison](pilot.md#guarded-comparison-and-source-only-control).
+For source-only edits, the control favored plain Git. Reuse paid off
+when four of the five writers needed the same large install.
 
 ## Who is listening on port 4310?
 

@@ -21,7 +21,7 @@ use Git archives so the checkout stays on its current branch.
 [Phase 8.7](#ordinary-chat-validation) tests a different question: can a
 normal coding prompt use the pool from a chat that started on `main`?
 [Phase 9](../docs/pilot.md) covers mixed setup, chat-bound previews and a
-[five-writer comparison](../docs/pilot.md#five-writer-fixture-results)
+[five-writer comparison](../docs/pilot.md#guarded-comparison-and-source-only-control)
 using the large Finch fixture with session tickets. The
 [endurance check](../docs/pilot.md#repeatable-endurance-check) runs
 the same 49 waves on a compressed or eight-hour schedule. Use
@@ -34,6 +34,13 @@ How much work does Twiggle save when five agents share a clone and two need live
 previews? This runs real Git, npm, Node.js and SQLite processes against
 [Finch Coffee](../examples/finch/). The agents are concurrent scripted tasks;
 model inference and browser rendering are outside the timing measurements.
+
+The [guarded run at `2d81657`](pilot-guarded-five-macos.json) completed
+18 timed waves and six resource waves, preparing up to two worktrees
+at once. Median time for 15 tasks fell from 43.353 s to 12.146 s including
+waits, or from 23.620 s to 12.146 s after subtracting each trial's explicit
+pauses. All waits fell on Git. See the [comparison and reproduction command](../docs/pilot.md#guarded-comparison-and-source-only-control)
+for CPU, RAM, disk and the source-only case where Git was faster.
 
 ## Ordinary chat validation
 

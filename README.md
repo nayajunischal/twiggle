@@ -154,6 +154,12 @@ used 26% less child CPU with unchanged peak RSS. Two [guarded HTTP previews](ben
 kept their data separate. A [native PostgreSQL and Redis test](benchmarks/README.md#native-service-isolation)
 verified independent job processing, access denials and cleanup.
 
+With [five writers and two previews](docs/pilot.md#guarded-comparison-and-source-only-control),
+15 tasks took **12.15 s of active time with Twiggle vs. 23.62 s with fresh
+Git**. Only Git encountered resource waits, so these medians exclude explicit
+pauses. Twiggle used 71% less child CPU and 28% less peak sampled memory.
+For edits with no installs or previews, fresh Git was faster (0.94 vs. 3.22 s).
+
 ## What's next
 
 **Phase 9: does reuse beat the team's existing workflow?** First, verify
