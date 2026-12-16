@@ -707,12 +707,34 @@ slots. The launcher must report `complete` and the reader must return
 `verified_day: true`. A smoke result, partial report
 or manual recovery cannot satisfy those criteria.
 
-The independent run uses a frozen archive of `aac7a5d`. At wave 27 its
-checkpoint contained 162 distinct commit IDs after 15,603.129 measured
-seconds. Median acquisition was 483.3 ms and release 315.7 ms. Peak sampled
-server RSS was 203.875 MiB; pool allocation reached 25.75 MiB. This is
-interim evidence on the earlier CLI. Final shutdown and branch verification
-require the completed report.
+### Eight-hour result
+
+**Passed on 16 December 2026.** The [final report and samples](../benchmarks/pilot-day-macos.json)
+combine `day.json` with the verified launcher summary. The frozen revision
+`aac7a5dce7ab5a3e3e098de2f006a3ae1f3c6151` used `run --live` for the
+managed previews. The later guarded launch path was tested separately in
+the [five-writer comparison](#guarded-comparison-and-source-only-control).
+
+Six writers completed **49 ordered waves** at ten-minute intervals over
+28,801.559 measured seconds. All **294 branch tips** matched their saved
+commits. All three servers answered after each wave. The independent
+server survived both an explicit stop of one managed preview and controller
+loss for the other. The latter shut down in 2.275 s with a two-second
+grace period. The primary note was intact, all eight slots were available
+and no tracked processes, run directories or session tickets remained.
+
+| Six-writer batch | Median | 95th percentile | Slowest |
+| --- | ---: | ---: | ---: |
+| Reserve | 483.30 ms | 667.97 ms | 3,479.18 ms |
+| Release | 315.56 ms | 536.04 ms | 635.34 ms |
+| Whole wave | 0.915 s | 1.294 s | 4.188 s |
+
+Writer waves consumed 164.232 child CPU seconds in total. Between waves,
+combined server RSS peaked at 203.875 MiB and the pool at 25.75 MiB.
+Memory pressure appeared in 38 of 49 samples, CPU pressure in two and
+disk pressure in none. These are point samples, not time spent under
+pressure. The run passed the preservation and cleanup checks. Median
+reserve and release times still exceeded the 300 ms and 250 ms targets.
 
 ### Rehearsal result
 

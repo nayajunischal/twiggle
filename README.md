@@ -160,6 +160,10 @@ Git**. Only Git encountered resource waits, so these medians exclude explicit
 pauses. Twiggle used 71% less child CPU and 28% less peak sampled memory.
 For edits with no installs or previews, fresh Git was faster (0.94 vs. 3.22 s).
 
+In a separate [eight-hour run](docs/pilot.md#eight-hour-result), six writers
+preserved **294 of 294 commits**. Three servers responded after every wave,
+and all eight workspaces returned to the pool.
+
 ## What's next
 
 **Phase 9: does reuse beat the team's existing workflow?** First, verify

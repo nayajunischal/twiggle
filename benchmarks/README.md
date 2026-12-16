@@ -42,6 +42,11 @@ waits, or from 23.620 s to 12.146 s after subtracting each trial's explicit
 pauses. All waits fell on Git. See the [comparison and reproduction command](../docs/pilot.md#guarded-comparison-and-source-only-control)
 for CPU, RAM, disk and the source-only case where Git was faster.
 
+The [eight-hour report at `aac7a5d`](pilot-day-macos.json) covers 49 waves
+of six writers, two managed previews and one independent server. All 294
+commits survived and all eight slots returned. See [measured latency,
+pressure and shutdown](../docs/pilot.md#eight-hour-result).
+
 ## Ordinary chat validation
 
 After [personal setup](../docs/agent-launchers.md#use-an-existing-chat),

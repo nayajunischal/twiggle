@@ -92,7 +92,7 @@ every participating writer following the lease protocol.
 | 9.6.5. Resource optimization | Measured offline | [Five blocked commands](../benchmarks/README.md#five-blocked-commands): 26% less child CPU, flat RSS. [Queue backoff and idle retention](architecture.md#scheduled-admission) protect existing work. |
 | 9.6.6. Service isolation | Passed on native disposable engines | [PostgreSQL, Redis and two concurrent workers](../benchmarks/README.md#native-service-isolation): four jobs, 16 cross-access denials, independent revocation and fresh replacement. |
 | 9.7. Five-writer comparison | Passed on `2d81657` | [Guarded trial and control](pilot.md#guarded-comparison-and-source-only-control): 23.620 s active with fresh Git, 12.146 s with Twiggle. Git won the source-only comparison. [Raw trials](../benchmarks/pilot-guarded-five-macos.json). |
-| 9.8. Development day | Independent run in progress on `aac7a5d` | [49 compressed waves](pilot.md#rehearsal-result) preserved 294 commits. [First paced attempt](pilot.md#interrupted-eight-hour-attempt) interrupted after 11 waves. [Read-only report and acceptance criteria](pilot.md#repeatable-endurance-check). |
+| 9.8. Development day | Passed on `aac7a5d` | [Eight hours](pilot.md#eight-hour-result): 49 waves, 294/294 branch tips verified, eight slots returned. [Final samples](../benchmarks/pilot-day-macos.json) and [acceptance criteria](pilot.md#repeatable-endurance-check). |
 | 10. Distribution | Planned | Package the portable skill and CLI, document installation and upgrades, and validate clean installs. |
 
 ### Remaining validation

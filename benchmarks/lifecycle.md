@@ -84,8 +84,8 @@ separately from the measured writer branches.
 
 For the eight-hour schedule and the separate guarded five-writer
 comparison, see the [macOS launcher and evidence checks](../docs/pilot.md#repeatable-endurance-check).
-The active job uses a frozen Git revision. Newer checkout changes cannot
-change its schedule or retroactively validate a newer CLI.
+The [completed eight-hour run](../docs/pilot.md#eight-hour-result) used
+the frozen `aac7a5d` driver. The diagram shows the current launcher.
 
 ```mermaid
 flowchart TD
@@ -97,10 +97,12 @@ flowchart TD
     run -->|Pressure at setup or launch| defer
     run -->|Paced waves| checkpoint["Atomic checkpoint: commit map and samples"]
     checkpoint -->|More waves| run
-    checkpoint -->|Final wave| verify["Verify branches, processes and cleanup"]
+    checkpoint -->|Final wave| verify["Check both shutdown paths, branch tips and pool"]
     run -->|Five writers| compare["Three paired trials and two resource passes"]
     verify --> final["Validate final report and record completion"]
     compare --> final
+    final --> read["Read state and final JSON against frozen schedule"]
+    read -->|Day only| day["49 waves, 600 s apart, at least 8 h, 294 branches, 8 free slots"]
 ```
 
 To repeat the paired run, extract the serial version into an empty
