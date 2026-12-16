@@ -28,7 +28,14 @@ CLI = ROOT / "twiggle"
 INSTALL = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
 
 
-def require_headroom(root):
+@dataclass
+class WaitBudget:
+    """One cap across all setup and preview gates, including the resource pass."""
+    limit: int
+    spent: float = 0.0
+
+
+def require_headroom(root, wait=None):
     # Apply the same host gate to fresh Git, cache priming and pool setup.
     scripts = str(ROOT / "skills/twiggle/scripts")
     if scripts not in sys.path:
@@ -36,10 +43,19 @@ def require_headroom(root):
     from orchestration import budget
     from provisioning import pressure_issues
 
-    issues = pressure_issues(budget(root))
-    if issues:
-        print("Finch comparison deferred: " + ", ".join(issues), file=sys.stderr)
-        raise SystemExit(75)  # Temporary failure, distinct from a failed check.
+    while True:
+        resources = budget(root)
+        issues = pressure_issues(resources)
+        if not issues:
+            return
+        signals = resources["pressure"]
+        delay = min(2, wait.limit - wait.spent) if wait else 0
+        if delay <= 0 or signals.get("disk") is not False or None in signals.values():
+            print("Finch comparison deferred: " + ", ".join(issues), file=sys.stderr)
+            raise SystemExit(75)  # Temporary failure, distinct from a failed check.
+        before = time.monotonic()
+        time.sleep(delay)
+        wait.spent += time.monotonic() - before
 
 
 def run(cwd, env, *cmd):
@@ -102,8 +118,8 @@ class Task:
 
 
 @contextmanager
-def preview(task, env, database):
-    require_headroom(task.path)
+def preview(task, env, database, wait=None):
+    require_headroom(task.path, wait)
     command = ["node", "server.js", "--until-eof"]
     if task.lease:
         command = [CLI, "run", "--level", "preview", "--services", "none", task.lease, "--", *command]
@@ -139,9 +155,9 @@ def request(url, path="", method="GET", data=None):
 
 
 @contextmanager
-def live_pair(tasks, env, folder):
+def live_pair(tasks, env, folder, wait):
     with ExitStack() as stack:
-        urls = [stack.enter_context(preview(task, env, folder / f"{task.branch}.sqlite"))
+        urls = [stack.enter_context(preview(task, env, folder / f"{task.branch}.sqlite", wait))
                 for task in tasks]
         if len(set(urls)) != len(tasks):
             raise RuntimeError("server ports collided")
@@ -165,7 +181,7 @@ def child_cpu():
     return usage.ru_utime + usage.ru_stime
 
 
-def wave(repo, env, managed, number, resources=None, sessions=False, source_only=False):
+def wave(repo, env, managed, number, resources=None, sessions=False, source_only=False, wait=None):
     def acquire(i):
         branch = f"task-{number}-{i}"
         if managed:
@@ -209,6 +225,7 @@ def wave(repo, env, managed, number, resources=None, sessions=False, source_only
 
     with ThreadPoolExecutor(max_workers=5) as pool:
         cpu = child_cpu()
+        waited = wait.spent if wait else 0
         start = time.perf_counter()
         tasks = list(pool.map(acquire, range(5)))
         if len({t.path for t in tasks}) != 5:
@@ -217,7 +234,7 @@ def wave(repo, env, managed, number, resources=None, sessions=False, source_only
         deps_cpu = child_cpu()
         setups = []
         if not source_only:
-            require_headroom(repo)
+            require_headroom(repo, wait)
             setups = list(pool.map(prepare, tasks[:4]))
         deps_cpu = child_cpu() - deps_cpu
         prepared = time.perf_counter()
@@ -226,10 +243,12 @@ def wave(repo, env, managed, number, resources=None, sessions=False, source_only
             first = min(pool.map(check, tasks))
         else:
             # Both listeners must be up for all three foreground checks.
-            with live_pair(tasks[:2], env, repo.parent):
+            with live_pair(tasks[:2], env, repo.parent, wait):
                 first = min(pool.map(check, tasks[2:]))
         verified = time.perf_counter()
+        pause = wait.spent - waited if wait else 0
         if resources is not None:
+            resources["pressure_wait_s"] = pause
             resources["checkout_kib"] = sum(int(run(repo, env, "du", "-sk", task.path).split()[0])
                                             for task in tasks)
             roots = [task.path / "node_modules" for task in tasks]
@@ -253,6 +272,7 @@ def wave(repo, env, managed, number, resources=None, sessions=False, source_only
             raise RuntimeError("task commit was not preserved")
     return {
         "wave": number, "total_s": end - start, "child_cpu_s": cpu,
+        "pressure_wait_s": pause, "active_s": end - start - pause,
         "acquire_s": acquired - start, "deps_s": prepared - acquired, "deps_cpu_s": deps_cpu,
         "first_check_s": first - start, "edit_verify_s": verified - prepared, "release_s": end - verified,
         **{action: sum(s["action"] == action for s in setups)
@@ -262,7 +282,7 @@ def wave(repo, env, managed, number, resources=None, sessions=False, source_only
     }
 
 
-def trial(directory, env, mode, waves, large, measure=False, sessions=False, source_only=False):
+def trial(directory, env, mode, waves, large, measure=False, sessions=False, source_only=False, wait=None):
     repo = directory / "primary"
     copy_app(repo, large)
     run(repo, env, "git", "init", "-q", "-b", "main")
@@ -270,11 +290,11 @@ def trial(directory, env, mode, waves, large, measure=False, sessions=False, sou
     run(repo, env, "git", "commit", "-qm", "Finch Coffee")
     (repo / "notes.txt").write_text("private")
     if mode == "prewarmed":
-        require_headroom(repo)
+        require_headroom(repo, wait)
         start = time.perf_counter()
         seed = json.loads(run(repo, env, CLI, "prewarm", "--base", "main", "--count", "4"))
         setup_s = time.perf_counter() - start
-        row = wave(repo, env, True, 1, sessions=sessions)
+        row = wave(repo, env, True, 1, sessions=sessions, wait=wait)
         if row["reused"] != 4 or not {s["id"] for s in seed["worktrees"]}.issubset(row["paths"]):
             raise RuntimeError("prewarmed worktrees were not reused")
         row.pop("paths")
@@ -287,10 +307,10 @@ def trial(directory, env, mode, waves, large, measure=False, sessions=False, sou
         if measure:
             metrics = {"wave": i}
             with monitor(metrics):
-                wave(repo, env, mode == "twiggle", i, metrics, sessions=sessions, source_only=source_only)
+                wave(repo, env, mode == "twiggle", i, metrics, sessions=sessions, source_only=source_only, wait=wait)
             results.append(metrics)
             continue
-        row = wave(repo, env, mode == "twiggle", i, sessions=sessions, source_only=source_only)
+        row = wave(repo, env, mode == "twiggle", i, sessions=sessions, source_only=source_only, wait=wait)
         paths.update(row.pop("paths"))
         results.append(row)
         print(f"{mode:7s} wave {i}: {row['total_s']:.2f}s, {row['installed']} installs, "
@@ -310,12 +330,17 @@ def main():
     parser.add_argument("--prewarm", action="store_true", help="time a seeded first wave and its setup separately")
     parser.add_argument("--sessions", action="store_true", help="use host session tickets without launching agents")
     parser.add_argument("--source-only", action="store_true", help="five edits and syntax checks; no setup or previews")
+    parser.add_argument("--wait-headroom", type=int, default=0, metavar="SECONDS",
+                        help="total pause allowance for temporary CPU or memory pressure (0–1800)")
     parser.add_argument("--json", type=Path, help="save raw observations and median totals")
     args = parser.parse_args()
     if min(args.trials, args.waves) <= 0:
         parser.error("trials and waves must be positive")
     if args.source_only and args.prewarm:
         parser.error("source-only checks never prewarm")
+    if not 0 <= args.wait_headroom <= 1800:
+        parser.error("expected a headroom wait of 0 to 1800 seconds")
+    wait = WaitBudget(args.wait_headroom)
     env = environment()
     if args.offline:
         env["npm_config_offline"] = "true"
@@ -324,7 +349,7 @@ def main():
         prime = root / "prime"
         copy_app(prime, args.large)
         if not args.source_only:
-            require_headroom(prime)
+            require_headroom(prime, wait)
             run(prime, env, *INSTALL)
         env["npm_config_offline"] = "true"
         report = {
@@ -342,13 +367,13 @@ def main():
             for mode in (("git", "twiggle") if i % 2 == 0 else ("twiggle", "git")):
                 with tempfile.TemporaryDirectory(dir=root) as directory:
                     report["runs"].append(trial(Path(directory), env, mode, args.waves, args.large,
-                                                sessions=args.sessions, source_only=args.source_only))
+                                                sessions=args.sessions, source_only=args.source_only, wait=wait))
         if args.resources:
             report["resources"] = []
             for mode in ("git", "twiggle"):
                 with tempfile.TemporaryDirectory(dir=root) as directory:
                     metrics = trial(Path(directory), env, mode, args.waves, args.large, measure=True,
-                                     sessions=args.sessions, source_only=args.source_only)
+                                    sessions=args.sessions, source_only=args.source_only, wait=wait)
                     report["resources"].append(metrics)
                     print(mode, metrics["waves"], file=sys.stderr)
         if args.prewarm:
@@ -356,7 +381,8 @@ def main():
             for _ in range(args.trials):
                 with tempfile.TemporaryDirectory(dir=root) as directory:
                     report["prewarmed"].append(trial(Path(directory), env, "prewarmed", 1, args.large,
-                                                     sessions=args.sessions))
+                                                     sessions=args.sessions, wait=wait))
+    report["headroom"] = {"limit_s": wait.limit, "waited_s": round(wait.spent, 3)}
     medians = {}
     for mode in ("git", "twiggle"):
         runs = [r for r in report["runs"] if r["mode"] == mode]

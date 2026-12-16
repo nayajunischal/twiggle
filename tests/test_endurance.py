@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "benchmarks"))
 sys.path.insert(0, str(ROOT / "skills/twiggle/scripts"))
 import endurance
+import fullstack
 import orchestration
 from lifecycle import write_report
 
@@ -116,6 +117,32 @@ class Endurance(unittest.TestCase):
             self.assertIn("--resources", launch.call_args.args[0])
             self.assertTrue(endurance.worker(self.folder))
             launch.assert_called_once()
+
+    def test_five_writer_wait_requires_clear_headroom_and_shares_one_cap(self):
+        clear = {"memory": False, "cpu": False, "disk": False}
+        samples = [{"pressure": row} for row in (dict(clear, memory=True), clear,
+                                                dict(clear, cpu=True), dict(clear, cpu=True))]
+        window = fullstack.WaitBudget(3)
+        with patch.object(orchestration, "budget", side_effect=samples), \
+                patch.object(time, "sleep") as pause, patch.object(time, "monotonic", side_effect=[0, 2, 7, 8]):
+            fullstack.require_headroom(self.folder, window)
+            self.assertEqual(window.spent, 2)
+            with patch.object(sys, "stderr"), self.assertRaises(SystemExit) as stop:
+                fullstack.require_headroom(self.folder, window)
+            self.assertEqual(stop.exception.code, 75)
+            self.assertEqual([call.args[0] for call in pause.call_args_list], [2, 1])
+
+    def test_no_pause_or_launch_on_unknown_or_low_disk(self):
+        for key, value in (("memory", None), ("cpu", None), ("disk", True)):
+            signals = {"memory": False, "cpu": False, "disk": False, key: value}
+            with patch.object(orchestration, "budget", return_value={"pressure": signals}), \
+                    patch.object(time, "sleep") as pause, patch.object(fullstack.subprocess, "Popen") as launch, \
+                    patch.object(sys, "stderr"), self.assertRaises(SystemExit), \
+                    fullstack.preview(fullstack.Task("one", self.folder), {}, self.folder / "db",
+                                      fullstack.WaitBudget(60)):
+                self.fail("unverified preview")
+            pause.assert_not_called()
+            launch.assert_not_called()
 
     def test_source_only_or_incomplete_data_cannot_confirm_live_comparison(self):
         data = json.loads((ROOT / "benchmarks/pilot-source-five-macos.json").read_text())

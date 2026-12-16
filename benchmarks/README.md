@@ -590,6 +590,15 @@ priming as well. For a shorter run use `--trials 1 --waves 2`.
 The current driver checks host pressure before priming, preparing a wave
 and starting each preview for either workflow. A deferral is an incomplete
 trial. Only a completed comparison writes a result; use a fresh output path.
+
+On a busy host add `--wait-headroom 600` to `fullstack.py`. This gives
+the entire comparison a shared ten-minute pause allowance for CPU or
+memory warnings. Each pause lasts at most two seconds before a fresh
+sample. Setup or launch requires clear signals. Low disk, unknown signals
+or sustained pressure after the allowance runs out stop the comparison.
+The default is zero wait. Nothing replays earlier waves or overrides
+the separate check in `twiggle run --level preview`.
+
 `--source-only` measures five `--cold` edits, commits and syntax checks
 without npm, services or previews. Its report has `workload: source` and
 `live_per_wave: 0`. It is a separate control for coordination overhead.
@@ -647,6 +656,10 @@ fresh worktrees, not a manually maintained pool.
 - `total_s` measures elapsed time from dispatch through release/removal, including
   coordination, commits, tests and server shutdown. It excludes trial setup,
   post-release assertions and final disposal of the temporary repository.
+- `pressure_wait_s` counts time paused inside the wave. `total_s` and
+  `first_check_s` include it. `active_s` subtracts only the pause from
+  elapsed time. `headroom.waited_s` also covers cache priming, the separate
+  resource pass and optional prewarming, so it can exceed timed waits.
 - `child_cpu_s` is user plus system CPU reported by `getrusage(RUSAGE_CHILDREN)`,
   excluding the benchmark driver. Parallel CPU time can exceed elapsed time.
 - `first_check_s` measures from dispatch to the first passing foreground
