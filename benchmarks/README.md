@@ -367,6 +367,14 @@ was unchanged. The guardian test rejected a mismatched settings report
 without launching the target or exposing the probe output. Two simulated
 engine logins unwound in reverse order after a worker queue mismatch.
 
+Once the host regained headroom, the guarded HTTP run passed with
+two concurrent previews and a fresh replacement. Both chat workspaces
+returned, the original database sentinel was intact and no launch state
+remained. On this Mac it took 5.650 s (3.847 child CPU seconds); the
+two running previews sampled 46,640 KiB RSS and the pool used 16 KiB.
+The [native integration test](#native-service-isolation) exercises the
+separate database and broker boundary.
+
 ## Native service isolation
 
 Run the [integration driver](engine_isolation.py) with local `initdb`,
@@ -575,6 +583,13 @@ The first `npm ci` primes the local package cache outside the timer. All timed
 commands run with npm offline. Pass `--offline` to prohibit downloads during
 priming as well. For a shorter run use `--trials 1 --waves 2`.
 
+The current driver checks host pressure before priming, preparing a wave
+and starting each preview for either workflow. A deferral is an incomplete
+trial. Only a completed comparison writes a result; use a fresh output path.
+`--source-only` measures five `--cold` edits, commits and syntax checks
+without npm, services or previews. Its report has `workload: source` and
+`live_per_wave: 0`. It is a separate control for coordination overhead.
+
 `--sessions` exercises the [Phase 4 launcher protocol](../docs/agent-launchers.md)
 using `start --reserve-only` for five roles across four host families. The
 script uses the resulting `@` handles for real npm, Git, HTTP and SQLite work.
@@ -605,16 +620,18 @@ Each repository handles three waves of five simultaneous reservations:
    and supplies the `--cold` preference to Twiggle.
 3. Each task changes the title of the frontend and commits it on its own branch.
 4. Two live previews bind OS-assigned loopback ports with separate SQLite files.
-   Check the served title, create and complete a ticket over HTTP in each app,
-   then verify neither can see the other's ticket. Two other tasks run the
-   validation and database tests; the last checks the browser script's syntax.
+   Keep both up through the validation and database tests on two worktrees
+   and the browser script syntax check on the fifth. Then check each served
+   title, create and complete a ticket over HTTP in each app, and verify
+   neither can see the other's ticket.
 5. Close the previews, then remove the fresh worktrees or return the Twiggle
    leases. Verify that each task branch kept its commit and the primary notes
    survived. Each trial cleans up its own temporary directory.
 
 **Fresh Git** runs `git worktree add`, `npm ci --ignore-scripts --no-audit
 --no-fund` where needed, the checks directly, and `git worktree remove`.
-**Twiggle** uses `acquire --base main`, `deps`, `run` or `run --live`, and
+**Twiggle** uses `acquire --base main`, `deps`, `run` or
+`run --level preview --services none`, and
 `release`. Current runs also supervise pool previews and check visible TCP
 listeners before switching existing worktrees. Historical results below
 their phase headings predate those checks. Both approaches use the same
@@ -628,6 +645,8 @@ fresh worktrees, not a manually maintained pool.
   post-release assertions and final disposal of the temporary repository.
 - `child_cpu_s` is user plus system CPU reported by `getrusage(RUSAGE_CHILDREN)`,
   excluding the benchmark driver. Parallel CPU time can exceed elapsed time.
+- `first_check_s` measures from dispatch to the first passing foreground
+  test or syntax check. The summary gives the median across waves, not a sum.
 - `deps_s` and `deps_cpu_s` cover only dependency preparation, including cache
   probes and snapshot creation. `cloned` and `copied` count regular files,
   including publication of the snapshot. `reused` counts in-place npm reuses.
@@ -645,7 +664,9 @@ with a 50 ms interval between samples. It excludes the driver and `ps` itself.
 This is a sampled peak RSS: short spikes can be missed and shared pages can
 be counted in multiple processes.
 
-After checks and before release, measure regular files in every `node_modules`
+After checks and before release, `checkout_kib` sums `du -sk` across the
+five working directories, counting shared blocks per path. Separately,
+measure regular files in every `node_modules`
 directory, including the snapshot. `allocated_mib_counting_clones` counts
 allocation once per path. `unique_apfs_mib` uses macOS `getattrlist` allocation,
 private bytes and clone IDs to count fully shared data once. Partially shared

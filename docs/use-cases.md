@@ -167,7 +167,9 @@ by itself. See the [six-writer exercise](../benchmarks/day.md).
 | Persistence | Codex App | `deps` | SQLite restart test |
 | Browser syntax | Claude Code | `--cold` | `node --check public/app.js` |
 
-If dispatch is several seconds away, pin the same commit and prepare the
+First check `twiggle preflight --level preview --needs node --services none`.
+Defer new setup or launches under pressure. With headroom and setup
+approval, if dispatch is several seconds away, pin the same commit and prepare the
 four npm slots. If work is ready now, skip prewarming and let tasks request
 setup in parallel.
 
@@ -181,7 +183,8 @@ Use the same `--base` SHA, five distinct branches and one handle per writer.
 In each live task use the corresponding handle:
 
 ```sh
-./twiggle -C "$repo" run --live "$session" -- node server.js
+./twiggle -C "$repo" preflight --lease "$session" --level preview --needs node --services none
+./twiggle -C "$repo" run --level preview --needs node --services none "$session" -- node server.js
 ```
 
 Leave each server in the foreground. In a separate terminal use `status`
@@ -194,11 +197,13 @@ To run this shape automatically in temporary repositories without launching
 any models, from the Twiggle root:
 
 ```sh
-python3 benchmarks/fullstack.py --sessions --trials 1 --waves 2
+python3 benchmarks/fullstack.py --offline --sessions --trials 1 --waves 2
 ```
 
 The driver checks branch contents, SQLite isolation, primary notes, ticket
-retirement and slot availability. See [benchmark methodology](../benchmarks/README.md).
+retirement and slot availability. To measure five concurrent edits without
+installs or live applications, add `--source-only`. See
+[benchmark methodology](../benchmarks/README.md#workload).
 
 ## Who is listening on port 4310?
 

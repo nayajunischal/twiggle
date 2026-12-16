@@ -144,6 +144,11 @@ The independent server also stayed online through both managed shutdowns.
 
 [Full report and raw data](benchmarks/performance.md) · [Reproduce the measurements](benchmarks/performance.md#reproduce)
 
+In the latest pilot, [five blocked clients](benchmarks/README.md#five-blocked-commands)
+used 26% less child CPU with unchanged peak RSS. Two [guarded HTTP previews](benchmarks/README.md#routed-preview-validation)
+kept their data separate. A [native PostgreSQL and Redis test](benchmarks/README.md#native-service-isolation)
+verified independent job processing, access denials and cleanup.
+
 ## What's next
 
 **Phase 9: does reuse beat the team's existing workflow?** First, verify

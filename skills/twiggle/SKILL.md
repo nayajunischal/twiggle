@@ -270,7 +270,10 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   needed), `broker`, `results`, `queue` and `prefix` routes. Verify worker and
   channel prefixes before declaring `--isolated`. If routing is unknown, a probe
   fails or resources are constrained, defer the preview. Check `live.routing`
-  and test independent data and jobs after launch.
+  and test independent data and jobs after launch. Use different markers
+  with the same logical cache key in both previews. Verify each worker's
+  result, recheck the peer after one stops, and require empty replacement
+  state. Mark any unobserved worker behavior untested.
 - **Shared infrastructure:** only for cooperating apps on managed leases with
   the required local Docker images. Use `run --live --services postgres LEASE -- …`
   for database-only checks (`postgres:17-bookworm`), `--services redis` for
@@ -284,8 +287,9 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   Include the same `--services` list with `--reuse-live`.
 - **Repeated waves:** overlapping service users share engines automatically.
   For a known batch the coordinator can keep `twiggle services hold` open in
-   one foreground terminal until Enter or EOF. Add `--idle-seconds 60` to
-   expire unused engines during breaks. Each launch still gets empty
+  one foreground terminal until Enter or EOF. Add `--idle-seconds 60` to
+  expire unused engines during breaks. Under pressure or unknown signals
+  timed holds target at most five idle seconds. Each launch still gets empty
   data. End the hold when done; the last user then removes each engine.
   After interruption check `status --json` and use `services gc` to collect
   abandoned service reservations. Never stop a container by name or port.

@@ -558,7 +558,10 @@ deadline covers waiting for a permit, not startup or program execution.
 `--priority interactive|normal|background` requires `--wait`; default
 `normal`. Without `--wait`, a full pool or pending queue fails immediately.
 The queue holds the workspace command lock while waiting. A timeout leaves
-the lease reserved. See [admission rules](architecture.md#scheduled-admission).
+the lease reserved. Scheduled capacity falls to two on pressure or an
+unknown signal; current users keep running. Guarded `--level preview` and
+`--level full` require headroom both before queueing and after a wait.
+See [admission rules](architecture.md#scheduled-admission).
 
 For a final plain or `--live` check, `--release-on-success` attempts normal
 release after exit 0 and teardown. It requires a managed lease with no

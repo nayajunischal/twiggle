@@ -28,6 +28,19 @@ CLI = ROOT / "twiggle"
 INSTALL = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
 
 
+def require_headroom(root):
+    # Apply the same host gate to fresh Git, cache priming and pool setup.
+    scripts = str(ROOT / "skills/twiggle/scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    from orchestration import budget
+    from provisioning import pressure_issues
+
+    issues = pressure_issues(budget(root))
+    if issues:
+        raise SystemExit("Finch comparison deferred: " + ", ".join(issues))
+
+
 def run(cwd, env, *cmd):
     result = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True,
                             timeout=120, check=False)
@@ -89,7 +102,10 @@ class Task:
 
 @contextmanager
 def preview(task, env, database):
-    command = task.command("node", "server.js", "--until-eof", live=True)
+    require_headroom(task.path)
+    command = ["node", "server.js", "--until-eof"]
+    if task.lease:
+        command = [CLI, "run", "--level", "preview", "--services", "none", task.lease, "--", *command]
     settings = dict(env, PORT="0")
     if not task.lease:
         settings["FINCH_DB"] = str(database)
@@ -121,12 +137,14 @@ def request(url, path="", method="GET", data=None):
         return json.load(response) if path else response.read().decode()
 
 
-def verify_live(tasks, env, folder):
+@contextmanager
+def live_pair(tasks, env, folder):
     with ExitStack() as stack:
         urls = [stack.enter_context(preview(task, env, folder / f"{task.branch}.sqlite"))
                 for task in tasks]
         if len(set(urls)) != len(tasks):
             raise RuntimeError("server ports collided")
+        yield
         for task, url in zip(tasks, urls):
             if f"<title>{task.branch} ·" not in request(url):
                 raise RuntimeError("wrong frontend revision")
@@ -146,11 +164,11 @@ def child_cpu():
     return usage.ru_utime + usage.ru_stime
 
 
-def wave(repo, env, managed, number, resources=None, sessions=False):
+def wave(repo, env, managed, number, resources=None, sessions=False, source_only=False):
     def acquire(i):
         branch = f"task-{number}-{i}"
         if managed:
-            flags = ["--cold"] if i == 4 else []
+            flags = ["--cold"] if source_only or i == 4 else []
             if sessions:
                 host = ("claude", "codex", "opencode", "codex-app", "claude")[i]
                 info = json.loads(run(repo, env, CLI, "start", host, branch, "--base", "main",
@@ -183,6 +201,11 @@ def wave(repo, env, managed, number, resources=None, sessions=False):
         else:
             run(repo, env, "git", "worktree", "remove", task.path)
 
+    def check(task):
+        args = ("--check", "public/app.js") if source_only or task == tasks[4] else ("--test", "test/orders.test.js")
+        run(task.path, env, *task.command("node", *args))
+        return time.perf_counter()
+
     with ThreadPoolExecutor(max_workers=5) as pool:
         cpu = child_cpu()
         start = time.perf_counter()
@@ -191,19 +214,23 @@ def wave(repo, env, managed, number, resources=None, sessions=False):
             raise RuntimeError("checkout assigned twice")
         acquired = time.perf_counter()
         deps_cpu = child_cpu()
-        setups = list(pool.map(prepare, tasks[:4]))
+        setups = []
+        if not source_only:
+            require_headroom(repo)
+            setups = list(pool.map(prepare, tasks[:4]))
         deps_cpu = child_cpu() - deps_cpu
         prepared = time.perf_counter()
         list(pool.map(edit, tasks))
-        checks = [pool.submit(run, t.path, env, *t.command("node", "--test", "test/orders.test.js"))
-                  for t in tasks[2:4]]
-        checks.append(pool.submit(run, tasks[4].path, env,
-                                  *tasks[4].command("node", "--check", "public/app.js")))
-        verify_live(tasks[:2], env, repo.parent)
-        for check in checks:
-            check.result()
+        if source_only:
+            first = min(pool.map(check, tasks))
+        else:
+            # Both listeners must be up for all three foreground checks.
+            with live_pair(tasks[:2], env, repo.parent):
+                first = min(pool.map(check, tasks[2:]))
         verified = time.perf_counter()
         if resources is not None:
+            resources["checkout_kib"] = sum(int(run(repo, env, "du", "-sk", task.path).split()[0])
+                                            for task in tasks)
             roots = [task.path / "node_modules" for task in tasks]
             roots.append(repo / ".git/twiggle/npm-snapshot/node_modules")
             resources.update(disk_usage(roots))
@@ -211,11 +238,14 @@ def wave(repo, env, managed, number, resources=None, sessions=False):
         end = time.perf_counter()
         cpu = child_cpu() - cpu
 
-    if (repo / "notes.txt").read_text() != "private" or (repo / "node_modules").exists():
+    if ((repo / "notes.txt").read_text() != "private"
+            or run(repo, env, "git", "status", "--porcelain", "--ignored") != "?? notes.txt"):
         raise RuntimeError("primary checkout was touched")
-    if sessions and managed:
+    if managed:
         report = json.loads(run(repo, env, CLI, "status", "--json"))
-        if report["available"] != 5 or report["live"] or any((repo / ".git/twiggle").glob("*.ticket")):
+        home = repo / ".git/twiggle"
+        if (report["available"] != 5 or report["live"] or report["queue"] or report["usage"]["scan"] != "ok"
+                or report["usage"]["processes"] or any(home.glob("*.ticket")) or any(home.glob("run-*"))):
             raise RuntimeError("agent session or live permit leaked after release")
     for task in tasks:
         if task.branch not in run(repo, env, "git", "show", f"{task.branch}:public/index.html"):
@@ -223,7 +253,7 @@ def wave(repo, env, managed, number, resources=None, sessions=False):
     return {
         "wave": number, "total_s": end - start, "child_cpu_s": cpu,
         "acquire_s": acquired - start, "deps_s": prepared - acquired, "deps_cpu_s": deps_cpu,
-        "edit_verify_s": verified - prepared, "release_s": end - verified,
+        "first_check_s": first - start, "edit_verify_s": verified - prepared, "release_s": end - verified,
         **{action: sum(s["action"] == action for s in setups)
            for action in ("installed", "restored", "reused")},
         **{method: sum(s.get(method, 0) for s in setups) for method in ("cloned", "copied")},
@@ -231,7 +261,7 @@ def wave(repo, env, managed, number, resources=None, sessions=False):
     }
 
 
-def trial(directory, env, mode, waves, large, measure=False, sessions=False):
+def trial(directory, env, mode, waves, large, measure=False, sessions=False, source_only=False):
     repo = directory / "primary"
     copy_app(repo, large)
     run(repo, env, "git", "init", "-q", "-b", "main")
@@ -239,6 +269,7 @@ def trial(directory, env, mode, waves, large, measure=False, sessions=False):
     run(repo, env, "git", "commit", "-qm", "Finch Coffee")
     (repo / "notes.txt").write_text("private")
     if mode == "prewarmed":
+        require_headroom(repo)
         start = time.perf_counter()
         seed = json.loads(run(repo, env, CLI, "prewarm", "--base", "main", "--count", "4"))
         setup_s = time.perf_counter() - start
@@ -255,10 +286,10 @@ def trial(directory, env, mode, waves, large, measure=False, sessions=False):
         if measure:
             metrics = {"wave": i}
             with monitor(metrics):
-                wave(repo, env, mode == "twiggle", i, metrics, sessions=sessions)
+                wave(repo, env, mode == "twiggle", i, metrics, sessions=sessions, source_only=source_only)
             results.append(metrics)
             continue
-        row = wave(repo, env, mode == "twiggle", i, sessions=sessions)
+        row = wave(repo, env, mode == "twiggle", i, sessions=sessions, source_only=source_only)
         paths.update(row.pop("paths"))
         results.append(row)
         print(f"{mode:7s} wave {i}: {row['total_s']:.2f}s, {row['installed']} installs, "
@@ -277,10 +308,13 @@ def main():
     parser.add_argument("--resources", action="store_true", help="add a separate RSS and disk pass")
     parser.add_argument("--prewarm", action="store_true", help="time a seeded first wave and its setup separately")
     parser.add_argument("--sessions", action="store_true", help="use host session tickets without launching agents")
+    parser.add_argument("--source-only", action="store_true", help="five edits and syntax checks; no setup or previews")
     parser.add_argument("--json", type=Path, help="save raw observations and median totals")
     args = parser.parse_args()
     if min(args.trials, args.waves) <= 0:
         parser.error("trials and waves must be positive")
+    if args.source_only and args.prewarm:
+        parser.error("source-only checks never prewarm")
     env = environment()
     if args.offline:
         env["npm_config_offline"] = "true"
@@ -288,28 +322,32 @@ def main():
         root = Path(temp).resolve()
         prime = root / "prime"
         copy_app(prime, args.large)
-        run(prime, env, *INSTALL)
+        if not args.source_only:
+            require_headroom(prime)
+            run(prime, env, *INSTALL)
         env["npm_config_offline"] = "true"
         report = {
             "fixture": "large" if args.large else "finch",
             "packages": len(json.loads((prime / "package-lock.json").read_text())["packages"]) - 1,
             "system": [platform.system(), platform.machine()],
-            "node": run(prime, env, "node", "--version"), "npm": run(prime, env, "npm", "--version"),
+            "node": run(prime, env, "node", "--version"),
+            "npm": None if args.source_only else run(prime, env, "npm", "--version"),
             "git": run(prime, env, "git", "--version"), "python": platform.python_version(),
-            "tasks_per_wave": 5, "live_per_wave": 2, "runs": [],
+            "tasks_per_wave": 5, "live_per_wave": 0 if args.source_only else 2, "runs": [],
+            "workload": "source" if args.source_only else "guarded",
             "sessions": args.sessions,
         }
         for i in range(args.trials):
             for mode in (("git", "twiggle") if i % 2 == 0 else ("twiggle", "git")):
                 with tempfile.TemporaryDirectory(dir=root) as directory:
                     report["runs"].append(trial(Path(directory), env, mode, args.waves, args.large,
-                                                sessions=args.sessions))
+                                                sessions=args.sessions, source_only=args.source_only))
         if args.resources:
             report["resources"] = []
             for mode in ("git", "twiggle"):
                 with tempfile.TemporaryDirectory(dir=root) as directory:
                     metrics = trial(Path(directory), env, mode, args.waves, args.large, measure=True,
-                                    sessions=args.sessions)
+                                     sessions=args.sessions, source_only=args.source_only)
                     report["resources"].append(metrics)
                     print(mode, metrics["waves"], file=sys.stderr)
         if args.prewarm:
@@ -322,7 +360,8 @@ def main():
     for mode in ("git", "twiggle"):
         runs = [r for r in report["runs"] if r["mode"] == mode]
         totals = {key: statistics.median(sum(w[key] for w in r["waves"]) for r in runs)
-                  for key in runs[0]["waves"][0] if key != "wave"}
+                  for key in runs[0]["waves"][0] if key not in ("wave", "first_check_s")}
+        totals["median_first_check_s"] = statistics.median(w["first_check_s"] for r in runs for w in r["waves"])
         totals["worktrees"] = statistics.median(r["worktrees"] for r in runs)
         medians[mode] = {k: round(v, 3) for k, v in totals.items()}
     report["median_totals"] = medians

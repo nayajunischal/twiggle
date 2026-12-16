@@ -552,6 +552,40 @@ not time to first passing check, model latency or project-specific speedups.
 python3 benchmarks/fullstack.py --offline --sessions --large --trials 3 --waves 3 --resources
 ```
 
+### Guarded comparison and source-only control
+
+The current driver waits for both HTTP listeners before dispatching the
+three foreground checks. It checks real pressure before setup and each
+launch, uses guarded Twiggle previews, and measures the first passing
+foreground check in each wave. The table above is historical: it launched
+checks alongside startup. The first guarded attempts deferred under memory
+or CPU pressure. No partial trial counts as a two-preview pass.
+
+The separate [source-only control](../benchmarks/pilot-source-five-macos.json)
+ran three alternating trial pairs with the same 417-package lockfile and
+five simultaneous session reservations. Each writer edited the page,
+committed on its own branch and checked JavaScript syntax. Neither workflow
+ran npm or started a preview. All branches retained their edits. The
+regression suite ran concurrently.
+
+| Source-only measurement | Fresh Git | Twiggle |
+| --- | ---: | ---: |
+| Median elapsed, 15 tasks | 0.939 s | 3.224 s |
+| Median child CPU, 15 tasks | 2.907 s | 10.946 s |
+| Median first passing check per wave | 0.242 s | 0.692 s |
+| Peak sampled child RSS | 44.98 MiB | 172.20 MiB |
+| Five checkouts before release | 1,300 KiB | 1,300 KiB |
+| Paths created | 15 | 5 |
+
+Here fresh Git was faster. There was no installation work to save, and
+Twiggle paid for session handling, supervision and ownership checks.
+The short Git waves produced just six or seven memory samples each;
+the RSS figures can miss brief peaks.
+
+```sh
+python3 benchmarks/fullstack.py --source-only --sessions --large --resources
+```
+
 ### Repeatable endurance check
 
 The [rotation driver](../benchmarks/lifecycle.py) keeps two managed Finch
