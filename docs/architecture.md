@@ -759,17 +759,24 @@ checks observable behavior.
 flowchart LR
     api["API task"] --> db1[("Database A")]
     migration["Migration task"] --> db2[("Database B")]
+    api --> cache1["A: prefixed cache"]
     app["Full preview"] --> db3[("Database C")]
-    app --> queue["Prefix C: jobs and results"]
+    app --> cache3["C: prefixed cache"]
+    app --> queue["C: broker /0"]
     queue --> worker["Worker C"]
     worker --> db3
+    worker --> result["C: results /1"]
+    result --> app
     subgraph pg["One PostgreSQL container"]
         db1
         db2
         db3
     end
     subgraph redis["One Redis container"]
+        cache1
+        cache3
         queue
+        result
     end
 ```
 
@@ -808,6 +815,10 @@ inspect containers and a task can exhaust shared engine resources. Use
 separate engines for untrusted code, cluster-wide migrations, administrative
 commands, arbitrary Redis scripts or incompatible server settings. No shared
 engine is discovered from a project's Compose file or a developer's ports.
+The [native isolation fixture](../benchmarks/README.md#native-service-isolation)
+checks database and ACL statements on temporary Unix sockets. Its separate
+worker reads the same settings as its probe. It does not add an alternative
+service provider to the CLI.
 
 ## Retention and recovery
 

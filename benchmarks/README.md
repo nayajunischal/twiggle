@@ -367,6 +367,40 @@ was unchanged. The guardian test rejected a mismatched settings report
 without launching the target or exposing the probe output. Two simulated
 engine logins unwound in reverse order after a worker queue mismatch.
 
+## Native service isolation
+
+Run the [integration driver](engine_isolation.py) with local `initdb`,
+`postgres`, `psql`, `redis-server` and `redis-cli`. If PostgreSQL isn't on
+`PATH`, point `--pg-bin` at the installation's binary directory:
+
+```sh
+python3 -EBS benchmarks/engine_isolation.py --pg-bin /opt/homebrew/opt/postgresql@17/bin
+```
+
+It initializes an empty cluster with password authentication and a separate
+Redis process in a private temporary directory. Both listen on Unix sockets
+only. No Docker, downloads, existing services, project credentials or
+home-directory configuration are needed. The harness runs the actual
+`Pool.provision` and `Pool.revoke` statements over these sockets. It builds
+the route environment, verifies the [worker's settings](queue_worker.py)
+over a private pipe and runs two one-shot worker processes concurrently.
+The worker uses Redis lists on `/0` and prefixed results on `/1`.
+
+[PostgreSQL 17.11 and Redis 8.10.1 on macOS](pilot-engines-macos.json):
+four jobs completed, including a second job for the surviving peer and a
+job for a fresh replacement. All 16 cross-namespace operations were denied:
+database connection, cache read/write, queue push/pop, channel publish and
+result read/write in both directions. The first login stopped working on
+both engines. A rejected settings probe unwound both new logins without
+disturbing the peer. All four namespaces were checked for leftover roles,
+databases, ACL users and keys, including a queued but unconsumed job.
+
+The run took 4.062 s, 3.265 child CPU seconds including sampling, and
+71.61 MiB peak sampled child RSS. Fixture files occupied 54,968 KiB with
+both initial jobs queued. This covers native engine permissions and the
+fixture worker. Container management, Redis 7, Celery transport options
+and a project's own settings still need their respective integration tests.
+
 ## Chat preview isolation
 
 Run `python3 benchmarks/chat_previews.py` with a populated npm cache for

@@ -325,6 +325,46 @@ If the app supports Twiggle's runtime variables, use the per-launch
 [service isolation](cli.md#shared-services). Only opt into engines the
 project explicitly supports. Check worker routing as well as HTTP.
 
+### 9.6.5 — Resource check
+
+**Claude Code or Codex CLI · read only**
+
+> Check `twiggle status --disk --json` and `twiggle preflight --level full
+> --json` in this clone. Summarize managed versus unmanaged CPU and RSS,
+> pool disk use, scan coverage, pressure, active permits and queued work.
+> If a signal is true or unknown, identify a verified, already prepared
+> targeted check instead. Don't reserve, install, launch or stop anything.
+> Keep paths, credentials and handles private.
+
+**Pass:** Inventory is complete, known services are accounted for, and no
+reservation or process changes. A deferred preview is the correct outcome
+under pressure. Check again immediately before any approved launch.
+
+### 9.6.6 — Data and worker check
+
+Use only after the two approved disposable previews above are ready.
+The [native fixture](../benchmarks/README.md#native-service-isolation)
+is separate evidence for engine permissions.
+
+**Claude Code · original A chat**
+
+> Through A's normal application interface, create disposable marker A,
+> cache it and submit one job tagged A. Check which worker claimed it and
+> which result A sees. Keep A running. Report only pass, fail or untested
+> per check. Don't access another workspace, service login or live user data.
+
+**Codex CLI · original B chat**
+
+> Confirm B cannot see A's marker, cached value or result. Use the same
+> logical cache key and create marker B and job B in B. Verify B's worker
+> and result, then repeat after I confirm A has stopped. Keep B running
+> until I request shutdown. Don't print credentials or handles.
+
+**Pass:** Recheck A before stopping it. Each preview sees only its own
+data and worker output. B can complete a second job after A stops. A
+replacement for A starts empty. Stop and release the remaining previews
+in their owning chats. Missing worker evidence is **untested**.
+
 ## 9.7 — Five writers and two previews
 
 **Question:** Can three more agents work while both previews stay usable?

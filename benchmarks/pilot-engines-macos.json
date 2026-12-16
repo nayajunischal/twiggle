@@ -1,0 +1,15 @@
+{
+  "postgres": "17.11 (Homebrew)",
+  "redis": "8.10.1",
+  "fixture_allocated_kib": 54968,
+  "peak_child_rss_mib": 71.61,
+  "rss_samples": 53,
+  "elapsed_s": 4.062,
+  "child_cpu_s": 3.265,
+  "namespaces": 4,
+  "successful_jobs": 4,
+  "denied_cross_checks": 16,
+  "rejected_logins": 2,
+  "refused_probes": 1,
+  "cleaned_namespaces": 4
+}
