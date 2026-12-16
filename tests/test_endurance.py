@@ -144,6 +144,27 @@ class Endurance(unittest.TestCase):
             pause.assert_not_called()
             launch.assert_not_called()
 
+    def test_interrupted_pair_keeps_only_finished_trials_and_cannot_be_overwritten(self):
+        path = self.folder / "five.json"
+        args = ["fullstack", "--offline", "--sessions", "--large", "--setup-jobs", "2", "--json", str(path)]
+        finished = {"mode": "git", "waves": [{"wave": i} for i in range(1, 4)]}
+        with patch.object(sys, "argv", args), patch.object(fullstack, "run", return_value="fixture"), \
+                patch.object(orchestration, "budget", return_value={"pressure": {"memory": False}}), \
+                patch.object(fullstack, "trial", side_effect=[finished, SystemExit(75)]) as trial:
+            with self.assertRaises(SystemExit) as stopped:
+                fullstack.main()
+            self.assertEqual(stopped.exception.code, 75)
+            self.assertFalse(path.exists())
+            partial = self.folder / "five.json.partial"
+            data = json.loads(partial.read_text())
+            self.assertEqual(data["runs"], [finished])
+            self.assertEqual(data["setup_jobs"], 2)
+            self.assertFalse(endurance.comparison_complete(data))
+            with patch.object(sys, "stderr"), self.assertRaises(SystemExit):
+                fullstack.main()
+            self.assertEqual(trial.call_count, 2)
+            self.assertEqual(json.loads(partial.read_text()), data)
+
     def test_source_only_or_incomplete_data_cannot_confirm_live_comparison(self):
         data = json.loads((ROOT / "benchmarks/pilot-source-five-macos.json").read_text())
         self.assertFalse(endurance.comparison_complete(data))

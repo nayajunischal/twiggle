@@ -201,7 +201,10 @@ python3 benchmarks/fullstack.py --offline --sessions --trials 1 --waves 2
 ```
 
 The driver checks branch contents, SQLite isolation, primary notes, ticket
-retirement and slot availability. To measure five concurrent edits without
+retirement and slot availability. On a busy machine, add `--setup-jobs 2`
+to prepare two worktrees at a time and `--wait-headroom 60` to let brief
+CPU or memory warnings clear. If the driver defers, keep the
+result marked incomplete. To measure five concurrent edits without
 installs or live applications, add `--source-only`. See
 [benchmark methodology](../benchmarks/README.md#workload).
 

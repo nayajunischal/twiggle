@@ -587,9 +587,20 @@ The first `npm ci` primes the local package cache outside the timer. All timed
 commands run with npm offline. Pass `--offline` to prohibit downloads during
 priming as well. For a shorter run use `--trials 1 --waves 2`.
 
-The current driver checks host pressure before priming, preparing a wave
-and starting each preview for either workflow. A deferral is an incomplete
-trial. Only a completed comparison writes a result; use a fresh output path.
+The current driver checks host pressure before priming, each setup batch
+and each preview launch for either workflow. `--setup-jobs 2` prepares the
+four dependency users in pairs. `--setup-jobs 1` serializes preparation.
+The default is four. These limits are identical for fresh Git and Twiggle;
+they never change the five writers, two previews or three other checks.
+Record the setting when comparing runs. The source-only and prewarmed
+variants have their own setup schedules.
+
+With `--json PATH`, the driver atomically replaces `PATH.partial` after
+each complete three-wave trial (or the requested number of waves) and
+each complete resource pass. It publishes `PATH` only after the comparison
+finishes, then removes the checkpoint. A deferral leaves completed trials
+available for diagnosis. Use a fresh output path for the next attempt;
+do not combine partial trials or count them as a pass.
 
 On a busy host add `--wait-headroom 600` to `fullstack.py`. This gives
 the entire comparison a shared ten-minute pause allowance for CPU or
@@ -629,8 +640,8 @@ Each repository handles three waves of five simultaneous reservations:
 
 1. Create five branches from the same local `main`, leaving uncommitted notes
    in the primary checkout. Require five distinct worktree paths.
-2. Prepare dependencies for four tasks in parallel. The fifth needs only Node
-   and supplies the `--cold` preference to Twiggle.
+2. Prepare dependencies for four tasks, in parallel up to the setup limit.
+   The fifth needs only Node and supplies the `--cold` preference to Twiggle.
 3. Each task changes the title of the frontend and commits it on its own branch.
 4. Two live previews bind OS-assigned loopback ports with separate SQLite files.
    Keep both up through the validation and database tests on two worktrees

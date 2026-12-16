@@ -558,8 +558,27 @@ The current driver waits for both HTTP listeners before dispatching the
 three foreground checks. It checks real pressure before setup and each
 launch, uses guarded Twiggle previews, and measures the first passing
 foreground check in each wave. The table above is historical: it launched
-checks alongside startup. The first guarded attempts deferred under memory
-or CPU pressure. No partial trial counts as a two-preview pass.
+checks alongside startup. One early attempt stopped on CPU pressure after
+13 of 18 timed waves. Exclude partial trials from the comparison.
+
+For intermittent CPU or memory warnings, the direct driver can pause
+at setup and launch boundaries. A four-install run exhausted its ten-minute
+pause allowance after 13 timed waves. This lower-peak configuration
+prepares dependencies in pairs in both workflows and allows up to 30
+minutes of waiting **across the entire run**. Use a new results path each time:
+
+```sh
+python3 benchmarks/fullstack.py --offline --sessions --large --trials 3 --waves 3 \
+  --resources --setup-jobs 2 --wait-headroom 1800 --json "$results_directory/five.json"
+```
+
+Both workflows must see clear signals before proceeding. Compare
+`total_s` first: it includes in-wave waits. Use `pressure_wait_s` and
+`active_s` to see how much time was spent waiting versus doing work.
+Report the resource pass separately. A full comparison covers 18 timed
+waves and six resource waves, each with five writers and two previews.
+`five.json.partial` records completed trials only. A final `five.json`
+is required for comparison.
 
 The separate [source-only control](../benchmarks/pilot-source-five-macos.json)
 ran three alternating trial pairs with the same 417-package lockfile and
@@ -587,7 +606,8 @@ python3 benchmarks/fullstack.py --source-only --sessions --large --resources
 ```
 
 On macOS, `python3 benchmarks/endurance.py --five` schedules one offline
-guarded comparison from committed `HEAD`. It can wait up to two hours
+guarded comparison from committed `HEAD`. This launcher uses the driver's
+default zero in-wave wait. It can wait up to two hours
 for initial headroom. If pressure returns at a setup or launch boundary,
 the comparison stops without replaying an already started trial. Require
 `complete` and `five.json` with all three alternating pairs, three waves
