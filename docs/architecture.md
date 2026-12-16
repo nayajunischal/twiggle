@@ -704,9 +704,10 @@ monotonic arrival time with a ten-second head start for interactive work
 and five seconds for normal work. Background work gets no head start.
 Older requests therefore eventually outrank new ones. Each queued process
 holds a file lock. Reports skip dead waiters; admission removes their
-records. No prompt, command line or lease is written to the queue. There is
-no registry lock held during sleeps, pressure probes, provisioning or
-program execution. Waiters back off to 500 ms between queue checks, or
+records. No prompt, command line or lease is written to the queue. The
+scheduler releases the registry lock before sleeps and pressure probes.
+Service provisioning and command execution also run outside that lock.
+Waiters back off to 500 ms between queue checks, or
 200 ms at the head. Queue checks use the lock without decoding the entire
 workspace journal. The winner reloads it and validates the current lease
 and branch before launching.

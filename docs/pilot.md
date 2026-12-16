@@ -586,6 +586,13 @@ the RSS figures can miss brief peaks.
 python3 benchmarks/fullstack.py --source-only --sessions --large --resources
 ```
 
+On macOS, `python3 benchmarks/endurance.py --five` schedules one offline
+guarded comparison from committed `HEAD`. It can wait up to two hours
+for initial headroom. If pressure returns at a setup or launch boundary,
+the comparison stops without replaying an already started trial. Require
+`complete` and `five.json` with all three alternating pairs, three waves
+per trial and a separate resource pass for each approach.
+
 ### Repeatable endurance check
 
 The [rotation driver](../benchmarks/lifecycle.py) keeps two managed Finch
@@ -618,8 +625,18 @@ Mac logged in and the lid open. `--smoke` tests two waves instead and
 defers immediately under pressure. The job removes itself on completion
 or deferral. No login item is installed.
 
-Read `state.json` in the printed directory. `waiting` means no fixture
-has started; `deferred` means the start window closed. A `running` state
+Read `state.json` in the printed directory or run this read-only check:
+
+```sh
+python3 benchmarks/endurance.py --report "$results_directory"
+```
+
+The report compares the launcher state with the frozen source and
+checks ordered waves, six writer observations per wave and distinct
+checkpoint commit IDs without printing the branch map. It reports elapsed
+benchmark time, which can lag wall time after a machine sleeps.
+`waiting` means no fixture has started; `deferred` means pressure prevented
+startup or further launches, or the start window closed. A `running` state
 alone cannot prove completion. The paced driver atomically replaces a
 `.partial` checkpoint after each wave, including the commit map and pool
 allocation. Only a final
@@ -629,8 +646,16 @@ local processes; daily project results still come from the checkpoints above.
 
 **Eight-hour pass:** `day.json` has 49 waves at 600-second intervals,
 at least 28,800 elapsed seconds, 294 saved branches and eight available
-slots. The launcher must report `complete`. A smoke result, partial report
+slots. The launcher must report `complete` and the reader must return
+`verified_day: true`. A smoke result, partial report
 or manual recovery cannot satisfy those criteria.
+
+The independent run uses a frozen archive of `aac7a5d`. At wave 27 its
+checkpoint contained 162 distinct commit IDs after 15,603.129 measured
+seconds. Median acquisition was 483.3 ms and release 315.7 ms. Peak sampled
+server RSS was 203.875 MiB; pool allocation reached 25.75 MiB. This is
+interim evidence on the earlier CLI. Final shutdown and branch verification
+require the completed report.
 
 ### Rehearsal result
 

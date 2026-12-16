@@ -2,7 +2,9 @@
 
 The [driver](lifecycle.py) keeps three real [Finch](../examples/finch/)
 servers online in a disposable clone. One starts directly in the protected
-primary checkout. Two start through `run --live` on separate pool leases.
+primary checkout. Two start on separate pool leases. The current driver
+checks pressure at startup and uses `run --level preview --services none`;
+the historical driver used `run --live`.
 Six additional writers repeatedly fill the rest of the eight-slot pool.
 For the later comparison with command traces and high-percentile timings,
 see [Phase 8.6](performance.md). The historical control below lacks
@@ -79,6 +81,27 @@ branches on the fixture commit and disables automatic Git maintenance
 in the disposable clone. The driver checks that the seeded refs are
 still loose files and verifies all of their names and commit IDs
 separately from the measured writer branches.
+
+For the eight-hour schedule and the separate guarded five-writer
+comparison, see the [macOS launcher and evidence checks](../docs/pilot.md#repeatable-endurance-check).
+The active job uses a frozen Git revision. Newer checkout changes cannot
+change its schedule or retroactively validate a newer CLI.
+
+```mermaid
+flowchart TD
+    archive["Freeze one Git revision"] --> gate{"Initial headroom?"}
+    gate -->|No| wait{"Within start window?"}
+    wait -->|Yes| gate
+    wait -->|No| defer["Deferred"]
+    gate -->|Yes| run["One offline fixture"]
+    run -->|Pressure at setup or launch| defer
+    run -->|Paced waves| checkpoint["Atomic checkpoint: commit map and samples"]
+    checkpoint -->|More waves| run
+    checkpoint -->|Final wave| verify["Verify branches, processes and cleanup"]
+    run -->|Five writers| compare["Three paired trials and two resource passes"]
+    verify --> final["Validate final report and record completion"]
+    compare --> final
+```
 
 To repeat the paired run, extract the serial version into an empty
 temporary directory:

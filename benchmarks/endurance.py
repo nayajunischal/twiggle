@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Submit one offline, eight-hour Finch run to the current macOS login session."""
+"""Submit one offline Finch benchmark to the macOS login session or inspect its report."""
 
 import argparse
 import json
+import math
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -35,6 +37,8 @@ def submit(parent, schedule):
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     names = ["twiggle", "skills/twiggle/scripts", "examples/finch", "benchmarks/endurance.py",
              "benchmarks/lifecycle.py", "benchmarks/fullstack.py", "benchmarks/usage.py"]
+    if schedule == "five":
+        names.append("benchmarks/large")
     archive = subprocess.check_output(["git", "archive", revision, *names], cwd=ROOT)
     subprocess.run(["/usr/bin/tar", "-xf", "-"], input=archive, cwd=snapshot, check=True)
     (folder / "source.json").write_text(json.dumps({"revision": revision, "deadline": time.time() + MAX_WAIT,
@@ -57,7 +61,76 @@ def submit(parent, schedule):
 def complete(data, waves, interval):
     return (data["saved_branches"] == waves * 6 and data["writers"] == 6 and data["available"] == 8
             and [row["wave"] for row in data["samples"]] == list(range(1, waves + 1))
-            and data["interval_s"] == interval and data["elapsed_s"] >= (waves - 1) * interval)
+            and data["interval_s"] == interval and math.isfinite(data["elapsed_s"])
+            and data["elapsed_s"] >= (waves - 1) * interval)
+
+
+def comparison_complete(data):
+    """A source-only run or a partial trial must not satisfy the guarded benchmark."""
+    return (data["workload"] == "guarded" and data["sessions"] and data["packages"] == 417
+            and data["tasks_per_wave"] == 5 and data["live_per_wave"] == 2
+            and [r["mode"] for r in data["runs"]] == ["git", "twiggle", "twiggle", "git", "git", "twiggle"]
+            and [r["mode"] for r in data["resources"]] == ["git", "twiggle"]
+            and all([w["wave"] for w in r["waves"]] == [1, 2, 3] for r in data["runs"] + data["resources"])
+            and all(w["rss_samples"] > 0 and w["dependency_files"] > 0
+                    for r in data["resources"] for w in r["waves"]))
+
+
+def progress(folder):
+    """Read an atomic checkpoint or final report without inspecting the live clone."""
+    source = json.loads((folder / "source.json").read_text())
+    state = json.loads((folder / "state.json").read_text())
+    if any(state.get(k) != source[k] for k in ("revision", "schedule", "deadline")):
+        raise ValueError("launcher state and frozen source disagree")
+    schedule = source["schedule"]
+    result = {"revision": source["revision"], "schedule": schedule, "status": state["status"],
+              "verified_day": False}
+    if schedule == "five":
+        if state["status"] == "complete":
+            data = json.loads((folder / "five.json").read_text())
+            if not comparison_complete(data):
+                raise ValueError("incomplete five-writer comparison")
+            result["median_totals"] = data["median_totals"]
+        return result
+    waves, interval = SCHEDULES[schedule]
+    result["target_waves"] = waves
+    path = folder / (schedule + ".json")
+    if state["status"] == "complete":
+        data = json.loads(path.read_text())
+        if not complete(data, waves, interval):
+            raise ValueError("final report does not satisfy the requested schedule")
+        result.update(verified_day=schedule == "day", saved_branches=data["saved_branches"],
+                      available=data["available"], orphan_s=data["orphan_s"])
+    else:
+        try:
+            data = json.loads(path.with_suffix(".json.partial").read_text())
+        except FileNotFoundError:
+            # Before the first checkpoint, or between final publication and
+            # the launcher's completion record. Never infer a pass from time.
+            return result
+        count = data["completed_waves"]
+        if not 1 <= count <= waves or [s["wave"] for s in data["samples"]] != list(range(1, count + 1)):
+            raise ValueError("invalid checkpoint sequence")
+        commits = data["commits"]
+        expected = {f"batch-current-{i}-{j}" for i in range(1, count + 1) for j in range(6)}
+        if (set(commits) != expected or len(set(commits.values())) != len(expected)
+                or not all(re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", oid) for oid in commits.values())):
+            raise ValueError("invalid checkpoint branch map")
+        result["checkpoint_commits"] = len(commits)
+    rows = data["samples"]
+    if any(row["client"] != "current" or len(row["acquire_writers_ms"]) != 6
+           or len(row["release_writers_ms"]) != 6 for row in rows):
+        raise ValueError("expected six writer observations per wave")
+    from lifecycle import summary
+
+    result.update(completed_waves=len(rows), elapsed_s=data["elapsed_s"], interval_s=interval,
+                  child_cpu_s=round(sum(row["child_cpu_s"] for row in rows), 3),
+                  peak_sampled_rss_kib=max(row["rss_kib"] for row in rows),
+                  peak_pool_kib=max(row["pool_allocated_kib"] for row in rows),
+                  pressure_samples={key: sum(row["pressure"][key] is True for row in rows)
+                                    for key in ("memory", "cpu", "disk")},
+                  latency=summary(rows, ["current"])["current"])
+    return result
 
 
 def worker(folder):
@@ -70,8 +143,22 @@ def worker(folder):
     state = folder / "state.json"
     started = folder / "started"
     source = json.loads((folder / "source.json").read_text())
-    waves, interval = SCHEDULES[source["schedule"]]
-    report = folder / (source["schedule"] + ".json")
+    schedule = source["schedule"]
+    if schedule == "five":
+        driver = ["fullstack.py", "--sessions", "--large", "--resources", "--trials", "3", "--waves", "3"]
+    else:
+        waves, interval = SCHEDULES[schedule]
+        driver = ["lifecycle.py", "--waves", str(waves), "--interval", str(interval)]
+    report = folder / (schedule + ".json")
+
+    def verified():
+        if not report.is_file():
+            return False
+        try:
+            data = json.loads(report.read_text())
+            return comparison_complete(data) if schedule == "five" else complete(data, waves, interval)
+        except (ValueError, KeyError, TypeError):
+            return False
 
     def record(status, **details):
         write_report(state, {**source, "status": status, "updated": time.time(), **details})
@@ -80,7 +167,7 @@ def worker(folder):
         return True
     if started.exists():
         # launchd will not run two instances of a job. A previous process was lost.
-        if report.exists() and complete(json.loads(report.read_text()), waves, interval):
+        if verified():
             record("complete")
         else:
             record("interrupted")
@@ -94,24 +181,38 @@ def worker(folder):
         return False
     started.touch(exist_ok=False)
     record("running")
-    command = ["/usr/bin/caffeinate", "-i", sys.executable, "-BS", str(ROOT / "benchmarks/lifecycle.py"),
-               "--offline", "--waves", str(waves), "--interval", str(interval), "--json", str(report)]
+    command = ["/usr/bin/caffeinate", "-i", sys.executable, "-BS", str(ROOT / "benchmarks" / driver[0]),
+               "--offline", *driver[1:], "--json", str(report)]
     result = subprocess.run(command, check=False)
-    if result.returncode or not report.is_file():
+    if result.returncode == 75:
+        record("deferred", issues=["pressure during benchmark"])
+    elif result.returncode or not verified():
         record("failed", exit_code=result.returncode)
     else:
-        record("complete" if complete(json.loads(report.read_text()), waves, interval) else "failed")
+        record("complete")
     return True
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-parent", type=Path, help="parent for a new private report directory")
-    parser.add_argument("--smoke", action="store_true", help="run just two waves to check the launcher")
-    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--output-parent", type=Path, help="parent for a new private report directory")
+    mode.add_argument("--report", type=Path, help="read a launcher's results directory without starting a run")
+    schedules = parser.add_mutually_exclusive_group()
+    schedules.add_argument("--smoke", action="store_true", help="run just two waves to check the launcher")
+    schedules.add_argument("--five", action="store_true", help="run the guarded five-writer comparison instead")
+    mode.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.report:
+        if args.smoke or args.five:
+            parser.error("--report reads the recorded schedule; omit --smoke and --five")
+        try:
+            print(json.dumps(progress(args.report), indent=2))
+        except (OSError, KeyError, ValueError, TypeError) as error:
+            raise SystemExit(f"invalid or missing endurance evidence: {error}") from error
+        return
     if not args.worker:
-        submit(args.output_parent, "smoke" if args.smoke else "day")
+        submit(args.output_parent, "five" if args.five else "smoke" if args.smoke else "day")
         return
     folder = ROOT.parent
     if ROOT.name != "snapshot" or not folder.name.startswith("twiggle-endurance-"):

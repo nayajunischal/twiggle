@@ -38,7 +38,8 @@ def require_headroom(root):
 
     issues = pressure_issues(budget(root))
     if issues:
-        raise SystemExit("Finch comparison deferred: " + ", ".join(issues))
+        print("Finch comparison deferred: " + ", ".join(issues), file=sys.stderr)
+        raise SystemExit(75)  # Temporary failure, distinct from a failed check.
 
 
 def run(cwd, env, *cmd):

@@ -14,7 +14,16 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
-from fullstack import CLI, INSTALL, child_cpu, copy_app, environment, request, run
+from fullstack import (
+    CLI,
+    INSTALL,
+    child_cpu,
+    copy_app,
+    environment,
+    request,
+    require_headroom,
+    run,
+)
 
 HOSTS = ("claude", "codex", "opencode", "codex-app", "claude", "codex")
 
@@ -36,7 +45,9 @@ def write_report(path, data):
 def server(repo, env, task=None):
     # stdin is only a fallback for cleanup on benchmark failure. Leave it
     # open during both the explicit stop and the simulated controller loss.
-    prefix = [CLI, "run", "--live", "--orphan-grace", "2", task["session"], "--"] if task else []
+    require_headroom(repo)
+    prefix = [CLI, "run", "--level", "preview", "--services", "none",
+              "--orphan-grace", "2", task["session"], "--"] if task else []
     command = [*prefix, "node", "server.js", "--until-eof"]
     with subprocess.Popen(command, cwd=repo, env=dict(env, PORT="0", FINCH_DB=":memory:"),
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
@@ -142,9 +153,13 @@ def exercise(repo, env, args):
         subprocess.run(["git", "update-ref", "--stdin"], cwd=repo, env=env, input=updates,
                        text=True, check=True, timeout=120)
     (repo / "private.txt").write_text("protected")
+    require_headroom(repo)
     run(repo, env, *INSTALL)
-    previews = [json.loads(run(repo, env, CLI, "start", host, f"preview-{i}", "--base", "main",
-                               "--npm", "--reserve-only")) for i, host in enumerate(HOSTS[:2])]
+    previews = []
+    for i, host in enumerate(HOSTS[:2]):
+        require_headroom(repo)
+        previews.append(json.loads(run(repo, env, CLI, "start", host, f"preview-{i}", "--base", "main",
+                                       "--npm", "--reserve-only")))
     saved, rows = {}, []
     slowest = {label: {} for label in clients}
     with ExitStack() as stack, ThreadPoolExecutor(len(HOSTS)) as pool:
@@ -204,8 +219,10 @@ def exercise(repo, env, args):
         if not all((repo / ".git" / ref).is_file() for ref in seeded):
             raise RuntimeError("Expected loose branches throughout the rotation")
     home = repo / ".git/twiggle"
-    if (final["live"] or final["available"] != 8 or final["usage"]["processes"] or final["usage"]["scan"] != "ok"
+    if (final["live"] or final["queue"] or final["available"] != 8
+            or final["usage"]["processes"] or final["usage"]["scan"] != "ok"
             or any(home.glob("run-*")) or any(home.glob("*.ticket")) or (repo / "private.txt").read_text() != "protected"
+            or len(saved) != args.waves * len(HOSTS) * len(clients) or len(set(saved.values())) != len(saved)
             or dict(line.split() for line in heads.splitlines()) != saved):
         raise RuntimeError("Incomplete cleanup or lost work")
     latency = summary(rows, clients)

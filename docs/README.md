@@ -92,7 +92,7 @@ every participating writer following the lease protocol.
 | 9.6.5. Resource optimization | Measured offline | [Five blocked commands](../benchmarks/README.md#five-blocked-commands): 26% less child CPU, flat RSS. [Queue backoff and idle retention](architecture.md#scheduled-admission) protect existing work. |
 | 9.6.6. Service isolation | Passed on native disposable engines | [PostgreSQL, Redis and two concurrent workers](../benchmarks/README.md#native-service-isolation): four jobs, 16 cross-access denials, independent revocation and fresh replacement. |
 | 9.7. Five-writer comparison | Source control passed; guarded rerun deferred | [Historical two-preview comparison](pilot.md#five-writer-fixture-results): 25.374 s fresh Git, 9.958 s Twiggle. [Source-only control](pilot.md#guarded-comparison-and-source-only-control): 0.939 s and 3.224 s. |
-| 9.8. Development day | Short rehearsal passed; eight hours pending | [49 compressed waves](pilot.md#rehearsal-result) preserved 294 commits. [First paced attempt](pilot.md#interrupted-eight-hour-attempt) interrupted after 11 waves. [Independent launcher](../benchmarks/endurance.py). |
+| 9.8. Development day | Independent run in progress on `aac7a5d` | [49 compressed waves](pilot.md#rehearsal-result) preserved 294 commits. [First paced attempt](pilot.md#interrupted-eight-hour-attempt) interrupted after 11 waves. [Read-only report and acceptance criteria](pilot.md#repeatable-endurance-check). |
 | 10. Distribution | Planned | Package the portable skill and CLI, document installation and upgrades, and validate clean installs. |
 
 ### Remaining validation

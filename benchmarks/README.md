@@ -24,7 +24,11 @@ normal coding prompt use the pool from a chat that started on `main`?
 [five-writer comparison](../docs/pilot.md#five-writer-fixture-results)
 using the large Finch fixture with session tickets. The
 [endurance check](../docs/pilot.md#repeatable-endurance-check) runs
-the same 49 waves on a compressed or eight-hour schedule.
+the same 49 waves on a compressed or eight-hour schedule. Use
+`python3 benchmarks/endurance.py --report DIRECTORY` to check a
+macOS launcher run without starting a new job. `--five` schedules the
+[guarded five-writer comparison](../docs/pilot.md#guarded-comparison-and-source-only-control)
+instead of an endurance run.
 
 How much work does Twiggle save when five agents share a clone and two need live
 previews? This runs real Git, npm, Node.js and SQLite processes against

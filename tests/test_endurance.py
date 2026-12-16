@@ -27,6 +27,13 @@ class Endurance(unittest.TestCase):
     def state(self):
         return json.loads((self.folder / "state.json").read_text())["status"]
 
+    @staticmethod
+    def sample(number):
+        return {"wave": number, "client": "current", "acquire_ms": 125, "release_ms": 85,
+                "acquire_writers_ms": [120] * 6, "release_writers_ms": [80] * 6,
+                "pressure": {"cpu": False, "memory": True, "disk": False},
+                "child_cpu_s": 2, "wave_s": 1, "rss_kib": 1024, "pool_allocated_kib": 4000}
+
     def test_wait_is_bounded_and_never_runs_the_fixture_under_pressure(self):
         with patch.object(orchestration, "budget", return_value={"pressure": {"memory": None}}), \
                 patch.object(endurance.subprocess, "run") as launch:
@@ -52,5 +59,72 @@ class Endurance(unittest.TestCase):
         day = {"samples": [{"wave": i + 1} for i in range(49)], "available": 8, "saved_branches": 294,
                "writers": 6, "elapsed_s": 28801, "interval_s": 600}
         self.assertTrue(endurance.complete(day, 49, 600))
-        for field, value in (("elapsed_s", 97), ("interval_s", 2), ("available", 7), ("saved_branches", 293)):
+        for field, value in (("elapsed_s", 97), ("elapsed_s", float("inf")), ("interval_s", 2),
+                             ("available", 7), ("saved_branches", 293)):
             self.assertFalse(endurance.complete({**day, field: value}, 49, 600))
+
+    def test_report_uses_only_consistent_final_evidence(self):
+        data = {"samples": [self.sample(i + 1) for i in range(49)], "available": 8, "saved_branches": 294,
+                "writers": 6, "elapsed_s": 97, "interval_s": 2, "orphan_s": 2.3}
+        write_report(self.folder / "day.json", data)
+        state = self.folder / "state.json"
+        write_report(state, dict(self.source, status="complete"))
+        with self.assertRaisesRegex(ValueError, "schedule"):
+            endurance.progress(self.folder)
+        # Model the final file appearing just before the launcher confirms it.
+        write_report(self.folder / "day.json", dict(data, elapsed_s=28801, interval_s=600))
+        write_report(state, dict(self.source, status="running"))
+        self.assertFalse(endurance.progress(self.folder)["verified_day"])
+        write_report(state, dict(self.source, status="complete", revision="another"))
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            endurance.progress(self.folder)
+        write_report(state, dict(self.source, status="complete"))
+        result = endurance.progress(self.folder)
+        self.assertTrue(result["verified_day"])
+        self.assertEqual(result["latency"]["wave_s"]["n"], 49)
+        self.assertEqual(result["pressure_samples"]["memory"], 49)
+        smoke = dict(self.source, schedule="smoke")
+        write_report(self.folder / "source.json", smoke)
+        write_report(state, dict(smoke, status="complete"))
+        write_report(self.folder / "smoke.json", dict(data, samples=data["samples"][:2], saved_branches=12))
+        self.assertFalse(endurance.progress(self.folder)["verified_day"])
+
+    def test_report_detects_duplicate_checkpoint_commits_and_keeps_receipts_private(self):
+        row = self.sample(1)
+        commits = {f"batch-current-1-{i}": f"{i+1:040x}" for i in range(6)}
+        write_report(self.folder / "state.json", dict(self.source, status="running"))
+        partial = self.folder / "day.json.partial"
+        data = {"completed_waves": 1, "samples": [row], "elapsed_s": 1.5, "commits": commits}
+        write_report(partial, data)
+        result = endurance.progress(self.folder)
+        self.assertFalse(result["verified_day"])
+        self.assertEqual(result["checkpoint_commits"], 6)
+        self.assertNotIn("batch-current", json.dumps(result))
+        commits["batch-current-1-0"] = commits["batch-current-1-1"]
+        write_report(partial, data)
+        with self.assertRaisesRegex(ValueError, "branch map"):
+            endurance.progress(self.folder)
+
+    def test_guarded_comparison_never_replays_a_partially_started_run(self):
+        write_report(self.folder / "source.json", dict(self.source, schedule="five"))
+        with patch.object(orchestration, "budget", return_value={"pressure": {"memory": False}}), \
+                patch.object(endurance.subprocess, "run") as launch:
+            launch.return_value.returncode = 75
+            self.assertTrue(endurance.worker(self.folder))
+            self.assertEqual(self.state(), "deferred")
+            self.assertIn("--offline", launch.call_args.args[0])
+            self.assertIn("--resources", launch.call_args.args[0])
+            self.assertTrue(endurance.worker(self.folder))
+            launch.assert_called_once()
+
+    def test_source_only_or_incomplete_data_cannot_confirm_live_comparison(self):
+        data = json.loads((ROOT / "benchmarks/pilot-source-five-macos.json").read_text())
+        self.assertFalse(endurance.comparison_complete(data))
+        data.update(workload="guarded", live_per_wave=2)
+        self.assertFalse(endurance.comparison_complete(data))
+        for run in data["resources"]:
+            for row in run["waves"]:
+                row["dependency_files"] = 100
+        self.assertTrue(endurance.comparison_complete(data))
+        data["runs"][-1]["waves"].pop()
+        self.assertFalse(endurance.comparison_complete(data))
