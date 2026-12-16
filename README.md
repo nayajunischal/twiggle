@@ -1,6 +1,8 @@
-<img src="skills/twiggle/assets/twiggle.svg" alt="Twiggle squirrel with a terminal and branching twig" width="150" height="100" align="right">
 
 # Twiggle
+
+<img src="skills/twiggle/assets/twiggle.svg" alt="Twiggle squirrel with a terminal and branching twig" width="120" height="90" align="right">
+
 
 Twiggle gives each coding agent a **private Git worktree and branch** while
 you keep your own checkout. When a task finishes, its branch stays in Git.
