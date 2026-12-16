@@ -44,9 +44,20 @@ alignment](cli.md#python-alignment). A launched host inherits the approved
 omissions. An existing chat keeps its shell: use `twiggle run` for tests
 so that the settings used for matching also reach the child process.
 
-Keep the conversation for follow-up edits. Ask the agent to check its
-existing lease before continuing and release it once the work is preserved.
-`work` has no attached launcher, so closing the chat won't clean up.
+Keep the conversation for follow-up edits. The personal rule and skill
+tell the agent how to act without a workspace reminder:
+
+| You say | Expected behavior |
+| --- | --- |
+| “Explain this validation rule.” | Read only. No new slot. |
+| “Add a failing test. Leave it for review.” | Reserve once, test in that worktree and retain the draft. |
+| “Now fix it and rerun the test.” | Verify the same reservation and continue there. |
+| “Looks good. Commit your changes. That's all.” | Commit only the authorized work, verify the task is clean and idle, then release and report the outcome. |
+| “We're done.” with unsaved changes | Keep the draft. Don't commit or discard it to free the slot. |
+
+This is agent behavior, not a timer or a cleanup hook. `work` has no
+attached launcher, so closing the chat won't clean up.
+
 If a tool truncated the receipt, the agent can run `twiggle current` again
 in the same chat. A public slot ID is never a lease. If the chat is lost
 or the client supplies no session ID, use [interactive recovery](use-cases.md#lost-chat-receipt)
@@ -88,9 +99,10 @@ Without the conditional rule, explicitly ask the client to use Twiggle.
 
 Keep the dedicated Twiggle checkout at the same physical path. After
 finishing running commands, fast-forward its clean branch to the reviewed
-revision. From that checkout, run `./twiggle setup --check`, then
-`twiggle setup --check` through your normal PATH. Restart open dashboards
-and use fresh chats for new tasks.
+revision. Run `./twiggle setup --check`. If it reports `Update`, run
+`./twiggle setup` once to refresh intact older instruction blocks. An
+edited block requires manual review. Check `twiggle setup --check` through
+your normal PATH. Restart open dashboards and use fresh chats for new tasks.
 
 `setup` links to the resolved skill directory. If you need to relocate
 it, use the old checkout's `./twiggle setup --remove` before moving,

@@ -53,8 +53,8 @@ and exit. For scripts use `status --json` or `doctor --json`.
 
 | Command | Behavior |
 | --- | --- |
-| `setup` | Link this skill and append a marked, conditional block to [personal instructions](agent-launchers.md#use-an-existing-chat). Prints the destinations. Safe to repeat. |
-| `setup --check` | Read-only. Prints `Ready` or `Absent` per destination; exits 1 if incomplete or conflicting. |
+| `setup` | Link this skill and install a marked, conditional block in [personal instructions](agent-launchers.md#use-an-existing-chat). Updates an intact earlier rule in place. Refuses edited blocks. Safe to repeat. |
+| `setup --check` | Read-only. Prints `Ready`, `Update` (older rule) or `Absent` per destination; exits 1 if incomplete, outdated or conflicting. |
 | `setup --remove` | Unlink matching skill symlinks and remove intact rule blocks. Conflicting links or edited blocks require manual review. |
 | `enable` / `disable` | Set `twiggle.enabled` in local Git config for this clone and its worktrees. Returns `enabled`, `scope` and `root`. Existing reservations survive. |
 | `align show` / `align set NAME...` / `align remove` | Inspect, replace or remove the clone's [Python alignment](#python-alignment). Independent of chat routing. |

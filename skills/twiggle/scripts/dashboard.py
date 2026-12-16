@@ -186,7 +186,8 @@ def agent_guide(reg, enabled):
     yield "Chat setup", "Claude Code, Codex CLI, Codex App and OpenCode"
     paths = integration.setup(check=True)
     for path, ready in paths.items():
-        yield "Ready" if ready else "Missing", path.replace(str(Path.home()), "~", 1)
+        label = "Update" if ready is None else "Ready" if ready else "Missing"
+        yield label, path.replace(str(Path.home()), "~", 1)
     if not all(paths.values()):
         yield "Install", "Run twiggle setup to link the skill and add personal instructions."
     yield "", ""

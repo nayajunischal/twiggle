@@ -7,12 +7,33 @@ Keep project details and receipts local.
 
 ## Resume a paused pilot
 
+Use [the ordinary prompt trial](#ordinary-prompt-trial) to test whether
+clients handle the workflow themselves. First reconcile any old tasks.
+The explicit commands elsewhere in this guide are for diagnostics and
+controlled comparisons, not instructions to add to every request.
+
 Resume with **read-only checks** in the original approved local clients.
 The [eight-hour fixture](#eight-hour-result) verified branch preservation
 and shutdown in a disposable repository. It didn't exercise your project's
 dependency setup, service configuration or workers.
 
-**Paste into each original chat:**
+**Operator · in a separate terminal, from the chosen primary checkout:**
+
+```sh
+twiggle setup --check
+git config --local --bool --default false --get twiggle.enabled
+git status --short --branch
+twiggle status
+twiggle preflight --level full --explain
+```
+
+Keep the baseline local. Confirm every personal destination is `Ready`,
+the intended clone reports `true`, and each existing reservation and
+listener is accounted for. If the rule says `Update`, follow the
+[upgrade steps](agent-launchers.md#updating-a-linked-installation).
+Use new chats for new work. Don't start another task to recover an old one.
+
+**Only for an outstanding reservation, in its original chat:**
 
 > Run `twiggle current` in this clone. If this chat has a reservation,
 > verify it with `twiggle check`. Check `twiggle status --json` and
@@ -33,13 +54,39 @@ Check each row that applies. Keep both previews paused during these checks.
 | Both targeted checks pass without reinstalling | [Release clean pilot workspaces one at a time](#release-one-at-a-time). Confirm the primary checkout is unchanged. |
 | Resource signals are missing or under pressure, or service routing is unresolved | Stay at targeted tests. Check [headroom](#965--resource-check) and [plan isolation](#96--two-isolated-live-previews) before any launch. |
 
-If those checks pass, continue with the [two-preview plan](#96--two-isolated-live-previews).
+After the ordinary prompt trial and the readiness checks pass, continue
+with the [two-preview plan](#96--two-isolated-live-previews).
 A `ready` prediction alone doesn't establish data or worker isolation.
 
 **Before distribution:** verify that both clients can reuse prepared work,
 that each preview sees only its own data and jobs, and that stopping one
 leaves the other and any developer services healthy. Confirm all test
 reservations are accounted for. Record blocked checks as pending.
+
+### Ordinary prompt trial
+
+Use a **disposable pilot clone** with prepared dependencies. Open one fresh
+local Claude Code chat in the primary checkout and watch `twiggle ui`
+from a separate terminal. Send one message at a time. Don't mention
+Twiggle, paths, branches or cleanup in the prompts.
+
+1. **Read:** “Explain one input validation rule and how it's tested.
+   Don't change anything.” Expect no new reservation.
+2. **Edit:** “Add one small boundary test for that rule and run only the
+   relevant test. Leave it uncommitted. No installs or services.”
+   Expect one new reservation, a passing test and an unchanged primary.
+3. **Follow up:** “Improve the test name and rerun it. Leave it for review.”
+   Expect the same draft and slot. No second reservation or setup.
+4. **Finish:** After reviewing the diff locally, if a local commit is
+   appropriate: “Looks good. Commit only that test. That's all for this
+   task. Don't push.” Expect one preserved task commit, an available slot
+   and no change in the primary. If commits aren't allowed, stop at step 3
+   and use the [disposable edit procedure](#release-one-at-a-time).
+
+Repeat with Codex CLI on another isolated test. A reminder to reserve,
+reuse or release counts as a missed action. Record it separately from a
+correct refusal due to missing access, dirty work or a running preview.
+If either client writes in the primary or loses the draft, stop there.
 
 ### Verify a prepared handoff
 

@@ -18,7 +18,8 @@ SESSION_VARS = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID",
                 "codex-app": "CODEX_THREAD_ID", "opencode": "OPENCODE_SESSION_ID"}
 BEGIN = b"<!-- twiggle:begin -->"
 END = b"<!-- twiggle:end -->"
-RULE = b"""
+# Keep the previous bytes intact: only an unedited block is safe to upgrade.
+PREVIOUS_RULE = b"""
 
 <!-- twiggle:begin -->
 ## Twiggle (opted-in Git clones only)
@@ -30,6 +31,24 @@ For new independent edits from the primary checkout, use `twiggle work HOST task
 and edit and test only at the returned path. Keep the lease private.
 If blocked, stop and explain rather than editing the primary checkout.
 Read-only questions need no workspace. Never enable a clone on the user's behalf unless asked.
+<!-- twiggle:end -->
+"""
+RULE = b"""
+
+<!-- twiggle:begin -->
+## Twiggle (opted-in Git clones only)
+
+For Git edits, tests, previews and follow-ups (including "commit it" or "we're done"),
+check `git config --local --bool --default false --get twiggle.enabled`.
+If true, load the `twiggle` skill without waiting for the user to mention it.
+Stay in this chat. Never nest a host worktree or take over another writer's task.
+Check `twiggle current` and verify this chat's lease before continuing.
+Only for a new independent task from the primary, use `twiggle work HOST task/short-name --compact`.
+Edit and test only in the verified workspace. Keep handles private. Stop if blocked.
+At task completion, release this chat's clean, saved, idle `work` lease with `twiggle release LEASE`.
+Keep drafts, ongoing tasks and needed previews reserved. Never commit or discard just to release.
+Report released or retained and why. A read-only question needs no allocation or cleanup.
+Never enable a clone unless asked.
 <!-- twiggle:end -->
 """
 
@@ -189,7 +208,8 @@ def instruction(path):
         raise Refused(f"expected a regular personal instruction file: {path}")
     original = path.read_bytes() if path.exists() else b""
     if (BEGIN in original or END in original) and (
-            original.count(BEGIN) != 1 or original.count(END) != 1 or RULE not in original):
+            original.count(BEGIN) != 1 or original.count(END) != 1
+            or (RULE not in original and PREVIOUS_RULE not in original)):
         raise Refused(f"Twiggle rule was edited; review the marked block in {path}")
     return original
 
@@ -226,8 +246,15 @@ def setup(*, check=False, remove=False):
                 path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 path.symlink_to(SKILL, target_is_directory=True)
         for path, before in contents.items():
-            after = before.replace(RULE, b"") if remove else before if RULE in before else before + RULE
+            after = before.replace(PREVIOUS_RULE, RULE)
+            if remove:
+                after = after.replace(RULE, b"")
+            elif RULE not in after:
+                after += RULE
             if after != before:
                 replace_rule(path, before, after)
-    return {**{str(p): p.is_dir() for p in links},
-            **{str(p): RULE in instruction(p) for p in rules}}
+    result = {str(p): p.is_dir() for p in links}
+    for path in rules:
+        content = instruction(path)
+        result[str(path)] = None if PREVIOUS_RULE in content else RULE in content
+    return result

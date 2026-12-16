@@ -118,12 +118,18 @@ file independently. You may still need to resolve conflicts when merging.
 
 **Follow up in the original chat**
 
-> Show me the diff and rerun the test in the same workspace.
+> Show me the diff and rerun the test.
 
 **After review**, send this to each chat when you're ready to save its work:
 
-> Commit only your changes on the task branch. If the workspace is clean,
-> release it and report the branch and commit. Don't merge or push.
+> Looks good. Commit just your changes. That's all for this task.
+> Don't merge or push.
+
+The agent should return its clean workspace without a separate reminder.
+Check `twiggle status` after each chat finishes: the other chat's draft
+should stay reserved. If the agent keeps a workspace, it should say why.
+This depends on the client following the skill. Closing the chat alone
+doesn't signal that the task is finished.
 
 ### What the agent does behind the scenes
 

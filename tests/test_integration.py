@@ -64,6 +64,42 @@ class ChatRouting(RepoCase):
         self.assertIn("modified", file.read_text())
         self.assertTrue(other.is_symlink())
 
+    def test_upgrade_only_replaces_the_intact_legacy_block(self):
+        path = self.home / ".claude/CLAUDE.md"
+        path.parent.mkdir()
+        old = b"""
+
+<!-- twiggle:begin -->
+## Twiggle (opted-in Git clones only)
+
+Before editing for a coding task in Git, check `git config --local --bool --default false --get twiggle.enabled`.
+Only if true, load the `twiggle` skill even for ordinary build/fix requests.
+Use the existing chat. Check its existing lease first; never nest a host worktree.
+For new independent edits from the primary checkout, use `twiggle work HOST task/short-name`
+and edit and test only at the returned path. Keep the lease private.
+If blocked, stop and explain rather than editing the primary checkout.
+Read-only questions need no workspace. Never enable a clone on the user's behalf unless asked.
+<!-- twiggle:end -->
+"""
+        prefix, suffix = b"Keep this rule.\r\n", b"\nLater notes"
+        original = prefix + old + suffix
+        edited = original.replace(b"Keep the lease", b"Keep my lease")
+        path.write_bytes(edited)
+        self.setup_cli(fail=True)
+        self.assertEqual(path.read_bytes(), edited)
+        path.write_bytes(original)
+        self.assertIn("Update", self.setup_cli("--check", fail=True).stdout)
+        self.assertEqual(path.read_bytes(), original)
+        self.setup_cli()
+        self.setup_cli("--check")
+        self.assertEqual(path.read_bytes().count(b"twiggle:begin"), 1)
+        self.assertIn(b"twiggle release", path.read_bytes())
+        self.setup_cli("--remove")
+        self.assertEqual(path.read_bytes(), prefix + suffix)
+        path.write_bytes(original)
+        self.setup_cli("--remove")
+        self.assertEqual(path.read_bytes(), prefix + suffix)
+
     def test_work_respects_an_explicit_handoff(self):
         self.cli("enable")
         handoff = self.acquire("borrowed", "--handoff")

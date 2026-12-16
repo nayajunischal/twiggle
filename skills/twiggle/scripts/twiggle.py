@@ -928,7 +928,10 @@ def main():
 
         paths = setup(check=args.check, remove=args.remove)
         for path, installed in paths.items():
-            print(f"{'Ready' if installed else 'Absent':<8} {path}")
+            state = "Update" if installed is None else "Ready" if installed else "Absent"
+            print(f"{state:<8} {path}")
+        if None in paths.values():
+            print("Run twiggle setup to update the existing personal rules, then open a fresh chat.")
         if all(paths.values()):
             print("Open a new chat after running twiggle enable in a chosen clone.")
         return int(args.check and not all(paths.values()))

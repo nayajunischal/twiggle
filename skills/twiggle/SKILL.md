@@ -1,6 +1,6 @@
 ---
 name: twiggle
-description: In Git clones with twiggle.enabled=true, use before editing for ordinary feature, fix, refactor and test requests, even when Twiggle is not mentioned. Also use for explicit Twiggle worktree, preflight, setup, preview and cleanup requests. Reuse prepared workspaces across agents. Skip allocation for read-only questions.
+description: In Git clones with twiggle.enabled=true, manage workspace selection, checks and release for ordinary edits, tests, previews and follow-ups like "commit it" or "we're done", even when Twiggle is not mentioned. Also use for explicit Twiggle worktree, preflight, setup, preview and cleanup requests. Skip allocation for read-only questions.
 ---
 
 # Twiggle
@@ -24,6 +24,22 @@ To diagnose latency, put `--timings` before the command. Compare the
 Keep the full stderr private; it may include a handle or host output.
 
 ## A normal request in an open chat
+
+Decide from the user's goal. Handle workspace bookkeeping yourself, without
+asking the user to repeat commands. These rules apply to your own `work`
+reservation, not another agent's workspace or a launcher session.
+
+| Intent | Action |
+| --- | --- |
+| Explain, inspect, review | Read only. For a draft, verify the existing receipt first. Don't allocate or release. |
+| Fix, build, test or preview | Verify an existing lease or reserve once for a new task. Use the smallest check. Don't start services for a unit test. |
+| Adjust it, rerun, commit it | Verify the same task, branch and path. Never allocate a replacement for a missing draft. Commit only when authorized. |
+| Leave it for review, keep it running, continue later | Retain the lease. Report the reason. |
+| Task finished, including a final authorized commit or a completed test-only task | Follow **Finish or resume** before answering. Release when saved, clean and idle unless the user needs the workspace. |
+
+Ending a turn isn't evidence of completion. “We're done” doesn't authorize
+a commit, discarding changes or closing a needed preview. A commit halfway
+through a larger request isn't the end of that request.
 
 Stay in this conversation. Do not launch another agent. For an ordinary
 request like “Fix checkout validation and add a test”:
@@ -139,7 +155,9 @@ from workspace reuse alone.
 3. On a resumed managed task run `twiggle check LEASE` before writing. Check the
    returned branch and path against the task. If the lease is invalid, stop using that
    path immediately, even if it exists. Recover from the preserved task branch.
-4. For new independent edits, use `twiggle acquire task/short-name --owner tool:session-id`.
+4. Only for an explicit manual or scripted allocation outside ordinary chat routing,
+   use `twiggle acquire task/short-name --owner tool:session-id`. In an opted-in chat
+   use `work` above instead; never run both.
    Preview a local allocation with `plan "short description" --base REF`.
    `--task TEXT` applies that hint to `acquire` or `start`. A terminal
    `start` without explicit preferences uses its prompt. Check the inferred
@@ -325,7 +343,11 @@ needed, keep the lease. Never commit, push or discard changes just to make relea
 For a task attached through `start` or `resume`, let the coordinator release it
 after host exit. Only the person who has confirmed an external or interrupted
 writer has stopped should use `pause LEASE --closed`. This does not kill a process.
-When work is safely preserved and no host is attached, run `twiggle release LEASE`. It leaves a named branch
+For a finished chat task, recheck ownership, the branch, worktree status and
+running commands. If uncertain, keep the reservation and report the blocker.
+When work is safely preserved and no host is attached, run `twiggle release LEASE`
+from the primary checkout without waiting for a separate cleanup prompt.
+Report release only on success. It leaves a named branch
 and returns the clean pool directory, or restores the explicitly borrowed checkout.
 After release, do not write to that path, even from a resumed session.
 

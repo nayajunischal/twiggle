@@ -55,6 +55,8 @@ def exercise(home, previous):
     run(cli, "enable")
     ticket = json.loads(run(cli, "work", "codex", "task/install", "--compact"))
     revision = install("HEAD") if previous else first
+    if previous:
+        run(cli, "setup")
     run(cli, "setup", "--check")
     run(cli, "--brief")
     receipt = json.loads(run(cli, "current"))
