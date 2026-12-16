@@ -8,6 +8,8 @@ explains why the CLI now looks up one task branch at a time.
 
 ## Final comparison
 
+![Six-writer medians for acquisition, release and inspection against the Phase 8.6 targets.](../docs/performance-latency.svg)
+
 [Six-writer results](performance-final-macos.json) · [Uncached inspection](performance-final-inspection-macos.json)
 · [Reproduce](#reproduce)
 
@@ -62,6 +64,8 @@ load and are not six independent trials. Child CPU is the sum of user
 and system time for reaped children, so it can exceed wall time.
 
 ## Two hours of paced activity
+
+![121 six-writer batches over two hours. The largest spikes were early, during CPU pressure.](../docs/performance-endurance.svg)
 
 [Raw samples and slowest traces](performance-soak-macos.json) · [Shutdown protocol](lifecycle.md#shutdown-checks)
 
@@ -303,6 +307,8 @@ commits, checks and teardown. They do not measure model inference.
 
 ### Finch: five writers, three waves, two live previews
 
+![Median elapsed time for the 417-package, 67-package and full-stack comparisons.](../docs/performance-workloads.svg)
+
 [67 packages](performance-finch-macos.json) · [417 packages](performance-large-macos.json)
 · [Workload and resource methodology](README.md)
 
@@ -321,6 +327,8 @@ was slower. The small-fixture totals overlap across trials. Warm time is
 the median of waves two and three across all runs. APFS allocation is the
 largest sample after deduplicating fully shared files. A release keeps
 reusable files; fresh Git removes each worktree.
+
+![The 417-package workload used 71% less child CPU and 75% less dependency disk space with Twiggle.](../docs/performance-resources.svg)
 
 ### Relay: five writers, two waves, three live commands
 
@@ -368,7 +376,7 @@ historical Phase 7 run is also a separate observation, not a paired control.
 
 ## Reproduce
 
-To redraw the [README charts](../README.md#performance-at-a-glance) from
+To redraw these charts and the [eight-hour README chart](../README.md#eight-hours-with-six-writers) from
 the checked-in JSON reports, run `python3 benchmarks/charts.py` from the
 Twiggle root. This needs only the Python standard library.
 

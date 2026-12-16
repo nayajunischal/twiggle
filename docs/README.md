@@ -97,6 +97,9 @@ every participating writer following the lease protocol.
 
 ### Remaining validation
 
+- [Resume the private pilot](pilot.md#resume-a-paused-pilot) with read-only
+  ownership and readiness checks before Phase 10 distribution. Verify
+  cross-client reuse and independent shutdown in the approved local workflow.
 - Confirm effective PostgreSQL, Redis and worker routing in a separately
   approved live pilot. A successful settings check alone cannot prove data separation.
 - Run the [interactive Codex checks](agent-launchers.md#interactive-codex-checks).

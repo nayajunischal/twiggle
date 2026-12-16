@@ -5,6 +5,65 @@ project's primary checkout. Paste the quoted prompts into the named chats.
 The agents handle reservations. You watch what happens in a third terminal.
 Keep project details and receipts local.
 
+## Resume a paused pilot
+
+Resume with **read-only checks** in the original approved local clients.
+The [eight-hour fixture](#eight-hour-result) verified branch preservation
+and shutdown in a disposable repository. It didn't exercise your project's
+dependency setup, service configuration or workers.
+
+**Paste into each original chat:**
+
+> Run `twiggle current` in this clone. If this chat has a reservation,
+> verify it with `twiggle check`. Check `twiggle status --json` and
+> `twiggle preflight --level full --json`, adding `--lease LEASE` to
+> preflight for a verified reservation. Never print the lease.
+> Tell me whether the original task is accounted for, whether there are
+> unsaved edits or live commands, which setup needs review and whether
+> pressure or unknown signals block startup. Keep paths and handles local.
+> Do not allocate, edit, install, launch, stop or release anything.
+
+Check each row that applies. Keep both previews paused during these checks.
+
+| Observation | Next step |
+| --- | --- |
+| An old reservation is still held or its owner is uncertain | Reconcile it with the original chat. Preserve drafts. Use [recovery](use-cases.md#lost-chat-receipt) only for a confirmed abandoned workspace. |
+| The two chats disagree on prepared dependencies | Start with the [read-only comparison](#read-only-python-comparison). A slot needing review isn't a verified match. |
+| The setup matches but cross-client reuse is unverified | Run the [same targeted check in both clients](#verify-a-prepared-handoff). Require zero installs. |
+| Both targeted checks pass without reinstalling | [Release clean pilot workspaces one at a time](#release-one-at-a-time). Confirm the primary checkout is unchanged. |
+| Resource signals are missing or under pressure, or service routing is unresolved | Stay at targeted tests. Check [headroom](#965--resource-check) and [plan isolation](#96--two-isolated-live-previews) before any launch. |
+
+If those checks pass, continue with the [two-preview plan](#96--two-isolated-live-previews).
+A `ready` prediction alone doesn't establish data or worker isolation.
+
+**Before distribution:** verify that both clients can reuse prepared work,
+that each preview sees only its own data and jobs, and that stopping one
+leaves the other and any developer services healthy. Confirm all test
+reservations are accounted for. Record blocked checks as pending.
+
+### Verify a prepared handoff
+
+Once the original reservations are accounted for, choose one known passing
+Python test that requires no services. Supply its exact command locally.
+Send this to **Codex CLI first**, then **Claude Code** after Codex releases.
+Use a different new branch for each client.
+
+> Check `twiggle current` and stop if there's an existing reservation.
+> Use `twiggle preflight --level test --needs python --explain` with the
+> correct component key. Only proceed on a match. Reserve a new branch
+> with `twiggle work` using the same key. Verify the branch, slot and
+> Python match with `check`. Use `twiggle run --level test` with that
+> key and the prepared interpreter to run the approved test. Release
+> only if clean. Report the public slot ID, test result and install count.
+> Don't adopt, install, change settings, start services or print handles.
+
+**Pass:** Both clients used the same slot and prepared environment in
+sequence, both tests passed, neither installed anything and the slot was
+returned. Two different prepared slots demonstrate independent readiness,
+not a handoff.
+
+## Set up a new pilot
+
 | Where | What to do |
 | --- | --- |
 | Terminal 1 · Claude Code | Test the frontend, then run preview A. |

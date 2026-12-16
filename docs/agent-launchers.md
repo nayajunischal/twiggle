@@ -2,7 +2,7 @@
 
 ## Use an existing chat
 
-Use [the one-time setup](../README.md#use-your-usual-chat), then run
+Use [the one-time setup](../README.md#connect-your-agents), then run
 `twiggle enable` in the project you choose. You can also open `twiggle`,
 press **4** for Agents, then **e** and **y** to confirm. Check the clone
 shown. The setting is local to that clone and shared by its Git worktrees.
@@ -65,6 +65,24 @@ unmodified Twiggle blocks, preserving other instructions. Neither releases
 work in progress. `setup` honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
 `XDG_CONFIG_HOME` for the corresponding config files. Keep the linked
 source folder available.
+
+For manual discovery without installing a personal rule, copy or link
+the whole [skill directory](../skills/twiggle/) into your client's skill
+search path, including `scripts/`. From Twiggle's root, choose the
+destination appropriate to your client:
+
+```sh
+# Codex and OpenCode
+mkdir -p "$HOME/.agents/skills"
+ln -s "$PWD/skills/twiggle" "$HOME/.agents/skills/twiggle"
+
+# Claude Code (also discovered by OpenCode)
+mkdir -p "$HOME/.claude/skills"
+ln -s "$PWD/skills/twiggle" "$HOME/.claude/skills/twiggle"
+```
+
+Without the conditional rule, explicitly ask the client to use Twiggle.
+`work` still requires clone opt-in.
 
 ### Updating a linked installation
 

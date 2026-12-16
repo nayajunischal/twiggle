@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild the README charts from the checked-in Phase 8.6 reports."""
+"""Rebuild the README and benchmark charts from checked-in reports."""
 
 import json
 from html import escape
@@ -101,30 +101,34 @@ def latency():
                ("Operation", "Median latency", "Phase 8.5", "Phase 8.6", "Target"), rows, scale=600)
 
 
-def endurance():
-    run = report("soak")
+def endurance(name, run, heading, pressure, tick_minutes, title):
     samples = run["samples"]
     step = 768 / (len(samples) - 1)
-    elements = [text(24, 33, "Six writers per minute", bold=True)]
-    for x, color, label in ((410, MINT, "Acquire"), (544, "#bcaaff", "Release"), (672, "#ffd483", "CPU pressure")):
+    elements = [text(24, 33, heading, bold=True)]
+    for x, color, label in ((410, MINT, "Acquire"), (544, "#bcaaff", "Release"), (672, "#ffd483", f"{pressure} pressure")):
         elements += [bar(x, 22, 16, 9, color), text(x + 24, 33, label, color=color, size=16)]
     for i, row in enumerate(samples):
-        if row["pressure"]["cpu"]:
+        if row["pressure"][pressure.lower()]:
             elements.append(bar(round(72 + step * (i - 0.5), 1), 56, step, 192, "#594b2f"))
     for seconds in range(4):
         y = 248 - 56 * seconds
         elements += [bar(69, y, 774, 1, "#48635f"), text(52, y + 5, f"{seconds} s", color=MUTED, end=True)]
-    for i in range(0, len(samples), 30):
+    for i in range(0, len(samples), tick_minutes * 60 // run["interval_s"]):
         minutes = i * run["interval_s"] // 60
-        elements.append(text(round(72 + step * i) + 15, 277, f"{minutes} min", color=MUTED, end=True, size=15))
+        label = f"{minutes // 60} h" if tick_minutes == 60 else f"{minutes} min"
+        elements.append(text(round(72 + step * i) + 15, 277, label, color=MUTED, end=True, size=15))
     for key, color in (("acquire_ms", MINT), ("release_ms", "#bcaaff")):
         points = " ".join(f'{72 + i * step:.1f},{248 - row[key] * .056:.1f}' for i, row in enumerate(samples))
         elements.append(f'<polyline fill="none" stroke="{color}" stroke-width="2.5" stroke-linejoin="round" '
                         f'points="{points}"/>')
-    save("endurance", 296, "Two hours of batch acquisition and release. Shading marks CPU pressure.", elements)
+    save(name, 296, title, elements)
 
 
 if __name__ == "__main__":
     workloads()
     latency()
-    endurance()
+    endurance("endurance", report("soak"), "Six writers per minute", "CPU", 30,
+              "Two hours of batch acquisition and release. Shading marks CPU pressure.")
+    endurance("day", json.loads((HERE / "pilot-day-macos.json").read_text()),
+              "Six writers every ten minutes", "Memory", 60,
+              "Eight hours of batch acquisition and release. Shading marks memory pressure samples.")
