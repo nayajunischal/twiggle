@@ -347,13 +347,22 @@ def release(reg, token):
     path = Path(slot["path"])
     borrowed = slot.get("borrowed")
     original = slot.get("original_branch")
+    outputs = []
+    archived = None
     try:
         with processes.guard_switch(reg, path):
             info = reg.confirm_branch(key, slot)
             validate_checkout(path, info, pooled=not borrowed, verified_gitdir=slot["gitdir"],
-                              explain_ignored=True)
+                              explain_ignored=True, outputs=outputs)
         if original and resolve(path, original) != slot["original_head"]:
             raise Refused("original branch moved; inspect before restoring")
+        if outputs:
+            from artifacts import archive
+
+            archived = archive(reg.home, path, outputs, info["HEAD"])
+            # Also visible for implicit releases and a subsequent failed Git switch.
+            print(f"twiggle: preserved ignored outputs at {str(archived)!a}", file=sys.stderr)
+            validate_checkout(path, info, pooled=True, verified_gitdir=slot["gitdir"], explain_ignored=True)
     except (Refused, OSError):
         reg.finish(key, pending, slot)
         raise
@@ -376,6 +385,8 @@ def release(reg, token):
     reg.finish(key, pending, None if borrowed else slot, counts={"released": 1})
     result = {"action": "restored" if borrowed else "released", "id": key,
               "branch": slot["branch"], "commit": info["HEAD"]}
+    if archived:
+        result["output_archive"] = str(archived)
     if agent:
         try:
             agents.ticket_path(reg, agent["ticket"]).unlink(missing_ok=True)

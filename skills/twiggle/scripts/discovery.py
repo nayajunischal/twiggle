@@ -249,7 +249,7 @@ def allowed_ignored(path, relative, *, removing, managed_npm):
 
 
 def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=None, managed_npm=False,
-                      explain_ignored=False):
+                      explain_ignored=False, outputs=None):
     """Check before a branch switch or removal. Ignore only known cache artifacts."""
     if not info or "prunable" in info or "locked" in info or "bare" in info:
         raise Refused("worktree missing, locked, bare or prunable")
@@ -275,6 +275,12 @@ def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=Non
                 # Only the releasing writer gets a path, never the shared inventory.
                 detail = f": {record[3:]!a}" if explain_ignored else ""
                 if not allowed_ignored(path, relative, removing=removing, managed_npm=managed_npm):
+                    if outputs is not None and not removing and record.endswith("/"):
+                        from artifacts import output_directory
+
+                        if output_directory(path, relative):
+                            outputs.append(relative)
+                            continue
                     raise Refused("ignored files need review before reuse or removal" + detail)
                 if (path / relative).is_symlink():
                     raise Refused("linked cache needs review" + detail)

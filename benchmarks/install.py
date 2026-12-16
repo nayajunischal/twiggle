@@ -43,6 +43,8 @@ def exercise(home, previous):
         return revision
 
     run("git", "init", "-q", "-b", "main")
+    (repo / ".gitignore").write_text("build/\n")
+    run("git", "add", ".gitignore")
     run("git", "-c", "user.name=Pilot", "-c", "user.email=pilot@example.org",
         "commit", "--allow-empty", "-qm", "base")
     note = repo / "notes.txt"
@@ -54,6 +56,9 @@ def exercise(home, previous):
     run(cli, "work", "codex", "task/disabled", expected=1)
     run(cli, "enable")
     ticket = json.loads(run(cli, "work", "codex", "task/install", "--compact"))
+    build = Path(ticket["path"]) / "app/build"
+    build.mkdir(parents=True)
+    (build / "bundle").write_text("prior output")
     revision = install("HEAD") if previous else first
     if previous:
         run(cli, "setup")
@@ -62,7 +67,10 @@ def exercise(home, previous):
     receipt = json.loads(run(cli, "current"))
     if any(receipt[key] != ticket[key] for key in ("lease", "branch", "path", "id")):
         raise RuntimeError("Reservation changed during installation")
-    run(cli, "release", receipt["lease"])
+    released = json.loads(run(cli, "release", receipt["lease"]))
+    saved = Path(released["output_archive"]) / "app/build/bundle"
+    if build.exists() or saved.read_text() != "prior output":
+        raise RuntimeError("Release did not isolate the existing build")
     run(cli, "disable")
     run(cli, "demo")
     run(cli, "setup", "--remove")

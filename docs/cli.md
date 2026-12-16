@@ -524,6 +524,34 @@ The lease stays valid. Shared inventory reports omit that path. See
 [Yarn reuse](use-cases.md#reuse-a-yarn-install) or
 [TypeScript checks](use-cases.md#release-after-a-typescript-check).
 
+### Build outputs on release
+
+For managed worktrees, `release` moves whole Git-ignored directories named
+`build`, `.build`, `dist`, `target`, `out` or `coverage` at any depth
+into a new private directory under the clone's Twiggle registry. Git must
+report the directory itself as ignored. A rule ignoring only its contents
+may require review. This is preservation, not proof the files are disposable.
+The next task starts without those outputs. Borrowed checkouts are untouched.
+
+For a different output directory, confirm its purpose once and register
+its **exact** path from the repository root (no glob or trailing slash):
+
+```sh
+git config --local --add twiggle.outputDirectory 'packages/web/generated assets'
+git config --local --get-all twiggle.outputDirectory
+```
+
+Retry release in the original chat. This setting doesn't override Git's
+ignore rules. Links, special files, nested `.git` entries, unrelated
+unknown ignored files and dirty checkouts still block release.
+
+`output_archive` gives the local recovery directory; files retain their
+relative paths. The CLI also reports it on stderr for implicit release.
+Moves are same-filesystem renames, one tree at a time. If interrupted,
+inspect both the checkout and `outputs-<commit-prefix>-*` in the registry.
+Archives are outside the pool's disk totals and **not pruned by `gc`**.
+Review them locally before removing any you no longer need.
+
 ## Setup and verification
 
 ```text

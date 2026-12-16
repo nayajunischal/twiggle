@@ -351,6 +351,13 @@ Report release only on success. It leaves a named branch
 and returns the clean pool directory, or restores the explicitly borrowed checkout.
 After release, do not write to that path, even from a resumed session.
 
+On managed release Twiggle moves eligible ignored build directories into
+a private archive. If `output_archive` is returned, tell the user outputs
+were preserved and where to find them locally. Archives consume disk until
+reviewed. Never delete them or set `twiggle.outputDirectory` without approval.
+For a blocked custom output, suggest the exact clone-relative directory only
+after confirming its purpose. Don't broadly whitelist ignored files.
+
 When the coordinator knows a check or one-shot terminal turn is the last
 step, `run --release-on-success LEASE -- PROGRAM ARGS...` or
 `resume LEASE --once --prompt TEXT --release-on-success` attempts a normal
