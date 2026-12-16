@@ -67,12 +67,23 @@ def complete(data, waves, interval):
 
 def comparison_complete(data):
     """A source-only run or a partial trial must not satisfy the guarded benchmark."""
-    return (data["workload"] == "guarded" and data["sessions"] and data["packages"] == 417
+    def measured(wave):
+        # Older guarded runs had no optional pause; their entire wave was active.
+        elapsed = wave["total_s"]
+        paused = wave.get("pressure_wait_s", 0)
+        active = wave.get("active_s", elapsed)
+        return (sum(wave[k] for k in ("installed", "restored", "reused")) == 4
+                and math.isfinite(elapsed) and 0 <= paused < wave["first_check_s"] <= elapsed
+                and math.isclose(active + paused, elapsed) and wave["child_cpu_s"] > 0)
+
+    return (data.get("status") != "partial" and data["workload"] == "guarded"
+            and data["sessions"] and data["packages"] == 417
             and data["tasks_per_wave"] == 5 and data["live_per_wave"] == 2
             and [r["mode"] for r in data["runs"]] == ["git", "twiggle", "twiggle", "git", "git", "twiggle"]
             and [r["mode"] for r in data["resources"]] == ["git", "twiggle"]
             and all([w["wave"] for w in r["waves"]] == [1, 2, 3] for r in data["runs"] + data["resources"])
-            and all(w["rss_samples"] > 0 and w["dependency_files"] > 0
+            and all(measured(w) for r in data["runs"] for w in r["waves"])
+            and all(w["rss_samples"] > 0 and w["peak_child_rss_mib"] > 0 and w["dependency_files"] > 0
                     for r in data["resources"] for w in r["waves"]))
 
 
@@ -136,9 +147,9 @@ def progress(folder):
 def worker(folder):
     sys.path.insert(0, str(ROOT / "skills/twiggle/scripts"))
     sys.path.insert(0, str(ROOT / "benchmarks"))
-    from lifecycle import write_report
     from orchestration import budget
     from provisioning import pressure_issues
+    from usage import write_report
 
     state = folder / "state.json"
     started = folder / "started"

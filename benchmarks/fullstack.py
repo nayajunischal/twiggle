@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from usage import disk_usage, monitor
+from usage import disk_usage, monitor, write_report
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "examples" / "finch"
@@ -29,9 +29,10 @@ INSTALL = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
 
 
 @dataclass
-class WaitBudget:
-    """One cap across all setup and preview gates, including the resource pass."""
+class ResourceBudget:
+    """Common limits for both workflows, including the resource pass."""
     limit: int
+    setup_jobs: int = 4
     spent: float = 0.0
 
 
@@ -234,8 +235,12 @@ def wave(repo, env, managed, number, resources=None, sessions=False, source_only
         deps_cpu = child_cpu()
         setups = []
         if not source_only:
-            require_headroom(repo, wait)
-            setups = list(pool.map(prepare, tasks[:4]))
+            # Keep five leases, but bound simultaneous npm processes. Recheck
+            # headroom between batches instead of queueing all four upfront.
+            size = wait.setup_jobs if wait else 4
+            for index in range(0, 4, size):
+                require_headroom(repo, wait)
+                setups.extend(pool.map(prepare, tasks[index:min(index + size, 4)]))
         deps_cpu = child_cpu() - deps_cpu
         prepared = time.perf_counter()
         list(pool.map(edit, tasks))
@@ -332,6 +337,8 @@ def main():
     parser.add_argument("--source-only", action="store_true", help="five edits and syntax checks; no setup or previews")
     parser.add_argument("--wait-headroom", type=int, default=0, metavar="SECONDS",
                         help="total pause allowance for temporary CPU or memory pressure (0–1800)")
+    parser.add_argument("--setup-jobs", type=int, choices=(1, 2, 4), default=4,
+                        help="maximum concurrent dependency preparations in either workflow")
     parser.add_argument("--json", type=Path, help="save raw observations and median totals")
     args = parser.parse_args()
     if min(args.trials, args.waves) <= 0:
@@ -340,7 +347,17 @@ def main():
         parser.error("source-only checks never prewarm")
     if not 0 <= args.wait_headroom <= 1800:
         parser.error("expected a headroom wait of 0 to 1800 seconds")
-    wait = WaitBudget(args.wait_headroom)
+    if args.setup_jobs != 4 and (args.prewarm or args.source_only):
+        parser.error("--setup-jobs applies to the unseeded preview comparison only")
+    wait = ResourceBudget(args.wait_headroom, args.setup_jobs)
+    partial = args.json.with_name(args.json.name + ".partial") if args.json else None
+    if partial and (args.json.exists() or partial.exists()):
+        parser.error("choose a fresh --json path to preserve prior results")
+
+    def checkpoint():
+        if partial:
+            write_report(partial, dict(report, status="partial", trials=args.trials, waves=args.waves,
+                                       waited_s=round(wait.spent, 3)))
     env = environment()
     if args.offline:
         env["npm_config_offline"] = "true"
@@ -361,13 +378,14 @@ def main():
             "git": run(prime, env, "git", "--version"), "python": platform.python_version(),
             "tasks_per_wave": 5, "live_per_wave": 0 if args.source_only else 2, "runs": [],
             "workload": "source" if args.source_only else "guarded",
-            "sessions": args.sessions,
+            "sessions": args.sessions, "setup_jobs": 0 if args.source_only else args.setup_jobs,
         }
         for i in range(args.trials):
             for mode in (("git", "twiggle") if i % 2 == 0 else ("twiggle", "git")):
                 with tempfile.TemporaryDirectory(dir=root) as directory:
                     report["runs"].append(trial(Path(directory), env, mode, args.waves, args.large,
                                                 sessions=args.sessions, source_only=args.source_only, wait=wait))
+                checkpoint()
         if args.resources:
             report["resources"] = []
             for mode in ("git", "twiggle"):
@@ -376,6 +394,7 @@ def main():
                                     sessions=args.sessions, source_only=args.source_only, wait=wait)
                     report["resources"].append(metrics)
                     print(mode, metrics["waves"], file=sys.stderr)
+                checkpoint()
         if args.prewarm:
             report["prewarmed"] = []
             for _ in range(args.trials):
@@ -394,7 +413,8 @@ def main():
     report["median_totals"] = medians
     print(json.dumps(medians, indent=2))
     if args.json:
-        args.json.write_text(json.dumps(report, indent=2) + "\n")
+        write_report(args.json, report)
+        partial.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

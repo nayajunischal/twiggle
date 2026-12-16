@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "skills/twiggle/scripts"))
 import endurance
 import fullstack
 import orchestration
-from lifecycle import write_report
+from usage import write_report
 
 
 class Endurance(unittest.TestCase):
@@ -122,7 +122,7 @@ class Endurance(unittest.TestCase):
         clear = {"memory": False, "cpu": False, "disk": False}
         samples = [{"pressure": row} for row in (dict(clear, memory=True), clear,
                                                 dict(clear, cpu=True), dict(clear, cpu=True))]
-        window = fullstack.WaitBudget(3)
+        window = fullstack.ResourceBudget(3)
         with patch.object(orchestration, "budget", side_effect=samples), \
                 patch.object(time, "sleep") as pause, patch.object(time, "monotonic", side_effect=[0, 2, 7, 8]):
             fullstack.require_headroom(self.folder, window)
@@ -139,7 +139,7 @@ class Endurance(unittest.TestCase):
                     patch.object(time, "sleep") as pause, patch.object(fullstack.subprocess, "Popen") as launch, \
                     patch.object(sys, "stderr"), self.assertRaises(SystemExit), \
                     fullstack.preview(fullstack.Task("one", self.folder), {}, self.folder / "db",
-                                      fullstack.WaitBudget(60)):
+                                      fullstack.ResourceBudget(60)):
                 self.fail("unverified preview")
             pause.assert_not_called()
             launch.assert_not_called()
@@ -152,6 +152,16 @@ class Endurance(unittest.TestCase):
         for run in data["resources"]:
             for row in run["waves"]:
                 row["dependency_files"] = 100
+        self.assertFalse(endurance.comparison_complete(data))
+        for run in data["runs"]:
+            for row in run["waves"]:
+                row["installed"] = 4
         self.assertTrue(endurance.comparison_complete(data))
+        wave = data["runs"][0]["waves"][0]
+        wave["pressure_wait_s"] = wave["first_check_s"] / 2
+        self.assertFalse(endurance.comparison_complete(data))
+        wave["active_s"] = wave["total_s"] - wave["pressure_wait_s"]
+        self.assertTrue(endurance.comparison_complete(data))
+        self.assertFalse(endurance.comparison_complete(dict(data, status="partial")))
         data["runs"][-1]["waves"].pop()
         self.assertFalse(endurance.comparison_complete(data))

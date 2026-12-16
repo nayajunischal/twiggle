@@ -1,6 +1,7 @@
 """Separate resource pass: sample descendant RSS and count dependency allocation."""
 
 import ctypes
+import json
 import os
 import struct
 import subprocess
@@ -8,6 +9,21 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+
+def write_report(path, data):
+    """A lost writer must not leave a half-written checkpoint or final report."""
+    with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+        pending = Path(stream.name)
+        try:
+            json.dump(data, stream, indent=2)
+            stream.write("\n")
+            stream.flush()
+            pending.replace(path)
+        finally:
+            pending.unlink(missing_ok=True)
 
 
 def sample_rss():

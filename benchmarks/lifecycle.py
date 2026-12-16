@@ -12,7 +12,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import TemporaryDirectory
 
 from fullstack import (
     CLI,
@@ -24,21 +24,9 @@ from fullstack import (
     require_headroom,
     run,
 )
+from usage import write_report
 
 HOSTS = ("claude", "codex", "opencode", "codex-app", "claude", "codex")
-
-
-def write_report(path, data):
-    """A lost writer must not leave a half-written checkpoint or final report."""
-    with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
-        pending = Path(stream.name)
-        try:
-            json.dump(data, stream, indent=2)
-            stream.write("\n")
-            stream.flush()
-            pending.replace(path)
-        finally:
-            pending.unlink(missing_ok=True)
 
 
 @contextmanager
