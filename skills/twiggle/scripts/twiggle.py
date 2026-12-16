@@ -769,20 +769,11 @@ def allocation_options(group):
 
 
 def main():
-    if len(sys.argv) == 1:
-        from welcome import interactive, show
-
-        if interactive():
-            from dashboard import open_ui
-
-            return open_ui(".", sample, doctor, home=True)
-        show()
-        return 0
-
-    parser = argparse.ArgumentParser(prog="twiggle", description=__doc__)
+    parser = argparse.ArgumentParser(prog="twiggle", description=__doc__,
+                                     epilog="Run twiggle without a command for a brief inline overview.")
     parser.add_argument("-C", dest="directory", default=".", help="target Git checkout")
     parser.add_argument("--timings", action="store_true", help="report command, child and lock timings on stderr")
-    commands = parser.add_subparsers(dest="action", required=True)
+    commands = parser.add_subparsers(dest="action")
     commands.add_parser("demo", help="try two tasks in a disposable offline repository")
     commands.add_parser("ui", help="open the interactive terminal dashboard")
     setup = commands.add_parser("setup", help="link the skill and install conditional personal agent instructions")
@@ -900,9 +891,14 @@ def main():
     cleanup.add_argument("--remove", metavar="ID")
     cleanup.add_argument("--apply", action="store_true", help="retire eligible idle slots")
     args = parser.parse_args()
-    if args.action == "ui":
+    if args.action in (None, "ui"):
         if args.timings:
             parser.error("use --timings status for a single dashboard sample")
+        if args.action is None:
+            from welcome import show
+
+            show(args.directory)
+            return 0
         from dashboard import open_ui
 
         return open_ui(args.directory, sample, doctor)

@@ -3,7 +3,6 @@
 import io
 import os
 import time
-import unicodedata
 from contextlib import redirect_stdout, suppress
 from pathlib import Path
 
@@ -11,6 +10,7 @@ import integration
 import welcome
 from discovery import Refused
 from registry import Registry
+from welcome import cells, clean, fit
 
 MENU = (
     ("Worktrees", "Branches, agents and previews"),
@@ -21,29 +21,6 @@ MENU = (
 )
 HOSTS = {"claude": "Claude Code", "codex": "Codex CLI", "codex-app": "Codex App", "opencode": "OpenCode"}
 ERRORS = (Refused, OSError, ValueError, KeyError)
-
-
-def clean(text):
-    # A checkout path can contain terminal controls, line breaks and surrogate escapes.
-    return "".join(c if c.isprintable() else "?" for c in str(text))
-
-
-def cells(text):
-    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1
-               for c in text)
-
-
-def fit(text, width):
-    text = clean(text)
-    if cells(text) <= width:
-        return text
-    end = 0
-    for char in text:
-        width -= cells(char)
-        if width < 1:
-            break
-        end += 1
-    return text[:end] + "…"
 
 
 def wrap(text, width):
@@ -181,7 +158,7 @@ class Dashboard:
         self.updated = 0
         self.error = ""
         self.bold, self.muted = curses.A_BOLD, curses.A_DIM
-        self.mint = self.leaf = self.warn = self.bold
+        self.accent = self.warm = self.warn = self.bold
         self.selected = curses.A_REVERSE | self.bold
         with suppress(curses.error):
             curses.curs_set(0)
@@ -192,11 +169,11 @@ class Dashboard:
                 curses.use_default_colors()
         if curses.has_colors() and not os.getenv("NO_COLOR"):
             with suppress(curses.error):
-                mint, leaf, gold = (86, 155, 221) if curses.COLORS >= 256 else (6, 2, 3)
-                for pair, fg in enumerate((mint, leaf, gold), 1):
+                colors = (welcome.GOLD, welcome.ORANGE, 203) if curses.COLORS >= 256 else (3, 3, 1)
+                for pair, fg in enumerate(colors, 1):
                     curses.init_pair(pair, fg, -1)
-                curses.init_pair(4, 0, mint)
-                self.mint, self.leaf, self.warn = (curses.color_pair(i) for i in range(1, 4))
+                curses.init_pair(4, 0, colors[0])
+                self.accent, self.warm, self.warn = (curses.color_pair(i) for i in range(1, 4))
                 self.selected = curses.color_pair(4) | self.bold
 
     def put(self, y, x, text, style=0, width=None):
@@ -206,33 +183,32 @@ class Dashboard:
             with suppress(self.keys.error):
                 self.screen.addstr(y, self.left + x, fit(text, min(width or remaining, remaining)), style)
 
-    def home(self, blink):
-        top = max(0, (self.height - 16) // 2)
-        wide = self.width >= 57
-        x = max(0, (self.width - (57 if wide else 38)) // 2)
-        for i, pixels in enumerate(welcome.SPROUT):
-            self.put(top + i, x, "███▀▀██▀▀███" if blink and i == 4 else pixels,
-                     self.leaf if i < 3 else self.mint)
-            title = welcome.WORDMARK if wide else ("", "twiggle", "", "Git worktrees", "for parallel agents", "", "")
-            self.put(top + i, x + 16, title[i], self.bold if i < 5 else self.muted)
+    def home(self):
+        top = (self.height - 12) // 2
+        x = max(0, (self.width - 53) // 2)
+        for i, pixels in enumerate(welcome.FORK):
+            self.put(top + i, x, pixels, self.accent if i < 2 else self.warm)
+        self.put(top + 1, x + 12, "twiggle", self.bold)
+        tagline = "Git worktrees for parallel agents" if self.width >= 45 else "Git worktrees for agents"
+        self.put(top + 2, x + 12, tagline, self.muted)
         for i, (name, hint) in enumerate(MENU):
-            y = top + 9 + i
+            y = top + 5 + i
             style = self.selected if self.index == i else 0
-            self.put(y, x, " " * min(57, self.width), style)
-            self.put(y, x + 1, f"{'›' if style else ' '} {i + 1}  {name}", style or self.mint)
+            self.put(y, x, " " * min(53, self.width), style)
+            self.put(y, x + 1, f"{'›' if style else ' '} {i + 1}  {name}", style or self.accent)
             self.put(y, x + 18, hint, style or self.muted)
-        self.put(top + 15, x, " ↑↓ choose   ↵ open   ? commands   q quit", self.muted)
+        self.put(top + 11, x, " ↑↓ choose   ↵ open   ? commands   q quit", self.muted)
 
     def load(self, disk=False):
         self.error = ""
         self.lines = []
         previous = self.selected_row() if self.report else None
         self.reg = self.report = None
-        self.put(self.height - 1, 0, (" Measuring disk…" if disk else " Loading…").ljust(self.width), self.mint)
+        self.put(self.height - 1, 0, (" Measuring disk…" if disk else " Loading…").ljust(self.width), self.accent)
         self.screen.refresh()
         try:
             if self.page == 6:
-                self.lines = list(welcome.COMMANDS) + [
+                self.lines = [(f"twiggle {name}", hint) for name, hint in welcome.COMMANDS.items()] + [
                     ("twiggle disable", "Turn off chat routing for this clone"),
                     ("twiggle gc", "Preview idle workspace cleanup"),
                 ]
@@ -283,7 +259,7 @@ class Dashboard:
         sizes = f"{pool}/{report['pool_limit']}   {report['available']} idle"
         previews = f"Live {live}/{report['live_limit']}   {len(report['queue'])} queued"
         self.put(5, 0, f"Pool  {meter}  {sizes}    {previews}" if self.width >= 54 else f"Pool {sizes}  {previews}",
-                 self.leaf)
+                 self.warm)
         label = self.width - 14 - min(self.width // 3, 24)
         self.put(7, 2, "BRANCH", self.muted)
         self.put(7, label, "OWNER", self.muted)
@@ -296,7 +272,7 @@ class Dashboard:
             self.put(y, 0, ("› " if active else "  ") + branch(row), style, label - 1)
             self.put(y, label, row.get("owner") or row["kind"], style, self.width - label - 14)
             name = state(row, report)
-            color = self.warn if name in ("review", "interrupted", "orphaned", "unattended") else self.mint
+            color = self.warn if name in ("review", "interrupted", "orphaned", "unattended") else self.accent
             self.put(y, self.width - 13, name, style or color)
         row = self.selected_row()
         self.put(self.height - 5, 0, f"{self.index + 1}/{len(rows)}  {row['path']}", self.muted)
@@ -308,7 +284,7 @@ class Dashboard:
         if not note:
             usage = [p for p in report["usage"]["processes"] if p["path"] == row["path"]]
             note = process_line(usage[0]) if usage else "Enter for checkout details"
-        self.put(self.height - 4, 0, note, self.mint)
+        self.put(self.height - 4, 0, note, self.accent)
         if report["usage"]["scan"] != "ok":
             self.put(self.height - 3, 0, "Incomplete process scan. Press 3 for details.", self.warn)
         elif row.get("live") and not row["live"]["revision_matches"]:
@@ -320,22 +296,22 @@ class Dashboard:
         count = self.height - 8
         self.offset = max(0, min(self.offset, len(content) - count))
         for y, (label, value) in enumerate(content[self.offset:self.offset + count], 5):
-            self.put(y, 0, label, self.warn if label in ("Review", "Missing", "Incomplete") else self.mint)
+            self.put(y, 0, label, self.warn if label in ("Review", "Missing", "Incomplete") else self.accent)
             self.put(y, 18, value)
         if len(content) > count:
             self.put(self.height - 3, 0, f"↑↓ scroll   {self.offset + count}/{len(content)}", self.muted)
 
-    def draw(self, blink=False):
+    def draw(self):
         self.screen.erase()
         self.height, w = self.screen.getmaxyx()
         self.width = min(108, w - 4)
         self.left = (w - self.width) // 2
         if self.width < 42 or self.height < 17:
-            self.put(0, 0, "Enlarge to 46 × 17  ·  q quit", self.mint)
+            self.put(0, 0, "Enlarge to 46 × 17  ·  q quit", self.accent)
         elif not self.page:
-            self.home(blink)
+            self.home()
         else:
-            self.put(1, 0, "▟▛ twiggle", self.mint | self.bold)
+            self.put(1, 0, "▜▛ twiggle", self.accent | self.bold)
             title = self.reg.root.name if self.reg else "Local"
             self.put(1, 13, title, self.bold, self.width - 30)
             self.put(1, self.width - 15, ("watch  " if self.watch else "       ") + self.clock, self.muted)
@@ -366,7 +342,7 @@ class Dashboard:
                 elif self.page == 4 and self.reg:
                     hints = "e change routing   r refresh   Esc back   q quit"
             self.put(self.height - 2, 0, "─" * self.width, self.muted)
-            self.put(self.height - 1, 0, hints, self.mint)
+            self.put(self.height - 1, 0, hints, self.accent)
         self.screen.refresh()
 
     def handle(self, key):
@@ -416,28 +392,25 @@ class Dashboard:
         elif key == ord("r") and 1 <= self.page <= 4:
             self.load()
 
-    def run(self, home):
-        if not home:
-            self.height, self.width = self.screen.getmaxyx()
-            self.left = 0
-            self.navigate(1)
-        animate = home and not (os.getenv("NO_COLOR") or os.getenv("TWIGGLE_NO_ANIMATION"))
-        frames = [(110, False), (90, True)] if animate else []
+    def run(self):
+        self.height, self.width = self.screen.getmaxyx()
+        self.left = 0
+        self.navigate(1)
+        if self.reg is None:
+            self.navigate(0)
         while True:
-            delay, blink = frames.pop(0) if frames else (1000 if self.watch else -1, False)
-            self.draw(blink)
-            self.screen.timeout(delay)
+            self.draw()
+            self.screen.timeout(1000 if self.watch else -1)
             key = self.screen.getch()
             if key in (ord("q"), ord("Q"), 4):
                 return
             if key != -1:
-                frames.clear()
                 self.handle(key)
             if self.watch and time.monotonic() - self.updated >= 5:
                 self.load()
 
 
-def open_ui(directory, sample, doctor, *, home=False):
+def open_ui(directory, sample, doctor):
     if welcome.interactive():
         try:
             import curses
@@ -445,11 +418,11 @@ def open_ui(directory, sample, doctor, *, home=False):
             pass
         else:
             try:
-                curses.wrapper(lambda screen: Dashboard(screen, curses, directory, sample, doctor).run(home))
+                curses.wrapper(lambda screen: Dashboard(screen, curses, directory, sample, doctor).run())
                 return 0
             except KeyboardInterrupt:
                 return 130
             except curses.error:
                 pass
-    welcome.show()
+    welcome.show(directory)
     return 0

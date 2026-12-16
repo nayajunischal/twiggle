@@ -4,16 +4,25 @@ Run `./twiggle -C /absolute/path/to/checkout COMMAND` from the Twiggle
 repository, or run the bundled [Python entry point](../skills/twiggle/scripts/twiggle.py)
 directly. `-C` precedes the command and defaults to the current directory.
 Use `twiggle --help` for all commands and `twiggle COMMAND --help` for
-individual options. The menu, `demo` and `setup` work outside a Git checkout.
+individual options. The guide, `demo` and `setup` work outside a Git checkout.
 Use Git 2.35+, Python 3.9+, macOS or Linux.
 
 ## Interactive terminal
 
-`twiggle` opens the menu without probing Git. `twiggle -C "$repo" ui`
-starts in Worktrees. Use a UTF-8 terminal at least 46 columns by 17 rows
-with Python's standard `curses` module.
+`twiggle` or `twiggle -C "$repo"` prints a short overview in your shell
+and exits. You can scroll back to it or copy a suggested command. In a
+project it shows the current branch, chat routing setting, all registered
+Git worktrees, Twiggle reservations and held live permits. A busy registry
+shows “Summary unavailable” instead of making you wait. Use `twiggle status`
+for individual branches, owners and processes.
 
-![Worktrees showing branches, owners, live capacity, a selected preview and the developer's protected checkout](worktrees.png)
+![Inline overview with the shell prompt ready for the next command](welcome.png)
+
+`twiggle ui` or `twiggle -C "$repo" ui` opens the keyboard dashboard in
+Worktrees. Outside Git it opens the menu. Use a UTF-8 terminal at least 46
+columns by 17 rows with Python's standard `curses` module.
+
+![Worktrees showing branches, owners, live capacity and the selected protected primary checkout](worktrees.png)
 
 | Key | Action |
 | --- | --- |
@@ -26,8 +35,8 @@ with Python's standard `curses` module.
 | `?`, Esc, `q` | Command guide, back, quit. |
 
 Views use `status` and `doctor` data. They don't display leases or give
-control of another task's processes. `TWIGGLE_NO_ANIMATION=1` skips the
-opening blink. `NO_COLOR=1` also disables the palette. `TWIGGLE_PLAIN=1`,
+control of another task's processes. `NO_COLOR=1` disables the palette.
+The inline view never animates or moves your cursor. `TWIGGLE_PLAIN=1`,
 CI, pipes, redirected input or output and unsupported terminals get a
 static guide and exit. For scripts use `status --json` or `doctor --json`.
 

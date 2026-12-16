@@ -78,8 +78,9 @@ checkout. Never answer that confirmation for them.
 If the user asks about setup, `twiggle setup --check` verifies the personal
 skill links and rules. `twiggle setup` installs them; `twiggle enable` and
 `twiggle disable` change local Git config for this clone. Only make these
-changes on request. In a terminal, `twiggle` opens the menu and `twiggle ui`
-opens Worktrees. For the agent's own tools use the scriptable commands.
+changes on request. In a terminal, `twiggle` prints a quick overview and
+exits. `twiggle ui` opens the keyboard dashboard. For the agent's own
+tools use the scriptable commands.
 
 ## If Twiggle launched this session
 

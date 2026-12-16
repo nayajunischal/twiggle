@@ -1,4 +1,4 @@
-<img src="skills/twiggle/assets/twiggle.svg" alt="Twiggle pixel sprout" width="80" height="80" align="right">
+<img src="skills/twiggle/assets/twiggle.svg" alt="Twiggle pixel fork" width="80" height="80" align="right">
 
 # Twiggle
 
@@ -73,17 +73,19 @@ Twiggle then uses the same settings for matching and running checks across chats
 
 ## Try it offline
 
-Run `twiggle` for the interactive menu, even outside a Git repo. Press
-**5** for the offline demo, or run it directly:
+Run `twiggle` for a quick summary right in your shell. In a Git project
+it shows your branch, chat routing, worktree count, reservations and live
+commands. Your prompt returns immediately. Outside Git you get a short
+guide. Try `twiggle demo` anywhere.
 
 ```sh
 ./twiggle
 ./twiggle demo
 ```
 
-<img src="docs/welcome.png" width="720" alt="Twiggle's interactive terminal with its pixel sprout and shortcuts to Worktrees, Activity, Doctor, Agents and Demo">
+<img src="docs/welcome.png" width="640" alt="Twiggle prints the Finch project, main branch, five worktrees, three reservations and four commands, then returns to the shell prompt">
 
-In a project, `twiggle ui` goes straight to worktrees. Select a row with
+For the interactive dashboard, run `twiggle ui`. Select a worktree with
 **↑ / ↓**, press **Enter** for details or **w** to watch. Press **4** to
 check your agent setup, **?** for commands or **q** to quit.
 

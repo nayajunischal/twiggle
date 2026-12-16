@@ -91,7 +91,7 @@ class Registry:
             write_json(self.home / "inputs.json", self._discovered)
 
     @contextmanager
-    def locked(self, read_only=False, *, load=True):
+    def locked(self, read_only=False, *, load=True, blocking=True):
         """Queue-only writers can defer loading the journal until they win a permit."""
         lock = self.home / "registry.lock"
         if not read_only:
@@ -104,7 +104,8 @@ class Registry:
             yield
             return
         with lock.open("r" if read_only else "a") as stream:
-            fcntl.flock(stream, fcntl.LOCK_SH if read_only else fcntl.LOCK_EX)
+            mode = fcntl.LOCK_SH if read_only else fcntl.LOCK_EX
+            fcntl.flock(stream, mode if blocking else mode | fcntl.LOCK_NB)
             if load:
                 self.load()
             yield
