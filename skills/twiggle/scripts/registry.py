@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import re
 import tempfile
 from contextlib import contextmanager
 from functools import cached_property
@@ -31,6 +32,30 @@ def reserve(path):
         stream.close()
         return None
     return stream
+
+
+def remove(files):
+    """Remove a finished task's files: `.hold` before `.done`, and `.done` only
+    once the hold is gone, so an interrupted cleanup never turns a confirmed
+    finish into an unresolved one. Best effort; a later scan finishes it.
+    Returns the names of the files it could not remove."""
+    failed = []
+    for name, entry in files.items():
+        if name not in ("hold", "done"):
+            try:
+                entry.unlink(missing_ok=True)
+            except OSError:
+                failed.append(name)  # Not a file Twiggle wrote, or not removable now.
+    for name in ("hold", "done"):
+        if name in files:
+            try:
+                files[name].unlink(missing_ok=True)
+            except OSError:
+                failed.append(name)
+                if name == "hold":
+                    failed.append("done")  # Kept on purpose: the hold must go first.
+                    break
+    return failed
 
 
 class Registry:
@@ -254,7 +279,70 @@ class Registry:
         return self.held(self.host_lock(key))
 
     def busy(self, key):
-        return self.held(self.command_lock(key))
+        return self.held(self.command_lock(key)) or self.lingering(key)
+
+    HOLD = re.compile(r"(run-[0-9a-f]{16})\.(hold|pgid|done|out|err)(-new)?")
+
+    def holds(self, key, own=None):
+        """{stem: "active" | "unresolved"} for MCP tasks that may still have
+        processes in this slot (see mcp_server.twiggle_run):
+
+        - `STEM.hold` stays locked while the server or the output relay runs;
+        - `STEM.pgid` names the task's process group until it is gone;
+        - `STEM.done` is written by the relay only after both output streams
+          ended, so no process can still write them. An unlocked hold without
+          it means the relay stopped early: a writer may survive, and only a
+          person can confirm otherwise (`twiggle recover`);
+        - `.out`/`.err` locked by their writers, without a hold, come from an
+          earlier revision of this format and count while locked.
+
+        Resolved tasks are removed, by exact file name only. `own` names the
+        caller's own task. Nothing here signals a process."""
+        folder = self.home / "holds" / key
+        try:
+            entries = list(folder.iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return {}
+        stems = {}
+        for entry in entries:
+            match = self.HOLD.fullmatch(entry.name)
+            if match:
+                stems.setdefault(match[1], {})[match[2] + (match[3] or "")] = entry
+        states = {}
+        for stem, files in stems.items():
+            if stem == own:
+                continue
+            state = None
+            if "pgid" in files:
+                try:
+                    os.killpg(int(files["pgid"].read_text()), 0)
+                    state = "active"
+                except ProcessLookupError:
+                    pass
+                except (OSError, ValueError):
+                    state = "active"  # Unknown: keep the slot busy.
+            if "hold" in files:
+                if self.held(files["hold"]):
+                    state = "active"
+                elif state is None and "done" not in files:
+                    state = "unresolved"
+            elif any(self.held(files[name]) for name in ("out", "err") if name in files):
+                state = "active"
+            if state:
+                states[stem] = state
+            else:
+                remove(files)
+        return states
+
+    def lingering(self, key, own=None):
+        return bool(self.holds(key, own))
+
+    def clear_unresolved(self, key):
+        """After a person confirmed that no process of the task remains."""
+        for stem, state in self.holds(key).items():
+            if state == "unresolved":
+                (self.home / "holds" / key / f"{stem}.hold").unlink(missing_ok=True)
+        self.holds(key)  # Its remaining files no longer hold anything: remove them.
 
     @staticmethod
     def held(path):

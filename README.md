@@ -66,6 +66,19 @@ twiggle setup --check
 This adds the Twiggle skill and a rule to your personal agent instructions.
 Every entry should say `Ready`.
 
+Using Claude Code? `twiggle setup --permissions` also approves Twiggle's
+read-only and reservation commands, so chats don't stop at each prompt.
+Project commands still ask. [Details](docs/agent-launchers.md#claude-code-permissions).
+
+**Prefer tools?** Any MCP client can use Twiggle directly. Each task gets
+a receipt that keeps working after a client restart:
+
+```sh
+claude mcp add twiggle -- twiggle mcp
+```
+
+See the [MCP tools](docs/cli.md#mcp-server).
+
 ### Enable it in a project
 
 Open a terminal in **your project's folder**, not the Twiggle folder.
@@ -158,6 +171,7 @@ Run `twiggle` in your project to open the command picker.
 | Watch agents work | `twiggle ui`, then press **w** |
 | Check my installation | `twiggle doctor` |
 | Understand why a workspace won't release | `twiggle help release` |
+| Allow more workspaces or previews | `git config twiggle.poolLimit 12` ([capacity](docs/cli.md#capacity)) |
 | Turn off Twiggle for this clone | `twiggle disable` |
 
 ## How much time does it save?
@@ -200,3 +214,7 @@ responded after every round.
 - [Recover a workspace after losing a chat](docs/use-cases.md#lost-chat-receipt)
 - [Try two tasks in a sample project](docs/use-cases.md#tutorial-two-tasks-one-prepared-workspace)
 - [CLI reference](docs/cli.md) · [Benchmarks](benchmarks/README.md) · [All guides](docs/README.md)
+
+## License
+
+Copyright 2026 nayajunischal. Licensed under the [Apache License 2.0](LICENSE).

@@ -105,7 +105,8 @@ class ServiceRecovery(RepoCase):
         expired = dict(self.state, users={}, launches=2, idle_since=1)
         with reserve(self.reg.home / "services.hold"), reserve(self.reg.command_lock(self.key)), \
                 patch.object(services.time, "time", return_value=120), \
-                patch.object(services, "budget", return_value={"scheduled_limit": 3}), \
+                patch.object(services, "budget", return_value={
+                    "pressure": {"memory": False, "cpu": False, "disk": False}, "scheduled_limit": 3}), \
                 patch.object(services, "docker") as docker:
             for replacement in (self.state, dict(expired, idle_since=119)):
                 write_json(self.pool.file, expired)
@@ -123,7 +124,8 @@ class ServiceRecovery(RepoCase):
     def test_pressure_retires_an_empty_held_engine_without_extending_for_predicted_demand(self):
         write_json(self.pool.file, dict(self.state, users={}, launches=2, idle_since=114))
         with reserve(self.reg.home / "services.hold"), patch.object(services.time, "time", return_value=120), \
-                patch.object(services, "budget", return_value={"scheduled_limit": 2}), \
+                patch.object(services, "budget", return_value={
+                    "pressure": {"memory": True, "cpu": False, "disk": False}, "scheduled_limit": 2}), \
                 patch.object(services, "incoming_batch", return_value=True) as forecast, \
                 patch.object(services, "endpoint", return_value=self.pool.host), \
                 patch.object(services.Pool, "call", return_value="") as lookup:

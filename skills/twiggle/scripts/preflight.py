@@ -1,7 +1,6 @@
 """Advisory, local checks. No reservation, project command, Docker query or cache publication."""
 
 import re
-import shutil
 
 import alignment
 import components
@@ -9,7 +8,8 @@ import processes
 import provisioning
 import selection
 from discovery import Refused, changes, kind_of
-from orchestration import LIVE_LIMIT, budget, classify
+from orchestration import budget, classify
+from policy import LIVE_MAX, pool_limit
 from runtime import queue
 
 
@@ -75,7 +75,7 @@ def predict(reg, summary, cold, fresh, needs, reusable, env):
                 continue
             if scan is None:
                 try:
-                    scan = processes.listeners() if shutil.which("lsof") else False
+                    scan = processes.listeners() if processes.scanner() else False
                 except (Refused, ValueError):
                     scan = False
                     failed = True
@@ -83,7 +83,8 @@ def predict(reg, summary, cold, fresh, needs, reusable, env):
                 skipped[key] = "listener scan failed"
             elif scan and processes.blocked(path, *scan):
                 skipped[key] = "active listener"
-    choice = selection.pick(reg.slots, summary, skipped, env=env, cold=cold, fresh=fresh, needs=needs)
+    choice = selection.pick(reg.slots, summary, skipped, env=env, cold=cold, fresh=fresh, needs=needs,
+                            capacity=pool_limit(reg.root))
     choice["skipped"] = skipped
     return choice, scan is False
 
@@ -164,7 +165,7 @@ def report(reg, args, reusable):
     issues = []
     with reg.locked(read_only=True):
         unset, env = alignment.snapshot(reg)
-        resources["live"] = sum(reg.held(reg.home / f"live-{n}.lock") for n in range(1, LIVE_LIMIT + 1))
+        resources["live"] = sum(reg.held(reg.home / f"live-{n}.lock") for n in range(1, LIVE_MAX + 1))
         resources["queued"] = len(queue(reg))
         if args.lease is not None:
             key, slot = reg.find_lease(args.lease)

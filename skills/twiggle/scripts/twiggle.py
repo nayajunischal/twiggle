@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -13,6 +14,26 @@ import sys
 import time
 from contextlib import ExitStack
 from pathlib import Path
+
+
+def _bytecode_cache():
+    """-B keeps the skill tree clean. Cache compiled modules privately instead,
+    so each short-lived command does not recompile the whole CLI."""
+    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    cache = base / "twiggle" / f"pycache-{sys.version_info[0]}.{sys.version_info[1]}"
+    try:
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = cache.lstat()
+    except OSError:
+        return
+    # Never load bytecode another account could have written.
+    if cache.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        return
+    sys.pycache_prefix = str(cache)
+    sys.dont_write_bytecode = False
+
+
+_bytecode_cache()
 
 import agents
 import alignment
@@ -32,8 +53,8 @@ from discovery import (
     validate_checkout,
     verify_switch,
 )
-from orchestration import LIVE_LIMIT, budget, classify
-from policy import POOL_LIMIT, predicted, pressure, retirement
+from orchestration import budget, classify
+from policy import live_limit, pool_limit, predicted, pressure, retirement
 from registry import Registry, reserve, write_json
 from runtime import (
     PRIORITIES,
@@ -192,7 +213,7 @@ def choose(reg, summary, skipped, *, env, handoff=False, cold=False, fresh=False
             "id": key, "action": "handoff", "reason": "explicit handoff", "candidates": {}}
 
     choice = selection.pick(reg.slots, summary, skipped, env=env, cold=cold, fresh=fresh, needs=needs,
-                            npm=npm, explain=explain)
+                            npm=npm, explain=explain, capacity=pool_limit(reg.root))
     if choice["action"] == "reuse":
         key = choice["id"]
         return key, reg.slots[key], "reused", choice
@@ -252,6 +273,10 @@ def acquire(reg, args):
         raise Refused("requested component has no recognized setup inputs at the selected base")
     skipped = {}
     token = secrets.token_hex(16)
+    if args.action == "work":
+        from integration import preset_lease
+
+        token = preset_lease() or token
     while True:
         with reg.locked():
             if args.action == "work":
@@ -264,6 +289,8 @@ def acquire(reg, args):
                                   "Only for a new independent task, use work HOST BRANCH --parallel")
             if any(s.get("lease") and s["branch"] == branch for s in reg.slots.values()):
                 raise Refused("task branch is already reserved")
+            if any(s.get("lease") == token for s in reg.slots.values()):
+                raise Refused("preset lease is already in use")
             unset, child_env = alignment.snapshot(reg)
             key, candidate, action, choice = choose(
                 reg, summary, skipped, env=child_env, handoff=args.handoff, cold=args.cold, fresh=args.fresh,
@@ -403,12 +430,36 @@ def _release(reg, token):
     if not borrowed:
         # Never make a successful release look failed because optional maintenance failed.
         try:
-            plan = retirement(reg.slots, pressure(reg.root))
+            plan = retirement(reg.slots, pressure(reg.root), pool_limit(reg.root))
             if plan:
                 result["cleanup"] = collect(reg, plan, limit=1)
         except (OSError, Refused, ValueError, KeyError) as error:
             result["cleanup"] = {"skipped": str(error)}
     return result
+
+
+def mcp_hold():
+    from integration import session_value
+
+    own = session_value("TWIGGLE_MCP_HOLD")
+    return own if own and re.fullmatch(r"run-[0-9a-f]{16}", own) else None
+
+
+def run_gate(reg, stem):
+    """`twiggle mcp` publishes this command's process group before anything
+    may run, so a failure to record it can never leave the command unsupervised.
+    Waits without holding any lock; the stem is unique across slots."""
+    deadline = time.monotonic() + 30
+    while True:
+        for marker in (reg.home / "holds").glob(f"*/{stem}.pgid"):
+            try:
+                if marker.read_text() == str(os.getpgrp()):
+                    return
+            except FileNotFoundError:
+                pass
+        if time.monotonic() >= deadline:
+            raise Refused("the MCP server did not record this command; it was not run")
+        time.sleep(0.02)
 
 
 def run(reg, args):
@@ -437,6 +488,8 @@ def run(reg, args):
     if args.release_on_success and (args.reuse_live or args.prepare or args.prepare_part or args.patch):
         raise Refused("--release-on-success requires a final check or --live command")
     preparing = args.prepare or args.prepare_part
+    if mcp_hold():
+        run_gate(reg, mcp_hold())
     with ExitStack() as stack:
         descriptors = []
         with reg.locked(read_only=not preparing):
@@ -467,6 +520,13 @@ def run(reg, args):
                     return 0
                 raise Refused("another command is running in this workspace")
             descriptors.append(stack.enter_context(running).fileno())
+            states = reg.holds(key, own=mcp_hold())
+            if "active" in states.values():
+                raise Refused("a process from an earlier command is still running in this workspace; "
+                              "wait for it to exit (twiggle status shows the workspace as running)")
+            if states:
+                raise Refused("an earlier command's output relay stopped unexpectedly; after making sure none "
+                              "of its processes still run, recover the workspace with twiggle recover BRANCH")
             if preparing or args.level:
                 before = environment(reg, path)
             if args.level:
@@ -527,7 +587,7 @@ def remove(reg, key, automatic=False):
         slot = reg.slots[key]
         if slot.get("lease") or slot.get("borrowed") or slot.get("pending"):
             raise Refused("reserved or borrowed checkout")
-        if automatic and key not in retirement(reg.slots, pressure(reg.root)):
+        if automatic and key not in retirement(reg.slots, pressure(reg.root), pool_limit(reg.root)):
             raise Refused("retention changed")
         pending = reg.begin(key, slot, "remove")
     try:
@@ -580,6 +640,8 @@ def prewarm(reg, args):
     fingerprint = summary["fingerprint"]
     if not {"package.json", "package-lock.json"}.issubset(summary["inputs"]):
         raise Refused("prewarm requires a committed root npm project")
+    if args.count is not None and not 1 <= args.count <= pool_limit(reg.root):
+        raise Refused(f"--count must be from 1 to the pool limit ({pool_limit(reg.root)})")
     with reg.locked():
         target = args.count or predicted(reg.history, fingerprint)
         lock = reserve(reg.home / "prewarm.lock")
@@ -658,9 +720,9 @@ def status(reg):
     waiting = queue(reg)
     for row in waiting:
         row["wait_s"] = round(time.monotonic() - row.pop("entered"), 2)
-    return {"worktrees": rows, "pool": len(pool), "pool_limit": POOL_LIMIT,
+    return {"worktrees": rows, "pool": len(pool), "pool_limit": pool_limit(reg.root),
             "available": sum(row["state"] == "available" for row in pool),
-            "live": sum("live" in row for row in rows), "live_limit": LIVE_LIMIT,
+            "live": sum("live" in row for row in rows), "live_limit": live_limit(reg.root),
             "resources": resources, "queue": waiting, "activity": reg.activity,
             "deps_totals": reg.totals, "low_disk": resources["pressure"]["disk"], "services": services.report(reg)}
 
@@ -720,6 +782,7 @@ def doctor(reg, report):
     tools = {name: shutil.which(name) for name in ("node", "npm", "lsof", "ps", "du", "pnpm",
                                                    "yarn", "uv", "poetry", "docker")}
     hosts = {name: shutil.which(binary) for name, binary in agents.HOSTS.items()}
+    scanner = processes.scanner()
     env = environment(reg, reg.root)
     issues = []
     if not any(hosts.values()):
@@ -739,7 +802,7 @@ def doctor(reg, report):
         issues.append("interrupted live command; check status before release")
     if any(row["state"] == "review" for row in report["worktrees"]):
         issues.append("inspect blocked worktrees before recovery")
-    if not report["available"] and report["pool"] >= POOL_LIMIT:
+    if not report["available"] and report["pool"] >= report["pool_limit"]:
         issues.append("pool at capacity; check active leases")
     if any(row.get("agent", {}).get("state") == "interrupted" for row in report["worktrees"]):
         issues.append("interrupted agent; verify the host is closed before pause --closed")
@@ -748,7 +811,8 @@ def doctor(reg, report):
         issues.append("service records without live commands; run services gc on the original Docker engine")
     return {"git": git(reg.root, "--version"), "python": sys.version.split()[0],
             "root": str(reg.root), "registry": str(reg.home), "host_executables": hosts,
-            "tools": tools, "profile": env, "issues": issues}
+            "tools": tools, "listener_scan": "lsof" if scanner not in (None, "proc") else scanner,
+            "profile": env, "issues": issues}
 
 
 def print_doctor(result, resources):
@@ -773,7 +837,7 @@ def print_doctor(result, resources):
     if profile["modified_inputs"]:
         print(f"Setup        Uncommitted setup files: {len(profile['modified_inputs'])}")
     if pressure:
-        print(f"Scheduling   {resources['scheduled_limit']}/{LIVE_LIMIT} live slots for queued commands"
+        print(f"Scheduling   {resources['scheduled_limit']}/{resources['live_limit']} live slots for queued commands"
               f" ({', '.join(pressure)} pressure)")
     if issues:
         print("\nNeeds attention:")
@@ -788,6 +852,9 @@ def allocation_options(group):
 
 
 def main():
+    from integration import capture_private
+
+    capture_private()  # Before any child process, hook or setup command can start.
     parser = argparse.ArgumentParser(prog="twiggle", description=__doc__,
                                      epilog="Blocked release or ignored files? Run twiggle release --help.")
     # Python 3.14 otherwise chooses fixed foreground colors for command names in help.
@@ -799,10 +866,13 @@ def main():
     commands = parser.add_subparsers(dest="action")
     commands.add_parser("demo", help="try two tasks in a disposable offline repository")
     commands.add_parser("ui", help="open the interactive terminal dashboard")
+    commands.add_parser("mcp", help="serve workspace tools to MCP clients over stdio")
     setup = commands.add_parser("setup", help="link the skill and install conditional personal agent instructions")
     setup_mode = setup.add_mutually_exclusive_group()
     setup_mode.add_argument("--check", action="store_true", help="show installation status without changes")
     setup_mode.add_argument("--remove", action="store_true", help="remove this installation's links and rules")
+    setup.add_argument("--permissions", action="store_true",
+                       help="also allow Twiggle's read-only and lease commands in Claude Code without prompts")
     commands.add_parser("enable", help="use Twiggle for coding chats in this clone")
     commands.add_parser("disable", help="turn off automatic chat routing in this clone")
     align = commands.add_parser("align", help="manage clone-local Python environment alignment",
@@ -819,7 +889,7 @@ def main():
     recovery = commands.add_parser("recover", help="interactively release a closed chat's lost reservation")
     recovery.add_argument("branch", nargs="?", help="exact task branch; required for multiple reservations")
     work = commands.add_parser("work", help="reserve a workspace for an existing chat in an enabled clone")
-    work.add_argument("host", choices=agents.HOSTS)
+    work.add_argument("host", choices=(*agents.HOSTS, "mcp"))
     work.add_argument("branch", help="new task branch")
     work.add_argument("--base", default="HEAD", help="local starting revision (default: HEAD)")
     work.add_argument("--task", help="short non-sensitive setup hint")
@@ -874,7 +944,7 @@ def main():
                       help="publish on shared demand (default), or always publish on a miss")
     warm = commands.add_parser("prewarm", help="prepare detached npm workspaces for the next batch")
     warm.add_argument("--base", help="local revision instead of fetching origin HEAD")
-    warm.add_argument("--count", type=int, choices=range(1, POOL_LIMIT + 1), help="target ready slots")
+    warm.add_argument("--count", type=int, help="target ready slots, up to the pool limit")
     task = commands.add_parser("run", help="run one foreground command in a reserved checkout")
     flags = task.add_mutually_exclusive_group()
     flags.add_argument("--prepare", action="store_true", help="record successful dependency setup")
@@ -953,6 +1023,10 @@ def main():
         from timings import enable
 
         enable(args.action)
+    if args.action == "mcp":
+        from mcp_server import serve
+
+        return serve(args.directory)
     if args.action == "demo":
         from demo import demonstrate
 
@@ -961,7 +1035,7 @@ def main():
     if args.action == "setup":
         from integration import setup
 
-        paths = setup(check=args.check, remove=args.remove)
+        paths = setup(check=args.check, remove=args.remove, allow=args.permissions)
         for path, installed in paths.items():
             state = "Update" if installed is None else "Ready" if installed else "Absent"
             print(f"{state:<8} {path}")
@@ -1078,7 +1152,7 @@ def main():
             elif args.action == "check":
                 output = check(reg, args.lease)
             else:
-                plan = retirement(reg.slots, pressure(reg.root))
+                plan = retirement(reg.slots, pressure(reg.root), pool_limit(reg.root))
                 if not args.apply:
                     rows = inventory(reg, cleanup=True)
                     for row in rows:

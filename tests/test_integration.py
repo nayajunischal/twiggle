@@ -1,5 +1,6 @@
 """Normal chats opt in per clone and never own the user's working directory."""
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -12,7 +13,7 @@ class ChatRouting(RepoCase):
         self.home = self.repo.parent / "fake home"
         self.home.mkdir()
         self.env.update(HOME=str(self.home))
-        for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "TWIGGLE_SESSION"):
+        for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "TWIGGLE_SESSION"):
             self.env.pop(key, None)
 
     def setup_cli(self, *args, fail=False):
@@ -46,6 +47,101 @@ class ChatRouting(RepoCase):
         for path in (claude, codex):
             self.assertEqual(path.read_bytes(), original + b"\nLater edits")
         self.assertFalse((self.home / ".agents/skills/twiggle").is_symlink())
+
+    def test_claude_permissions_are_opt_in_and_reversible(self):
+        settings = self.home / ".claude/settings.json"
+        settings.parent.mkdir()
+        original = {"model": "x", "permissions": {"allow": ["Bash(npm test:*)"], "deny": ["Read(.env)"]}}
+        settings.write_text(json.dumps(original))
+        self.setup_cli()
+        self.assertEqual(json.loads(settings.read_text()), original)
+        self.assertNotIn("settings.json", self.setup_cli("--check").stdout)
+        self.setup_cli("--permissions")
+        self.setup_cli("--permissions")
+        data = json.loads(settings.read_text())
+        allow = data["permissions"]["allow"]
+        self.assertEqual(allow[0], "Bash(npm test:*)")
+        self.assertIn("Bash(twiggle work:*)", allow)
+        self.assertEqual(len(allow), len(set(allow)))
+        self.assertFalse(any("twiggle run" in rule or rule == "Bash(twiggle:*)" for rule in allow))
+        self.assertEqual((data["model"], data["permissions"]["deny"]), ("x", ["Read(.env)"]))
+        self.assertIn("Ready    " + str(settings), self.setup_cli("--check").stdout)
+        self.setup_cli("--remove")
+        self.assertEqual(json.loads(settings.read_text()), original)
+
+    def test_claude_permissions_refuse_malformed_settings(self):
+        settings = self.home / ".claude/settings.json"
+        settings.parent.mkdir()
+        for text in ("{not json", '{"permissions": null}', '{"permissions": {"allow": "x"}}',
+                     '{"permissions": {"allow": [1]}}', "[]"):
+            with self.subTest(text=text):
+                settings.write_text(text)
+                self.setup_cli("--permissions", fail=True)
+                self.assertFalse((self.home / ".agents").exists())
+                self.assertEqual(settings.read_text(), text)
+        self.setup_cli()
+        self.setup_cli("--remove")
+        self.assertEqual(settings.read_text(), "[]")
+
+    def test_claude_permissions_keep_rules_the_user_wrote(self):
+        settings = self.home / ".claude/settings.json"
+        settings.parent.mkdir()
+        mine = {"permissions": {"allow": ["Bash(twiggle status:*)"]}}
+        settings.write_text(json.dumps(mine))
+        self.setup_cli()
+        self.assertNotIn("settings.json", self.setup_cli("--check").stdout)
+        self.setup_cli("--remove")
+        self.assertEqual(json.loads(settings.read_text()), mine)
+        self.setup_cli("--permissions")
+        allow = json.loads(settings.read_text())["permissions"]["allow"]
+        self.assertEqual(allow.count("Bash(twiggle status:*)"), 1)
+        self.assertIn("Bash(twiggle work:*)", allow)
+        self.setup_cli("--remove")
+        self.assertEqual(json.loads(settings.read_text()), mine)
+        self.assertNotIn("settings.json", self.setup_cli("--check", fail=True).stdout)  # Links removed too.
+
+    def test_claude_permission_records_are_kept_per_profile(self):
+        default = self.home / ".claude/settings.json"
+        work = self.home / "work profile/settings.json"
+        for path in (default, work):
+            path.parent.mkdir()
+            path.write_text(json.dumps({"permissions": {"allow": []}}))
+        self.setup_cli("--permissions")
+        self.env["CLAUDE_CONFIG_DIR"] = str(work.parent)
+        self.setup_cli("--permissions")
+        self.setup_cli("--remove")
+        self.assertEqual(json.loads(work.read_text())["permissions"]["allow"], [])
+        del self.env["CLAUDE_CONFIG_DIR"]
+        self.assertIn("Bash(twiggle work:*)", json.loads(default.read_text())["permissions"]["allow"])
+        self.setup_cli("--remove")  # The default profile's record survived the other removal.
+        self.assertEqual(json.loads(default.read_text())["permissions"]["allow"], [])
+        state = self.home / ".local/state/twiggle/claude-permissions.json"
+        self.assertFalse(state.exists())
+
+        # A record in the earlier single-profile format is still honored.
+        self.setup_cli("--permissions")
+        added = json.loads(state.read_text())["profiles"][str(default.resolve())]
+        state.write_text(json.dumps({"settings": str(default), "added": added}))
+        self.setup_cli("--remove")
+        self.assertEqual(json.loads(default.read_text())["permissions"]["allow"], [])
+
+    def test_unreadable_permission_record_is_reported_not_ignored(self):
+        settings = self.home / ".claude/settings.json"
+        settings.parent.mkdir()
+        settings.write_text("{}")
+        self.setup_cli("--permissions")
+        installed = settings.read_text()
+        state = self.home / ".local/state/twiggle/claude-permissions.json"
+        state.write_text("{not json")
+        self.assertIn("could not be checked", self.setup_cli("--check", fail=True).stderr)
+        removed = self.setup_cli("--remove", fail=True).stderr
+        self.assertIn("could not be removed", removed)
+        self.assertIn("unreadable Twiggle permission record", removed)
+        self.assertEqual(settings.read_text(), installed)  # Nothing guessed or deleted.
+        self.assertFalse((self.home / ".agents/skills/twiggle").is_symlink())
+        state.unlink()  # The user deletes the record: their rules are then theirs.
+        self.setup_cli("--remove")
+        self.assertEqual(settings.read_text(), installed)
 
     def test_setup_conflict_is_detected_before_writing(self):
         other = self.home / ".agents/skills/twiggle"

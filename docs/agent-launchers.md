@@ -30,6 +30,25 @@ read, edit and test. Watch the owner, branch and path in `twiggle ui`.
 | [Codex App](https://developers.openai.com/codex/skills/) | Same personal setup as Codex CLI on the same machine | Use a local chat in the existing project. If the app created a dedicated worktree, the app owns it. A remote environment has separate files. Desktop behavior still needs manual validation. |
 | [OpenCode V2](https://opencode.ai/docs/skills) | Shared skill paths; `~/.config/opencode/AGENTS.md` when present, otherwise the [Claude fallback](https://opencode.ai/docs/rules) | Allow the task directory when asked. A server using a different home or disabling Claude compatibility may need its own configuration. |
 
+### Claude Code permissions
+
+Claude Code asks before each shell command it hasn't seen. To approve
+Twiggle's own bookkeeping once, run `twiggle setup --permissions`. It adds
+exact allow rules to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`)
+for the `twiggle.enabled` check and `twiggle current`, `work`, `check`,
+`release`, `status`, `doctor`, `preflight` and `help`. Other settings stay
+as they are. It never allows `twiggle run`, `recover`, `gc`, `setup` or
+`enable`, so project commands and tests still need your approval, as does
+the first access to the sibling worktree folder. Twiggle records which
+rules it added, separately for each settings file; `twiggle setup --remove`
+takes out only those from the selected profile and keeps any you wrote
+yourself. If that record or the settings it refers to can't be read,
+`--check` and `--remove` fail and say so rather than report success.
+
+Prefer tools to shell commands? Register the [MCP server](cli.md#mcp-server)
+with `claude mcp add twiggle -- twiggle mcp`. Its tools use Claude Code's
+regular MCP approvals.
+
 `twiggle setup --check` inspects the installation on disk. It can't
 guarantee that a host loaded the rule, invoked the skill or granted
 filesystem access. If a client missed it, start a new chat and ask it
