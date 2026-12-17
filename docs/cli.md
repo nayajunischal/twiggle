@@ -112,8 +112,10 @@ also across server restarts. The command itself waits until its group is
 recorded, so if recording fails it is stopped before running anything.
 The relay confirms in a `done` file that both output streams ended, and
 records whether each stream's output could be saved; a stream it could
-not save is reported in `output_lost`. If it cannot write that file after
-a bounded number of retries, it exits without it. If it stops without
+not save is reported in `output_lost`. The final saves and that file
+share a deadline of a few seconds, which the tool call waits out, so the
+report always reaches the caller. If the relay cannot write the file by
+then, it exits without it. If it stops without
 that confirmation, Twiggle cannot rule out a surviving writer, and the workspace stays busy until a person confirms with
 `twiggle recover BRANCH` in a terminal. Cleanup touches only Twiggle's
 own file names, never output another call has yet to read, and still

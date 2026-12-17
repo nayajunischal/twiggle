@@ -533,6 +533,58 @@ class McpInProcess(RepoCase):
         self.assertEqual(self.call("twiggle_run", receipt=receipt, command=command)["exit_code"], 0)
         self.assertTrue(started.exists())
 
+    def test_retried_output_loss_is_reported_within_the_call(self):
+        """Production timing: the relay's final deadline fits inside the server's wait."""
+        receipt = self.task["receipt"]
+        relay = self.repo.parent / "flaky_relay.py"
+        relay.write_text(textwrap.dedent(f"""
+            import errno, os, sys
+            sys.path.insert(0, {str(mcp_server.DRAIN.parent)!r})
+            import drain
+            real = os.replace
+            def replace(source, target):
+                if str(target).endswith(".err") and os.path.getsize(source) > drain.HEADER:
+                    raise OSError(errno.ENOSPC, "No space left on device")
+                return real(source, target)
+            drain.os.replace = replace
+            sys.exit(drain.main(sys.argv))
+        """))
+        command = [sys.executable, "-c", "import sys; print('result'); sys.exit('diagnostic')"]
+        started = time.monotonic()
+        with patch.object(mcp_server, "DRAIN", relay):
+            result = self.call("twiggle_run", receipt=receipt, command=command)
+        self.assertLess(time.monotonic() - started, mcp_server.RELAY_WAIT + 5)
+        self.assertEqual((result["exit_code"], result["stdout"].strip()), (1, "result"))
+        self.assertEqual(result["output_lost"], ["stderr"])
+        self.assertNotIn("may still be running", result["warning"])
+        self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
+
+    def test_cleanup_survives_a_second_filesystem_error(self):
+        receipt = self.task["receipt"]
+        started = self.repo.parent / "started"
+        command = [sys.executable, "-c", f"open({str(started)!r}, 'w')"]
+        real_rename, real_unlink = os.rename, Path.unlink
+
+        def no_rename(source, target, *args, **kwargs):
+            if str(target).endswith(".pgid"):
+                raise PermissionError(13, "Permission denied")
+            return real_rename(source, target, *args, **kwargs)
+
+        def no_unlink(self_, *args, **kwargs):
+            if self_.name.startswith(".") and self_.name.endswith(".pgid"):
+                raise PermissionError(13, "Permission denied")
+            return real_unlink(self_, *args, **kwargs)
+
+        with patch.object(os, "rename", no_rename), patch.object(Path, "unlink", no_unlink), \
+                self.assertRaisesRegex(mcp_server.ToolError, "stopped before running anything"):
+            self.server.twiggle_run({"receipt": receipt, "command": command})
+        self.assertFalse(started.exists())
+        for leftover in (self.repo / ".git/twiggle/holds").glob(".*.pgid"):
+            leftover.unlink()  # Permissions are back.
+        self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
+        self.assertEqual(self.call("twiggle_run", receipt=receipt, command=command)["exit_code"], 0)
+        self.assertTrue(started.exists())
+
     def test_unsaved_output_is_reported_without_claiming_a_live_process(self):
         receipt = self.task["receipt"]
         holds = self.repo / ".git/twiggle/holds" / self.task["id"]

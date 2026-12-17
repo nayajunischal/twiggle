@@ -21,9 +21,10 @@ class Relay(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         self.out, self.err, self.done = (self.folder / name for name in ("run.out", "run.err", "run.done"))
-        patcher = patch.object(drain, "RETRY_DELAY", 0.01)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name, value in (("RETRY_DELAY", 0.01), ("FINAL_BUDGET", 0.5)):
+            patcher = patch.object(drain, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def relay(self, stdout=b"", stderr=b"", done=None):
         """Run the relay over finished streams; return its exit code."""

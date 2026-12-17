@@ -23,10 +23,12 @@ import threading
 import time
 from pathlib import Path
 
+from drain import FINAL_BUDGET
 from integration import PRIVATE_VARS, SESSION_VARS, handle
 
 CLI = Path(__file__).resolve().with_name("twiggle.py")
 DRAIN = CLI.with_name("drain.py")
+RELAY_WAIT = FINAL_BUDGET + 3  # Seconds to wait for the relay after the command ends.
 VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 PRIVATE = {"lease", "session", "ticket", "chat", "token"}
 OUTPUT_LIMIT = 20000  # Characters kept from the end of a task command's output.
@@ -157,6 +159,14 @@ def tail(path):
     text = os.fsdecode(kept)
     cut = int(total or 0) > len(kept) or len(text) > OUTPUT_LIMIT
     return "…" + text[-OUTPUT_LIMIT:] if cut else text
+
+
+def quietly(action, *args, **kwargs):
+    """Best-effort cleanup that must not stop the steps after it."""
+    try:
+        action(*args, **kwargs)
+    except OSError:
+        pass
 
 
 def group_alive(proc):
@@ -398,27 +408,31 @@ class Server:
             marker.write_text(str(proc.pid))
             os.rename(marker, pgid)
         except BaseException as error:
-            marker.unlink(missing_ok=True)
-            for fd in pipes:
-                os.close(fd)
-            pipes = []
-            if proc is not None:
-                # Unpublished group: the command is still waiting at its gate. Stop it, and
-                # keep the hold until it is gone.
-                stopped = stop_group(proc, STOP_GRACE)
-                if not stopped:
-                    os.close(guard)
-                    raise ToolError("could not record the command's process group, and it did not stop; "
-                                    "the workspace stays busy. Check twiggle_status.") from error
-            if relay is not None:
-                try:
-                    relay.wait(timeout=10)  # Its pipes are closed: it confirms and exits.
-                except subprocess.TimeoutExpired:
-                    threading.Thread(target=relay.wait, daemon=True).start()
-            else:
-                hold.unlink(missing_ok=True)  # Nothing started.
-            draft.unlink(missing_ok=True)
-            os.close(guard)
+            # Every step below runs, whatever else fails: one filesystem error
+            # must never skip supervising the command or releasing the lock.
+            stopped = True
+            try:
+                for fd in pipes:
+                    quietly(os.close, fd)
+                pipes = []
+                quietly(marker.unlink, missing_ok=True)
+                if proc is not None:
+                    # Unpublished group: the command is still waiting at its gate. Stop it,
+                    # and keep the hold until it is gone.
+                    stopped = stop_group(proc, STOP_GRACE)
+                if relay is not None:
+                    try:
+                        relay.wait(timeout=RELAY_WAIT)  # Its pipes are closed: it confirms and exits.
+                    except subprocess.TimeoutExpired:
+                        threading.Thread(target=relay.wait, daemon=True).start()
+                else:
+                    quietly(hold.unlink, missing_ok=True)  # Nothing started.
+                quietly(draft.unlink, missing_ok=True)
+            finally:
+                quietly(os.close, guard)
+            if not stopped:
+                raise ToolError("could not record the command's process group, and it did not stop; "
+                                "the workspace stays busy. Check twiggle_status.") from error
             if proc is not None:
                 raise ToolError(f"could not record the command's process group ({error}); "
                                 "it was stopped before running anything") from error
@@ -438,7 +452,7 @@ class Server:
             if group_gone:
                 pgid.unlink(missing_ok=True)
             try:
-                relay.wait(timeout=5)
+                relay.wait(timeout=RELAY_WAIT)
             except subprocess.TimeoutExpired:
                 pass
             try:

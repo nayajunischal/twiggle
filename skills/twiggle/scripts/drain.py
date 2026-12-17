@@ -7,8 +7,9 @@ keeps only the end of each stream, so a process that outlives its command
 cannot fill the disk, and it exits once all writers have closed the pipes.
 Once both streams have ended it saves each tail a last time and writes the
 `done` file, recording per stream whether its output was kept, and only then
-exits, which releases the lock. If it cannot write `done` after bounded
-retries it exits nonzero without it, which leaves the hold unresolved for a
+exits, which releases the lock. The final saves and `done` share a short
+deadline that `twiggle mcp` waits out. If it cannot write `done` by then it
+exits nonzero without it, which leaves the hold unresolved for a
 person to recover. It never signals anyone.
 """
 
@@ -22,8 +23,12 @@ LIMIT = 80000  # Bytes kept from the end of each stream.
 HEADER = 20  # Decimal total byte count, then a newline, then the kept tail.
 
 
-RETRIES = 10  # Attempts for the final saves, about RETRY_DELAY apart.
-RETRY_DELAY = 1.0
+# After the output ends, the final saves and the confirmation share this many
+# seconds. `twiggle mcp` waits longer than that (RELAY_WAIT), so whatever the
+# relay records, including a lost stream, reaches the caller.
+FINAL_BUDGET = 4.0
+SAVE_SHARE = 0.75  # Of the budget for the saves; the rest is kept for the confirmation.
+RETRY_DELAY = 0.25
 PERMANENT = (errno.ENOENT, errno.ENOTDIR, errno.EISDIR, errno.EACCES, errno.EPERM, errno.EROFS, errno.ELOOP)
 
 
@@ -45,17 +50,17 @@ def publish(path, total, data):
         return False
 
 
-def retried(action):
-    """Retry transient failures a bounded number of times. A path that cannot
-    come back (removed folder, no permission) fails at once."""
-    for attempt in range(RETRIES):
+def retried(action, deadline):
+    """Retry transient failures until the deadline, at least once. A path that
+    cannot come back (removed folder, no permission) fails at once."""
+    while True:
         try:
             return action()
         except OSError as error:
-            if error.errno in PERMANENT or attempt == RETRIES - 1:
+            left = deadline - time.monotonic()
+            if error.errno in PERMANENT or left <= 0:
                 return False
-            time.sleep(RETRY_DELAY)
-    return False
+            time.sleep(min(RETRY_DELAY, left))
 
 
 def main(argv):
@@ -86,7 +91,9 @@ def main(argv):
     # Both streams ended: no process can still write them. Save each tail one
     # last time and record, per stream, whether that worked: the end of the
     # output is not proof that it was kept.
-    saved = {name: retried(lambda fd=fd: save(paths[fd], totals[fd], bytes(kept[fd])))
+    ended = time.monotonic()
+    saves = ended + FINAL_BUDGET * SAVE_SHARE
+    saved = {name: retried(lambda fd=fd: save(paths[fd], totals[fd], bytes(kept[fd])), saves)
              for name, fd in (("stdout", out), ("stderr", err))}
     report = "".join(f"{name} {'saved' if ok else 'lost'}\n" for name, ok in saved.items()).encode()
 
@@ -100,7 +107,7 @@ def main(argv):
 
     # Without the confirmation the hold reads as unresolved, never as finished:
     # exiting then is safe, and leaves recovery to a person.
-    if not retried(confirm):
+    if not retried(confirm, ended + FINAL_BUDGET):
         return 1
     os.close(hold)
     return 0
