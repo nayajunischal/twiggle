@@ -49,13 +49,103 @@ control of another task's processes. `TWIGGLE_PLAIN=1`, CI, pipes,
 redirected input or output and unsupported terminals get a static guide
 and exit. For scripts use `status --json` or `doctor --json`.
 
+## MCP server
+
+`twiggle mcp` (or `twiggle -C "$repo" mcp`) serves one project to any
+[Model Context Protocol](https://modelcontextprotocol.io) client over stdio.
+Start it in the clone's primary checkout, after `twiggle enable`, and
+register it once per client:
+
+```sh
+claude mcp add twiggle -- twiggle mcp
+codex mcp add twiggle -- twiggle mcp
+```
+
+| Tool | Behavior |
+| --- | --- |
+| `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`) through the same path as `work`. Starts from local `HEAD` by default. Returns a `receipt`, plus `branch`, `path`, `id` and `base`. |
+| `twiggle_check` | Verify a reservation by `receipt`. |
+| `twiggle_run` | Run one argv command in the workspace (no shell). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. If a process it started is still running afterwards, for example one that left the group, the result has `output_incomplete` and a `warning`, and the workspace stays busy until that process exits (see below). |
+| `twiggle_release` | Return a clean, idle workspace by `receipt`. Refusals leave it reserved. |
+| `twiggle_list` | MCP reservations in this clone, without receipts, plus pool and live capacity. |
+| `twiggle_status` / `twiggle_preflight` | Read-only reports, as `status --json` and `preflight --json`. |
+
+Every call runs the regular CLI. Acquisition follows the chat rules of
+`work`: the clone must be enabled, the server must run in the primary
+checkout, and it refuses inside a Twiggle-launched session. Calls on an
+existing receipt (check, run, release) keep working after `twiggle
+disable` and from any checkout of the same clone, so started work can be
+finished and released; disabling only stops new reservations. Arguments
+are checked against each tool's schema before anything runs, and a
+request without an ID is never acted on, since its reply could not be
+delivered.
+
+Reservations are bound to a private per-clone key (`.git/twiggle-mcp.key`,
+owner-only, created by the first acquisition) the way a chat's are bound
+to its session ID. The receipt is an HMAC of the private lease
+under that key, so the server keeps no state: after a restart or crash
+the same receipt still works, and once the reservation is released or
+its slot reused, it no longer does. A branch name never grants access.
+Keep receipts out of reports and commits. The key reaches only Twiggle's
+own receipt checks: it is removed from the environment before any project
+command, Git hook or setup script runs.
+
+If a control command (reserve, check, release) takes longer than five
+minutes, the tool reports that its result is unknown and leaves it
+running rather than interrupt a transition. The server chooses each
+lease itself, so a reservation that completes late still has a receipt:
+the timeout message names it. Check with that receipt before retrying.
+Replies from control commands are returned whole, never truncated. If
+the chat that held a receipt is gone, close its writers and run
+`twiggle recover BRANCH` in a terminal.
+
+Each task command is held, from before it starts until it is confirmed
+gone, by files in the registry's `holds/ID/` folder (`.git/twiggle/`, or
+`.git/patch-env/` in older clones). A small relay reads the command's
+output, keeps only the end of it on disk, and holds a lock until no
+process can still write to that output, including a background process
+that started its own session. The command's process group is recorded
+until every member has exited, which covers members that closed their
+output. While either applies, the workspace reads as running: `check`
+reports it, and release, reuse, removal and any other command refuse,
+also across server restarts. The command itself waits until its group is
+recorded, so if recording fails it is stopped before running anything.
+The relay confirms in a `done` file that both output streams ended, and
+records whether each stream's output could be saved; a stream it could
+not save is reported in `output_lost`. The final saves and that file
+share a deadline of a few seconds after the output ends. The tool call
+waits a few seconds longer than that after the command exits, so
+`output_lost` is reported whenever finishing fits in that window; if a
+process keeps the output open past it, the call returns with
+`output_incomplete` instead. Once the command has exited or timed out,
+its exit code is always returned. Trouble removing these files never
+replaces it: every file that could not be removed is named in
+`cleanup_warning`, whether or not the command is confirmed finished, and
+a later `check` or `status` removes it once nothing is running. A saved
+stream that cannot be read, or that the relay confirmed saving but is
+missing or damaged, is returned empty and named in `output_unavailable`,
+with the other stream intact. If the `done` file
+cannot be read, completion is unconfirmed: the call reports
+`output_incomplete` and keeps the files for a later `check` or `status`.
+If the relay cannot write the file by
+then, it exits without it. If it stops without
+that confirmation, Twiggle cannot rule out a surviving writer, and the workspace stays busy until a person confirms with
+`twiggle recover BRANCH` in a terminal. Cleanup touches only Twiggle's
+own file names, never output another call has yet to read, and still
+honors locked output files left by an earlier revision. Twiggle never
+signals such a process; the hold clears once it exits. A command that leaves background processes
+in its group therefore keeps its workspace busy until they stop. A
+process that leaves the group and closes all of its inherited output
+cannot be tracked this way.
+
 ## Chat setup
 
 | Command | Behavior |
 | --- | --- |
 | `setup` | Link this skill and install a marked, conditional block in [personal instructions](agent-launchers.md#use-an-existing-chat). Updates an intact earlier rule in place. Refuses edited blocks. Safe to repeat. |
 | `setup --check` | Read-only. Prints `Ready`, `Update` (older rule) or `Absent` per destination; exits 1 if incomplete, outdated or conflicting. |
-| `setup --remove` | Unlink matching skill symlinks and remove intact rule blocks. Conflicting links or edited blocks require manual review. |
+| `setup --remove` | Unlink matching skill symlinks and remove intact rule blocks. Conflicting links or edited blocks require manual review. Also removes the Claude Code allow rules Twiggle added, keeping any you wrote yourself. |
+| `setup --permissions` | Opt in to [Claude Code allow rules](agent-launchers.md#claude-code-permissions) for the read-only check and lease commands, so a chat doesn't stop at each prompt. Other settings are kept, and the rules it added are recorded under `~/.local/state/twiggle`. Never allows `run`, `recover`, `gc`, `setup` or `enable`. |
 | `enable` / `disable` | Set `twiggle.enabled` in local Git config for this clone and its worktrees. Returns `enabled`, `scope` and `root`. Existing reservations survive. |
 | `align show` / `align set NAME...` / `align remove` | Inspect, replace or remove the clone's [Python alignment](#python-alignment). Independent of chat routing. |
 | `work HOST BRANCH [--parallel] [--compact] [--explain] [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, starting at **local HEAD** by default. `--parallel` permits independent tasks in one identified chat and implies `--compact`. No host launch, fetch or dependency install. |
@@ -143,6 +233,22 @@ prompt text. Ordinary stderr can still contain a session handle, messages
 from the host or output from the task. Keep it private. The option does
 not change stdout, launch a daemon or save reports in the registry.
 See [the measurement guide](../benchmarks/performance.md).
+
+### Capacity
+
+Each clone keeps up to **8** managed worktrees and **3** live permits by
+default. Change them in local Git config, ideally while no live command runs:
+
+```sh
+git config twiggle.poolLimit 12   # 1 to 32 managed worktrees
+git config twiggle.liveLimit 4    # 1 to 8 simultaneous live commands
+```
+
+`status --json` reports `pool_limit` and `live_limit`. Invalid values are
+refused rather than ignored. Queued live commands reread the live limit
+before each admission, so lowering it takes effect without a restart;
+running work is never stopped. Pressure signals still lower the scheduled
+live limit to two, and `prewarm --count` is capped by the pool limit.
 
 ## Discovery
 
@@ -514,10 +620,12 @@ permission. A borrowed checkout never becomes a pool slot.
 managed command. An attached agent can be present even when it is false.
 
 `release` rejects a busy or dirty checkout and a host that has not paused.
-When `lsof` is installed, a visible TCP listener rooted in the target
-checkout also blocks release, handoff and reuse, including prewarm. A
-failed scan blocks that switch. Without `lsof`, Git and lock checks still
-apply, but runtime detection is incomplete and `gc` cannot remove slots.
+A visible TCP listener rooted in the target checkout also blocks release,
+handoff and reuse, including prewarm. Linux reads listeners from `/proc`;
+macOS uses `lsof` (set `TWIGGLE_LISTENER_SCAN=lsof` to force it on Linux).
+A failed or incomplete scan, including a live listener whose working
+directory can't be read, blocks that switch. Without either, Git and lock checks still
+apply, but runtime detection is incomplete. `gc` needs `lsof` to remove slots.
 A successful release detaches the pool worktree at the saved task commit or restores a borrowed
 checkout's original branch or detached commit. It returns the `id`, `branch`,
 `commit`, `action` and any opportunistic cleanup result. The handle expires.
@@ -641,7 +749,7 @@ can run per lease. Choose one mode; the two live modes also accept `--services`.
 | `--prepare-part node` or `--prepare-part python` | Clear the selected mark and whole-project success before running. Record that component on success. Requires a real root `node_modules/` or `.venv/` with `pyvenv.cfg`, executable `bin/python` and versioned `site-packages`, respectively. |
 | `--prepare-part node:DIR` or `--prepare-part python:DIR` | Track the install under `DIR`. The command still starts at the checkout root. Use `npm ci --prefix DIR` or `uv sync --project DIR --locked` as appropriate. |
 | `--patch FILE` | Apply a source-only Git diff to a temporary clone of a clean managed task with matching `deps`. Copy private dependencies. Reject setup changes, links and submodules. Resolve `FILE` from the caller's directory. |
-| `--live` | Hold one of three live permits and provide the [runtime environment](architecture.md#live-runtime). |
+| `--live` | Hold one of the clone's [live permits](#capacity) (three by default) and provide the [runtime environment](architecture.md#live-runtime). |
 | `--reuse-live` | Start when idle. If busy, return `{"action":"reused","live":...}` only for a compatible, reachable preview on this lease. |
 
 Use `--prepare-part` only for commands that set up that component alone.

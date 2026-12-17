@@ -47,6 +47,33 @@ of six writers, two managed previews and one independent server. All 294
 commits survived and all eight slots returned. See [measured latency,
 pressure and shutdown](../docs/pilot.md#eight-hour-result).
 
+## Linux source-only control
+
+The first Linux reports ran the [source-only control](../docs/pilot.md#guarded-comparison-and-source-only-control)
+(`fullstack.py --source-only --sessions --large`, three alternating trial
+pairs, 15 tasks per trial) in a 4-core x86_64 cloud container with Git 2.43
+and Python 3.13. [Before](source-five-linux-before.json) is `c00d569`;
+[after](source-five-linux.json) adds the private bytecode cache and the
+`/proc` listener scan with its completeness checks.
+
+| Median per trial | Fresh Git | Twiggle before | Twiggle after |
+| --- | ---: | ---: | ---: |
+| Elapsed, 15 tasks | 0.306 s | 2.014 s | 1.653 s |
+| Child CPU | 0.730 s | 6.270 s | 4.992 s |
+| Acquire total | 0.065 s | 0.683 s | 0.561 s |
+| Release total | 0.043 s | 0.646 s | 0.535 s |
+| First passing check per wave | 0.068 s | 0.397 s | 0.326 s |
+
+Fresh Git figures are from the after run. Twiggle used 18% less time and
+20% less CPU. This container runs as root next to an init process whose
+descriptors cannot be read and a listener with no visible owner, so every
+scan fell back to `lsof`: the gain here comes mostly from the bytecode
+cache. An earlier build without the completeness checks always used
+`/proc` and measured 1.486 s. On a typical Linux host, where another
+account owns PID 1, the `/proc` scan applies. Plain edits with no setup
+still favor fresh Git worktrees by a wide margin. Setup-heavy Linux
+workloads have not been measured yet.
+
 ## Portable install and upgrade
 
 Run from a Twiggle Git checkout. The [offline rehearsal](install.py)

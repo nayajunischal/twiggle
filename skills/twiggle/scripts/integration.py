@@ -1,6 +1,8 @@
 """Personal skill discovery and clone-local opt-in for an already open agent."""
 
+import fcntl
 import hmac
+import json
 import os
 import re
 import secrets
@@ -15,7 +17,39 @@ from discovery import Refused, git
 SKILL = Path(__file__).resolve().parents[1]
 KEY = "twiggle.enabled"
 SESSION_VARS = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID",
-                "codex-app": "CODEX_THREAD_ID", "opencode": "OPENCODE_SESSION_ID"}
+                "codex-app": "CODEX_THREAD_ID", "opencode": "OPENCODE_SESSION_ID",
+                # Set only by `twiggle mcp` for its own child commands: a private per-clone key.
+                "mcp": "TWIGGLE_MCP_IDENTITY"}
+WORK_HOSTS = (*HOSTS, "mcp")
+# Private values that `twiggle mcp` hands to its own CLI calls. They are taken
+# out of the environment once at startup, so project commands, Git hooks,
+# setup scripts and previews never inherit them.
+PRIVATE_VARS = ("TWIGGLE_MCP_IDENTITY", "TWIGGLE_MCP_LEASE", "TWIGGLE_MCP_HOLD")
+_private = {}
+
+
+def capture_private():
+    for name in PRIVATE_VARS:
+        value = os.environ.pop(name, None)
+        if value is not None:
+            _private[name] = value
+
+
+def session_value(name):
+    return _private.get(name) if name in PRIVATE_VARS else os.getenv(name)
+
+
+def preset_lease():
+    """The lease `twiggle mcp` chose in advance, so it knows the receipt even if
+    the reservation outlives its timeout."""
+    value = _private.get("TWIGGLE_MCP_LEASE")
+    if value is None:
+        return None
+    if not re.fullmatch(r"[0-9a-f]{32}", value):
+        raise Refused("invalid preset lease")
+    return value
+
+
 BEGIN = b"<!-- twiggle:begin -->"
 END = b"<!-- twiggle:end -->"
 # Keep the previous bytes intact: only an unedited block is safe to upgrade.
@@ -53,6 +87,21 @@ Never enable a clone unless asked.
 """
 
 
+# Opt-in Claude Code allow rules: read-only checks and lease bookkeeping only.
+# Never `run`, `recover`, `gc`, `setup` or `enable`: those run project code or change state broadly.
+CLAUDE_RULES = (
+    "Bash(git config --local --bool --default false --get twiggle.enabled)",
+    "Bash(twiggle current:*)",
+    "Bash(twiggle work:*)",
+    "Bash(twiggle check:*)",
+    "Bash(twiggle release:*)",
+    "Bash(twiggle status:*)",
+    "Bash(twiggle doctor:*)",
+    "Bash(twiggle preflight:*)",
+    "Bash(twiggle help:*)",
+)
+
+
 def enabled(reg):
     return git(reg.root, "config", "--local", "--bool", "--default", "false", "--get", KEY) == "true"
 
@@ -64,15 +113,16 @@ def configure(reg, on):
 
 def identity(host=None):
     """Only use one unambiguous, host-supplied chat ID. Never infer from cwd or PID."""
-    sources = {name for name in SESSION_VARS.values() if os.getenv(name)}
+    sources = {name for name in SESSION_VARS.values() if session_value(name)}
     if len(sources) != 1 or os.getenv("TWIGGLE_SESSION"):
         return None
     name = sources.pop()
     if host and SESSION_VARS[host] != name:
         return None
-    value = os.environ[name]
-    pattern = (r"ses_[a-zA-Z0-9_-]{16,128}" if name == "OPENCODE_SESSION_ID" else
-               r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+    value = session_value(name)
+    pattern = {"OPENCODE_SESSION_ID": r"ses_[a-zA-Z0-9_-]{16,128}",
+               "TWIGGLE_MCP_IDENTITY": r"[0-9a-f]{64}"}.get(
+        name, r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
     if re.fullmatch(pattern, value):
         return f"{name}:{value}".encode()
     return None
@@ -161,7 +211,7 @@ def work(reg, args, acquire):
 def recover(reg, branch, release):
     """Human fallback for an abandoned work reservation, including pre-binding versions."""
     if (not sys.stdin.isatty() or not sys.stderr.isatty() or os.getenv("TWIGGLE_SESSION")
-            or any(os.getenv(name) for name in SESSION_VARS.values())):
+            or any(session_value(name) for name in SESSION_VARS.values())):
         raise Refused("recovery requires a separate interactive terminal outside the agent")
     if not shutil.which("lsof"):
         raise Refused("recovery requires lsof for listener checks")
@@ -178,13 +228,20 @@ def recover(reg, branch, release):
         # Older work entries have no chat field. Only admit the original work
         # owner format; a matching label alone is never release authorization.
         if (slot.get("source", "work") != "work" or slot.get("agent") or slot.get("borrowed")
-                or host not in HOSTS or not re.fullmatch(r"[0-9a-f]{8}", suffix)):
+                or host not in WORK_HOSTS or not re.fullmatch(r"[0-9a-f]{8}", suffix)):
             raise Refused("recovery is only for chat reservations created by work")
         token = slot["lease"]
-        if reg.find_lease(token)[0] != key or reg.host_busy(key) or reg.busy(key):
+        holds = reg.holds(key)
+        unresolved = [stem for stem, state in holds.items() if state == "unresolved"]
+        if (reg.find_lease(token)[0] != key or reg.host_busy(key) or reg.held(reg.command_lock(key))
+                or len(unresolved) != len(holds)):
             raise Refused("reservation mismatch or workspace still busy")
         print(f"Checkout: {slot['path']!a}\nBranch:   {slot['branch']!a}\nOwner:    {owner}",
               file=sys.stderr)
+        if unresolved:
+            print("Warning:  the output relay of an earlier MCP command stopped unexpectedly, so Twiggle "
+                  "cannot tell whether a process it started still runs here. Check before confirming.",
+                  file=sys.stderr)
     # Do not hold the registry lock across human input. Reuse only the exact
     # token just validated, even if someone reassigns the slot while we wait.
     print("After closing the chat and all writers, type the owner above to release (Enter cancels): ",
@@ -195,6 +252,11 @@ def recover(reg, branch, release):
         confirmed = ""
     if confirmed != owner:
         raise Refused("recovery cancelled")
+    if unresolved:
+        with reg.locked(read_only=True):
+            if reg.find_lease(token)[0] != key:
+                raise Refused("reservation changed during recovery")
+            reg.clear_unresolved(key)
     return release(reg, token)
 
 
@@ -240,9 +302,122 @@ def replace_rule(path, before, after):
             temp.unlink(missing_ok=True)
 
 
-def setup(*, check=False, remove=False):
+def claude_settings():
+    return Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json"
+
+
+def permission_state():
+    base = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state")
+    return base / "twiggle" / "claude-permissions.json"
+
+
+def read_settings(path):
+    if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_nlink != 1)):
+        raise Refused(f"expected a regular Claude Code settings file: {path}")
+    original = path.read_bytes() if path.exists() else b""
+    try:
+        data = json.loads(original) if original.strip() else {}
+    except ValueError as error:
+        raise Refused(f"Claude Code settings are not valid JSON; fix {path} first") from error
+    # Validate each level before reading the next one.
+    permissions = data.get("permissions", {}) if isinstance(data, dict) else None
+    allow = permissions.get("allow", []) if isinstance(permissions, dict) else None
+    if not isinstance(allow, list) or not all(isinstance(rule, str) for rule in allow):
+        raise Refused(f"unexpected permissions layout in {path}; review it first")
+    return original, data
+
+
+def profile(settings):
+    return os.path.realpath(settings)
+
+
+def load_state():
+    """{canonical settings path: rules Twiggle added there}, one entry per Claude profile."""
+    path = permission_state()
+    try:
+        state = json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        raise Refused(f"unreadable Twiggle permission record: {path}") from error
+    if isinstance(state, dict) and isinstance(state.get("settings"), str):  # Single-profile record.
+        state = {"profiles": {profile(state["settings"]): state.get("added", [])}}
+    profiles = state.get("profiles") if isinstance(state, dict) else None
+    if not isinstance(profiles, dict):
+        raise Refused(f"unexpected Twiggle permission record: {path}")
+    return {key: [rule for rule in rules if rule in CLAUDE_RULES]
+            for key, rules in profiles.items() if isinstance(rules, list)}
+
+
+def read_state(settings):
+    """Rules Twiggle itself added to this settings file, and nothing else."""
+    return load_state().get(profile(settings), [])
+
+
+def write_state(settings, added):
+    """Change only this profile's entry; other profiles keep theirs."""
+    path = permission_state()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(path.with_name(path.name + ".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        profiles = load_state()
+        profiles.pop(profile(settings), None)
+        if added:
+            profiles[profile(settings)] = added
+        if not profiles:
+            path.unlink(missing_ok=True)
+            return
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as stream:
+            json.dump({"profiles": profiles}, stream)
+        os.replace(stream.name, path)
+
+
+def write_settings(path, original, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            stream.write((json.dumps(data, indent=2) + "\n").encode())
+            stream.flush()
+            if read_settings(path)[0] != original:
+                raise Refused(f"settings changed during setup; retry: {path}")
+            temp.chmod(path.stat().st_mode & 0o777 if path.exists() else 0o600)
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def permissions(*, check=False, remove=False):
+    """Add Twiggle's exact allow rules, or remove only the ones it added.
+    Returns (settings path, complete, opted in)."""
+    path = claude_settings()
+    original, data = read_settings(path)
+    allow = data.get("permissions", {}).get("allow", [])
+    added = read_state(path)
+    if not check:
+        if remove:
+            updated = [rule for rule in allow if rule not in added]
+            added = []
+        else:
+            new = [rule for rule in CLAUDE_RULES if rule not in allow]
+            added = [rule for rule in CLAUDE_RULES if rule in set(added) | set(new)]
+            updated = allow + new
+            write_state(path, added)  # Record intent first; removal tolerates absent rules.
+        if updated != allow:
+            data.setdefault("permissions", {})["allow"] = updated
+            write_settings(path, original, data)
+            allow = updated
+        if remove:
+            write_state(path, added)
+    opted_in = bool(read_state(path))
+    return str(path), all(rule in allow for rule in CLAUDE_RULES), opted_in
+
+
+def setup(*, check=False, remove=False, allow=False):
     """Check every destination before changing any user files. Never replace another skill."""
     links, rules = locations()
+    if allow:
+        read_settings(claude_settings())  # Refuse malformed settings before touching anything.
     for path in links:
         if os.path.lexists(path) and path.resolve() != SKILL:
             raise Refused(f"another skill already exists at {path}; inspect it before setup")
@@ -267,4 +442,17 @@ def setup(*, check=False, remove=False):
     for path in rules:
         content = instruction(path)
         result[str(path)] = None if PREVIOUS_RULE in content else RULE in content
+    try:
+        settings, complete, opted_in = permissions(check=check or not (allow or remove), remove=remove)
+    except Refused as error:
+        # Settings the user never opted into are not Twiggle's concern. Once
+        # it has added rules, never report success it could not confirm.
+        if allow or os.path.lexists(permission_state()):
+            done = "Skill links and instructions were updated, but " if not check and remove else ""
+            raise Refused(f"{done}Claude Code permissions could not be "
+                          f"{'removed' if remove and not check else 'checked'}: {error}") from error
+    else:
+        # Report Claude Code permissions only once the user has opted in.
+        if allow or opted_in:
+            result[settings] = complete
     return result

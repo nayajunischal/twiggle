@@ -10,7 +10,7 @@ import unicodedata
 
 import integration
 from discovery import Refused
-from orchestration import LIVE_LIMIT
+from policy import LIVE_MAX
 from registry import Registry
 
 TEAL, GREEN = 30, 29
@@ -70,7 +70,7 @@ def overview(directory):
             branch = (tree.get("branch") or "detached").removeprefix("refs/heads/")
             count = len(reg.trees)
             reserved = sum(bool(slot.get("lease")) for slot in reg.slots.values())
-            live = sum(reg.held(reg.home / f"live-{i}.lock") for i in range(1, LIVE_LIMIT + 1))
+            live = sum(reg.held(reg.home / f"live-{i}.lock") for i in range(1, LIVE_MAX + 1))
             project = f"{reg.primary.name} / {branch}"
         summary = f"{count} worktree{'s' if count != 1 else ''}  ·  {reserved} reserved  ·  {live} live"
         return project, summary, integration.enabled(reg)

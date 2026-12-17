@@ -11,6 +11,7 @@ import sys
 import time
 import unittest
 from contextlib import contextmanager
+from pathlib import Path
 
 from test_twiggle import CLI, RepoCase
 
@@ -174,6 +175,7 @@ class Lifecycle(RepoCase):
         binary.write_text("#!/bin/sh\nexit 2\n")
         binary.chmod(0o755)
         self.env["PATH"] = str(binary.parent) + os.pathsep + self.env["PATH"]
+        self.env["TWIGGLE_LISTENER_SCAN"] = "lsof"  # Linux otherwise reads /proc directly.
         self.cli("status", "--port", "65536", error="TCP port")
         report = self.cli("status", "--json", "--port", "4310")["usage"]
         self.assertIsNone(report["port"]["listening"])
@@ -181,3 +183,189 @@ class Lifecycle(RepoCase):
         task = self.acquire("first")
         self.cli("release", task["lease"], error="lsof")
         self.assertEqual(self.cli("check", task["lease"])["branch"], "first")
+
+
+class ProcListenerScan(unittest.TestCase):
+    """The Linux /proc scan must agree with lsof, which remains the portable fallback."""
+
+    def setUp(self):
+        sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
+        import processes
+        self.processes = processes
+
+    def test_endpoints_render_like_lsof(self):
+        endpoint = self.processes.endpoint
+        self.assertEqual(endpoint("0100007F:0BB8"), ("127.0.0.1", 3000))
+        self.assertEqual(endpoint("00000000:1F90"), ("*", 8080))
+        self.assertEqual(endpoint("00000000000000000000000001000000:0050"), ("[::1]", 80))
+        self.assertEqual(endpoint("00000000000000000000000000000000:0050"), ("*", 80))
+        self.assertEqual(endpoint("0000000000000000FFFF00000100007F:0050"), ("127.0.0.1", 80))
+        with self.assertRaises(ValueError):
+            endpoint("0100:0050")
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and os.path.isfile("/proc/net/tcp")
+                         and shutil.which("lsof"), "compares /proc with lsof on Linux")
+    def test_proc_scan_matches_lsof(self):
+        with socket.socket() as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen()
+            port = server.getsockname()[1]
+            fast = self.processes.proc_listeners()
+            if fast is None:
+                # Some hosts run an uninspectable process (for example a container's
+                # init) beside a listener with no visible owner. Compare this
+                # process alone; listeners() then falls back to lsof as a whole.
+                from unittest.mock import patch
+                real = os.listdir
+                with patch.object(self.processes.os, "listdir", side_effect=lambda path: (
+                        [str(os.getpid())] if str(path) == "/proc" else real(path))):
+                    fast = self.processes.proc_listeners()
+            env = dict(os.environ)
+            os.environ["TWIGGLE_LISTENER_SCAN"] = "lsof"
+            try:
+                slow = self.processes.listeners()
+            finally:
+                os.environ.clear()
+                os.environ.update(env)
+        self.assertIn(("127.0.0.1", port), fast[0][os.getpid()])
+        self.assertEqual(fast[0][os.getpid()], slow[0][os.getpid()])
+        self.assertEqual(fast[1][os.getpid()], slow[1][os.getpid()])
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and os.path.isfile("/proc/net/tcp"),
+                         "exercises the Linux /proc scan")
+    def test_incomplete_proc_scan_never_clears_a_checkout(self):
+        from unittest.mock import patch
+        processes = self.processes
+        real_readlink, real_listdir = os.readlink, os.listdir
+        me = f"/proc/{os.getpid()}"
+
+        def denied_cwd(path, *args, **kwargs):
+            if str(path) == me + "/cwd":
+                raise PermissionError(path)
+            return real_readlink(path, *args, **kwargs)
+
+        def denied_fds(path, *args, **kwargs):
+            if str(path) == me + "/fd":
+                raise PermissionError(path)
+            return real_listdir(path, *args, **kwargs)
+
+        def hidden_owner(path, *args, **kwargs):
+            if str(path).startswith(me + "/fd/"):
+                return "anon_inode:[eventfd]"  # Our socket becomes unattributable.
+            return real_readlink(path, *args, **kwargs)
+
+        with socket.socket() as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen()
+            def owner_elsewhere(path, *args, **kwargs):
+                if str(path).startswith("/proc/") and not str(path).startswith(me):
+                    return "pipe:[1]"  # Every other process is inspected and holds no listener.
+                return hidden_owner(path, *args, **kwargs)
+
+            # Every process inspected, owner outside this namespace: omitted, as lsof does.
+            with patch.object(processes.os, "readlink", side_effect=owner_elsewhere), \
+                    patch.object(processes.os, "listdir",
+                                 side_effect=lambda p: ["1"] if str(p).endswith("/fd") else real_listdir(p)):
+                sockets, _ = processes.proc_listeners()
+                self.assertNotIn(os.getpid(), sockets)
+            for name, target, fake in (("cwd", "readlink", denied_cwd), ("fds", "listdir", denied_fds)):
+                with self.subTest(name), patch.object(processes.os, target, side_effect=fake):
+                    self.assertIsNone(processes.proc_listeners())
+                    with patch.object(processes.shutil, "which", return_value=None), \
+                            self.assertRaisesRegex(processes.Refused, "incomplete"):
+                        processes.listeners()
+                    if shutil.which("lsof"):
+                        sockets, dirs = processes.listeners()  # Falls back to lsof.
+                        self.assertIn(os.getpid(), sockets)
+                        self.assertEqual(dirs[os.getpid()], Path.cwd())
+
+    def test_lsof_fallback_refuses_a_live_listener_without_a_directory(self):
+        from unittest.mock import patch
+        processes = self.processes
+        me = os.getpid()
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        listen = f"p{me}\0n127.0.0.1:4000\0\np{gone.pid}\0n127.0.0.1:4001\0".encode()
+        calls = []
+
+        def fake_probe(*args, empty=False):
+            calls.append(args)
+            return listen if "-iTCP" in args else b""  # No working directory for anyone.
+
+        with patch.object(processes, "proc_available", return_value=False), \
+                patch.object(processes, "probe", side_effect=fake_probe):
+            with self.assertRaisesRegex(processes.Refused, f"incomplete.*PID {me}"):
+                processes.listeners()
+            self.assertEqual(len(calls), 3)  # One listener scan, then cwd twice.
+            # Exited processes are no longer listeners; their sockets are dropped.
+            listen = f"p{gone.pid}\0n127.0.0.1:4001\0".encode()
+            self.assertEqual(processes.listeners(), ({}, {}))
+            # A directory found on the rescan is used.
+            listen = f"p{me}\0n127.0.0.1:4000\0".encode()
+            answers = iter([b"", f"p{me}\0n{Path.cwd()}\0".encode()])
+            with patch.object(processes, "probe",
+                              side_effect=lambda *a, empty=False: listen if "-iTCP" in a else next(answers)):
+                sockets, dirs = processes.listeners()
+            self.assertEqual(dirs, {me: Path.cwd()})
+            self.assertEqual(sockets, {me: {("127.0.0.1", 4000)}})
+
+    def test_lsof_fallback_keeps_listeners_proc_already_found(self):
+        from unittest.mock import patch
+        processes = self.processes
+        me = os.getpid()
+        found = {me: {("127.0.0.1", 4000)}}
+
+        def fake_probe(*args, empty=False):
+            return answers.pop(0)
+
+        with patch.object(processes, "proc_available", return_value=True), \
+                patch.object(processes, "proc_scan", return_value=(dict(found), {}, False)), \
+                patch.object(processes.shutil, "which", return_value="/usr/bin/lsof"):
+            # lsof omits the listener and cannot place it either: refuse.
+            answers = [b"", b"", b""]
+            with patch.object(processes, "probe", side_effect=fake_probe), \
+                    patch.object(processes, "still_listening", return_value=True), \
+                    self.assertRaisesRegex(processes.Refused, f"incomplete.*PID {me}"):
+                processes.listeners()
+            # lsof can read the directory /proc could not: the listener is attributed.
+            answers = [b"", f"p{me}\0n{Path.cwd()}\0".encode()]
+            with patch.object(processes, "probe", side_effect=fake_probe):
+                self.assertEqual(processes.listeners(), (found, {me: Path.cwd()}))
+            # The socket has closed since the /proc scan: nothing to protect.
+            answers = [b"", b"", b""]
+            with patch.object(processes, "probe", side_effect=fake_probe), \
+                    patch.object(processes, "still_listening", return_value=False):
+                self.assertEqual(processes.listeners(), ({}, {}))
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and os.path.isfile("/proc/net/tcp"),
+                         "reads /proc")
+    def test_still_listening_follows_the_socket(self):
+        processes = self.processes
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        if processes.listening_inodes() is None:
+            self.skipTest("/proc/net/tcp unreadable")
+        self.assertTrue(processes.still_listening(os.getpid()))
+        server.close()
+        self.assertFalse(processes.still_listening(os.getpid()))
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        self.assertFalse(processes.still_listening(gone.pid))
+
+    def test_fallback_keeps_listeners_proc_attributed_when_lsof_omits_them(self):
+        from unittest.mock import patch
+        processes = self.processes
+        inside, unknown = 4242, 4343
+        checkout = Path("/work/checkout")
+        scan = ({inside: {("127.0.0.1", 3000)}, unknown: {("127.0.0.1", 3001)}}, {inside: checkout}, False)
+        # lsof reports only the PID /proc could not place, and places it elsewhere.
+        answers = [f"p{unknown}\0n127.0.0.1:3001\0".encode(), f"p{unknown}\0n/elsewhere\0".encode()]
+        with patch.object(processes, "proc_available", return_value=True), \
+                patch.object(processes, "proc_scan", return_value=scan), \
+                patch.object(processes.shutil, "which", return_value="/usr/bin/lsof"), \
+                patch.object(processes, "probe", side_effect=lambda *a, empty=False: answers.pop(0)):
+            sockets, dirs = processes.listeners()
+        self.assertEqual(dirs, {inside: checkout, unknown: Path("/elsewhere")})
+        self.assertIn(inside, sockets)
+        self.assertIn("PID 4242", processes.blocked(checkout, sockets, dirs))

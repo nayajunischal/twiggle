@@ -4,10 +4,46 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import time
 
-POOL_LIMIT = 8
+POOL_LIMIT = 8  # Default managed worktrees per clone; override with twiggle.poolLimit.
+LIVE_LIMIT = 3  # Default live permits per clone; override with twiggle.liveLimit.
+LIVE_MAX = 8  # Observers scan every possible permit, even after the limit is lowered.
+LIMITS = {"pool": (POOL_LIMIT, 1, 32), "live": (LIVE_LIMIT, 1, LIVE_MAX)}
 DAY = 86400
+_limits = {}
+
+
+def limits(root, *, fresh=False):
+    """Clone-local capacity from Git config, validated. Cached per process unless
+    fresh: a long-lived scheduler must see a limit the user changes meanwhile."""
+    key = os.fspath(root)
+    if key in _limits and not fresh:
+        return _limits[key]
+    from discovery import Refused, git_program
+    values = {name: default for name, (default, _, _) in LIMITS.items()}
+    result = subprocess.run([git_program(), "--no-optional-locks", "-C", key, "config", "--null",
+                             "--get-regexp", r"^twiggle\.(pool|live)limit$"], capture_output=True, check=False)
+    if result.returncode not in (0, 1):
+        raise Refused("could not read twiggle.poolLimit or twiggle.liveLimit")
+    for entry in filter(None, os.fsdecode(result.stdout).split("\0")):
+        name, _, raw = entry.partition("\n")
+        kind = name.removeprefix("twiggle.").removesuffix("limit")
+        _, low, high = LIMITS[kind]
+        if not (raw.strip().isdecimal() and low <= int(raw) <= high):
+            raise Refused(f"twiggle.{kind}Limit must be a whole number from {low} to {high}")
+        values[kind] = int(raw)
+    _limits[key] = values
+    return values
+
+
+def pool_limit(root):
+    return limits(root)["pool"]
+
+
+def live_limit(root, *, fresh=False):
+    return limits(root, fresh=fresh)["live"]
 
 
 def npm_context():
@@ -52,7 +88,7 @@ def pressure(path):
     return disk.free < min(5 * 1024**3, disk.total // 20)
 
 
-def retirement(slots, low_disk):
+def retirement(slots, low_disk, capacity=POOL_LIMIT):
     """Return oldest eligible IDs first. Lifecycle/ownership checks still run before removal."""
     now = time.time()
     managed = [(k, s) for k, s in slots.items() if not s.get("borrowed")]
@@ -66,6 +102,6 @@ def retirement(slots, low_disk):
             plan[key] = "idle for seven days"
         elif low_disk and age >= 900:
             plan[key] = "low disk space"
-        elif len(managed) >= POOL_LIMIT and age >= 3600:
+        elif len(managed) >= capacity and age >= 3600:
             plan[key] = "pool at capacity"
     return plan

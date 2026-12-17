@@ -24,10 +24,10 @@ flowchart TB
     subgraph clone["One Git clone on one machine"]
         registry["Private registry and file locks"]
         git["Git refs, objects and worktree registrations"]
-        pool["Managed worktrees: up to 8"]
+        pool["Managed worktrees: 8 by default"]
         protected["Primary and other host-owned checkouts"]
         snapshot["One private npm snapshot"]
-        runtime["Live permits: up to 3"]
+        runtime["Live permits: 3 by default"]
         data["Per-launch SQLite path, cache and namespace"]
         git --> pool
         git --> protected
@@ -660,7 +660,18 @@ measurements are explicit one-off requests, even in watch mode. The
 terminal holds no registry lock while waiting for input.
 
 After the registry snapshot, [process observation](../skills/twiggle/scripts/processes.py)
-uses `lsof` to find current-user TCP listeners and their working directories.
+finds current-user TCP listeners and their working directories. Linux reads
+`/proc/net/tcp{,6}` and each process's descriptors directly, about ten times
+faster than `lsof`, which remains the macOS and fallback scanner. The
+`/proc` result is used only when it is complete: if a listener's directory
+cannot be read, or an uninspectable process of the same user could own a
+listener with no known owner, the scan falls back to `lsof`, or reports an
+incomplete scan, which blocks the switch, when `lsof` is missing.
+`lsof` results get the same rule: a listener whose directory is still
+unknown after one rescan blocks the switch unless that process has exited
+or closed the socket. When the `lsof` fallback runs, everything `/proc`
+already observed stays in the result, directories included, even if
+`lsof` omits it; `lsof` can only add listeners or directories.
 It matches the closest checkout ancestor, including primary and external
 worktrees. `ps` supplies executable names, ancestry, elapsed time, CPU and RSS.
 A supervised group must match a held launch, its leader and guardian parent.
@@ -675,13 +686,13 @@ For existing checkouts one worker thread runs a fresh listener scan alongside
 Git validation before reuse, handoff, release or prewarm. The switch waits
 for both. A failed or interrupted scan cannot clear a switch. An occupied
 slot is skipped or refused; `status` marks an otherwise available slot for
-review. There is no cross-command process cache. Without `lsof`, `doctor`
+review. There is no cross-command process cache. Without a scanner, `doctor`
 reports missing coverage. A scan is a sample, not a lock on independent
 writers or an assurance that a port will stay free.
 
 Switches in one clone can share the same probe. Each joins a file scoped
-to the user and `lsof` path. One writer takes its exclusive lock, allows
-15 ms for peers to join and **unlinks the file before starting `lsof`**.
+to the user and scanner. One writer takes its exclusive lock, allows
+15 ms for peers to join and **unlinks the file before starting the scan**.
 Only open descriptors from before that cutoff can read its per-checkout
 decisions. A later writer opens a new file, even if the old probe is still
 running. A missing or partial decision blocks switching. After one second
