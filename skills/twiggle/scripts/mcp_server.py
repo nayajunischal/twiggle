@@ -11,6 +11,7 @@ accepts the same receipt. A branch name never confers ownership, and a
 receipt stops working once its reservation is released or the slot reused.
 """
 
+import fcntl
 import json
 import os
 import re
@@ -20,7 +21,6 @@ import subprocess
 import sys
 import threading
 import time
-from collections import deque
 from pathlib import Path
 
 from integration import PRIVATE_VARS, SESSION_VARS, handle
@@ -92,6 +92,30 @@ class ToolError(Exception):
     pass
 
 
+KINDS = {"string": str, "boolean": bool, "integer": int, "array": list}
+
+
+def validate(schema, arguments):
+    """Check arguments against the tool's input schema before anything runs."""
+    if not isinstance(arguments, dict):
+        raise ToolError("arguments must be an object")
+    for name in schema.get("required", []):
+        if name not in arguments:
+            raise ToolError(f"missing argument '{name}'")
+    for name, value in arguments.items():
+        spec = schema["properties"].get(name)
+        if spec is None:
+            raise ToolError(f"unknown argument '{name}'")
+        kind = spec["type"]
+        if not isinstance(value, KINDS[kind]) or (kind == "integer" and isinstance(value, bool)):
+            raise ToolError(f"{name} must be {'an' if kind[0] in 'aeiou' else 'a'} {kind}")
+        if kind == "integer" and not spec["minimum"] <= value <= spec["maximum"]:
+            raise ToolError(f"{name} must be from {spec['minimum']} to {spec['maximum']}")
+        if kind == "array" and (len(value) < spec.get("minItems", 0)
+                                or not all(isinstance(item, str) for item in value)):
+            raise ToolError(f"{name} must be a nonempty list of strings")
+
+
 def scrub(value):
     """Drop private handles from anything returned to the model."""
     if isinstance(value, dict):
@@ -102,34 +126,44 @@ def scrub(value):
 
 
 class Output:
-    """One output stream. A task's keeps only its end, however much it prints;
-    a control command's is kept whole up to CONTROL_LIMIT, and marked if over."""
+    """A control command's output, kept whole up to CONTROL_LIMIT and marked if over."""
 
-    def __init__(self, stream, *, tail):
-        self.chunks, self.size, self.tail, self.overflow = deque(), 0, tail, False
-        self.lock = threading.Lock()
+    def __init__(self, stream):
+        self.chunks, self.size, self.overflow = [], 0, False
         self.thread = threading.Thread(target=self.drain, args=(stream,), daemon=True)
         self.thread.start()
 
     def drain(self, stream):
         for chunk in iter(lambda: stream.read1(65536), b""):
-            with self.lock:
-                if not self.tail and self.size + len(chunk) > CONTROL_LIMIT:
-                    self.overflow = True
-                    continue  # Keep reading so the writer never blocks.
-                self.chunks.append(chunk)
-                self.size += len(chunk)
-                while (self.tail and len(self.chunks) > 1
-                       and self.size - len(self.chunks[0]) >= OUTPUT_LIMIT * 4):
-                    self.size -= len(self.chunks.popleft())
+            if self.size + len(chunk) > CONTROL_LIMIT:
+                self.overflow = True
+                continue  # Keep reading so the writer never blocks.
+            self.chunks.append(chunk)
+            self.size += len(chunk)
         stream.close()
 
     def text(self):
-        with self.lock:
-            data = os.fsdecode(b"".join(self.chunks))
-        if self.tail and len(data) > OUTPUT_LIMIT:
-            return "…" + data[-OUTPUT_LIMIT:]
-        return data
+        return os.fsdecode(b"".join(self.chunks))
+
+
+def tail(fd):
+    """The end of a task's output file, however much it printed."""
+    size = os.fstat(fd).st_size
+    data = os.pread(fd, OUTPUT_LIMIT * 4, max(0, size - OUTPUT_LIMIT * 4))
+    text = os.fsdecode(data)
+    return "…" + text[-OUTPUT_LIMIT:] if size > len(data) or len(text) > OUTPUT_LIMIT else text
+
+
+def held(path):
+    """True while any process still has the file open with its creator's lock."""
+    try:
+        with open(path, "rb") as stream:
+            fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except FileNotFoundError:
+        return False
+    except BlockingIOError:
+        return True
+    return False
 
 
 def group_alive(proc):
@@ -162,11 +196,14 @@ def stop_group(proc, grace):
     return False
 
 
-def clone_key(common):
-    """Private per-clone key, created once with owner-only access. Same-user
-    processes can read the registry anyway; the key only scopes receipts."""
+def clone_key(common, *, create=False):
+    """Private per-clone key, created once with owner-only access, by the first
+    eligible acquisition. Same-user processes can read the registry anyway;
+    the key only scopes receipts. None until it exists."""
     path = Path(common) / "twiggle-mcp.key"
     if not os.path.lexists(path):
+        if not create:
+            return None
         temp = path.with_name(f".twiggle-mcp-{secrets.token_hex(8)}")
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
@@ -193,54 +230,66 @@ class Server:
     def __init__(self, directory):
         self.directory = os.path.abspath(directory)
         self.output = threading.Lock()
-        self._env = None
+        self._common = self._key = None
 
     # -- CLI plumbing -------------------------------------------------------
 
-    def env(self):
-        """Child environment: this server's identity only, never the host chat's."""
-        if self._env is None:
-            result = subprocess.run(["git", "-C", self.directory, "rev-parse", "--path-format=absolute",
-                                     "--git-common-dir"], capture_output=True, check=False)
-            if result.returncode:
-                raise ToolError(f"not a Git checkout: {self.directory}")
-            hidden = {*SESSION_VARS.values(), *PRIVATE_VARS}
-            env = {k: v for k, v in os.environ.items() if k not in hidden}
-            env["TWIGGLE_MCP_IDENTITY"] = clone_key(os.fsdecode(result.stdout).strip())
-            self._env = env
-        return self._env
+    def git(self, *args):
+        result = subprocess.run(["git", "-C", self.directory, *args], capture_output=True, check=False)
+        if result.returncode:
+            raise ToolError(f"not a Git checkout: {self.directory}")
+        return os.fsdecode(result.stdout).strip()
 
-    def spawn(self, args, timeout, *, control, extra=None):
-        """Run the CLI. A control command that overruns is left to finish on its
-        own: interrupting a reservation change could leave its state unknown.
-        A task command is stopped, its whole process group included, and the
-        call returns within a bounded time even if something still holds its
-        output open."""
+    def common(self):
+        if self._common is None:
+            self._common = self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+        return self._common
+
+    def key(self, *, create=False):
+        if self._key is None:
+            self._key = clone_key(self.common(), create=create)
+        return self._key
+
+    def env(self):
+        """Child environment: this server's identity only, never the host chat's.
+        Without a key yet, no receipt can exist, and none is needed to read."""
+        hidden = {*SESSION_VARS.values(), *PRIVATE_VARS}
+        env = {k: v for k, v in os.environ.items() if k not in hidden}
+        if self.key():
+            env["TWIGGLE_MCP_IDENTITY"] = self.key()
+        return env
+
+    def eligible(self):
+        """Refuse acquisition where `work` would, before creating any metadata."""
+        enabled = self.git("config", "--local", "--bool", "--default", "false", "--get", "twiggle.enabled")
+        if enabled != "true":
+            raise ToolError("chat workspaces are off for this clone; the user can run twiggle enable")
+        if os.getenv("TWIGGLE_SESSION"):
+            raise ToolError("already launched by Twiggle; check the existing session")
+        if self.git("rev-parse", "--path-format=absolute", "--git-dir") != self.common():
+            raise ToolError("use the existing task checkout; work starts only from the primary checkout")
+
+    def spawn(self, args, timeout, *, extra=None):
+        """Run a Twiggle control command. One that overruns is left to finish on
+        its own: interrupting a reservation change could leave its state unknown."""
         proc = subprocess.Popen([sys.executable, "-EBS", str(CLI), "-C", self.directory, *args],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 env={**self.env(), **(extra or {})}, start_new_session=True)
-        out, err = Output(proc.stdout, tail=not control), Output(proc.stderr, tail=not control)
-        stopped = None
+        out, err = Output(proc.stdout), Output(proc.stderr)
         try:
             code = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            if control:
-                threading.Thread(target=proc.wait, daemon=True).start()
-                raise ToolError(f"twiggle {args[0]} did not finish within {timeout} s and is still running. "
-                                "Its result is not known yet: call twiggle_check before retrying.") from None
-            stopped = stop_group(proc, STOP_GRACE)
-            code = None
-        deadline = time.monotonic() + (5 if code is None else CONTROL_TIMEOUT if control else 5)
+            threading.Thread(target=proc.wait, daemon=True).start()
+            raise ToolError(f"twiggle {args[0]} did not finish within {timeout} s and is still running. "
+                            "Its result is not known yet: call twiggle_check before retrying.") from None
         for output in (out, err):
-            # A descendant that left the process group can hold the pipe open forever.
-            output.thread.join(max(0, deadline - time.monotonic()))
-        if control and (out.overflow or err.overflow):
+            output.thread.join(CONTROL_TIMEOUT)
+        if out.overflow or err.overflow:
             raise ToolError(f"twiggle {args[0]} printed more than {CONTROL_LIMIT} bytes")
-        incomplete = any(output.thread.is_alive() for output in (out, err))
-        return code, out.text(), err.text(), {"stopped": stopped, "output_incomplete": incomplete}
+        return code, out.text(), err.text()
 
     def cli(self, *args, timeout=CONTROL_TIMEOUT, extra=None):
-        code, stdout, stderr, _ = self.spawn(args, timeout, control=True, extra=extra)
+        code, stdout, stderr = self.spawn(args, timeout, extra=extra)
         if code:
             message = stderr.strip().removeprefix("twiggle: ") or f"twiggle exited {code}"
             if "expired or different chat handle" in message:
@@ -276,8 +325,9 @@ class Server:
             args.append("--cold")
         # Choose the private lease here, so the receipt is known even if the
         # reservation completes after this call gives up waiting for it.
+        self.eligible()
         lease = secrets.token_hex(16)
-        receipt = handle(lease, b"TWIGGLE_MCP_IDENTITY:" + self.env()["TWIGGLE_MCP_IDENTITY"].encode())
+        receipt = handle(lease, b"TWIGGLE_MCP_IDENTITY:" + self.key(create=True).encode())
         try:
             result = self.cli(*args, "--", branch, extra={"TWIGGLE_MCP_LEASE": lease})
         except ToolError as error:
@@ -296,20 +346,67 @@ class Server:
         return scrub(self.cli("check", self.receipt(arguments)))
 
     def twiggle_run(self, arguments):
+        """Output goes to files in the clone's holds folder for this slot, each
+        locked by the open descriptor the command inherits. Any process still
+        holding one, including a descendant that left the process group, keeps
+        the slot busy: check reports it running, and release and reuse refuse,
+        even after this server restarts. Nothing is signaled outside the group."""
         receipt = self.receipt(arguments)
-        command = arguments["command"]
-        if not isinstance(command, list) or not command or not all(isinstance(p, str) for p in command):
-            raise ToolError("command must be a nonempty list of strings")
-        timeout = arguments.get("timeout") or RUN_TIMEOUT
-        if not isinstance(timeout, int) or not 1 <= timeout <= 3600:
-            raise ToolError("timeout must be from 1 to 3600 seconds")
-        flags = ["--prepare"] if arguments.get("prepare") else []
-        code, stdout, stderr, info = self.spawn(["run", *flags, receipt, "--", *command], timeout, control=False)
-        result = {"exit_code": code, "timed_out": code is None, "stdout": stdout, "stderr": stderr}
-        if info["stopped"] is False:
-            result["warning"] = "some processes of the command did not stop; check twiggle_status"
-        if info["output_incomplete"]:
+        key = self.cli("check", receipt)["id"]
+        if not re.fullmatch(r"[0-9a-f]{16}", key):
+            raise ToolError("unexpected slot ID from twiggle")
+        folder = Path(self.common()) / "twiggle" / "holds" / key
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        name = folder / f"run-{secrets.token_hex(8)}"
+        files, writers, readers = [name.with_suffix(".out"), name.with_suffix(".err")], [], []
+        try:
+            for path in files:
+                # Lock under a name the busy check ignores, then publish it: an
+                # unlocked output file would read as finished.
+                draft = path.with_name(path.name + "-new")
+                writers.append(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+                fcntl.flock(writers[-1], fcntl.LOCK_EX)
+                readers.append(os.open(draft, os.O_RDONLY | os.O_NOFOLLOW))
+                os.rename(draft, path)
+            flags = ["--prepare"] if arguments.get("prepare") else []
+            proc = subprocess.Popen([sys.executable, "-EBS", str(CLI), "-C", self.directory, "run", *flags,
+                                     receipt, "--", *arguments["command"]],
+                                    stdin=subprocess.DEVNULL, stdout=writers[0], stderr=writers[1],
+                                    env=self.env(), start_new_session=True)
+        except BaseException:
+            for path in files:
+                path.unlink(missing_ok=True)
+                path.with_name(path.name + "-new").unlink(missing_ok=True)
+            for fd in readers:
+                os.close(fd)
+            raise
+        finally:
+            for fd in writers:
+                os.close(fd)  # Only the command and its descendants hold the locks now.
+        try:
+            stopped = None
+            try:
+                code = proc.wait(timeout=arguments.get("timeout", RUN_TIMEOUT))
+            except subprocess.TimeoutExpired:
+                stopped = stop_group(proc, STOP_GRACE)
+                code = None
+            if stopped is False:
+                marker = name.with_suffix(".pgid")
+                marker.write_text(str(proc.pid))  # The group keeps the slot busy until it is gone.
+            lingering = any(held(path) for path in files)
+            result = {"exit_code": code, "timed_out": code is None,
+                      "stdout": tail(readers[0]), "stderr": tail(readers[1])}
+        finally:
+            for fd in readers:
+                os.close(fd)
+        if not lingering and stopped is not False:
+            for path in files:
+                path.unlink(missing_ok=True)
+        if stopped is False or lingering:
             result["output_incomplete"] = True
+            result["warning"] = ("a process started by this command is still running, possibly outside its "
+                                 "process group. The workspace stays busy and cannot be released or reused "
+                                 "until it exits. Twiggle does not stop it; check twiggle_status.")
         return result
 
     def twiggle_release(self, arguments):
@@ -340,10 +437,10 @@ class Server:
     # -- JSON-RPC -----------------------------------------------------------
 
     def call(self, name, arguments):
-        if name not in {tool["name"] for tool in TOOLS}:
+        tool = next((tool for tool in TOOLS if tool["name"] == name), None)
+        if tool is None:
             raise ToolError(f"unknown tool {name}")
-        if not isinstance(arguments, dict):
-            raise ToolError("arguments must be an object")
+        validate(tool["inputSchema"], arguments)
         try:
             result = getattr(self, name)(arguments)
         except KeyError as error:
@@ -379,6 +476,11 @@ class Server:
 
     def respond(self, message):
         ident = message.get("id")
+        if ident is None:
+            return  # A notification, or a request nobody could receive an answer to: never act on it.
+        if isinstance(ident, bool) or not isinstance(ident, (str, int)):
+            self.send({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request id"}})
+            return
         try:
             reply = {"jsonrpc": "2.0", "id": ident, "result": self.handle(message)}
         except LookupError as error:
@@ -408,7 +510,7 @@ class Server:
             if not isinstance(message, dict):
                 self.send({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}})
                 continue
-            if message.get("method") == "tools/call":
+            if message.get("method") == "tools/call" and message.get("id") is not None:
                 # Long commands must not block pings or other workspaces.
                 worker = threading.Thread(target=self.respond, args=(message,), daemon=True)
                 worker.start()

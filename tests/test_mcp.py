@@ -36,7 +36,12 @@ class Client:
         if self.proc.poll() is None:
             self.proc.stdin.close()
             self.proc.wait(timeout=30)
-        self.proc.stdout.close()
+        for stream in (self.proc.stdin, self.proc.stdout):
+            if not stream.closed:
+                try:
+                    stream.close()
+                except BrokenPipeError:
+                    pass
 
     def kill(self):
         self.proc.kill()
@@ -176,6 +181,34 @@ class McpServer(RepoCase):
         self.assertEqual(again.tool("twiggle_check", receipt=task["receipt"])["branch"], "task/env")
         self.assertEqual(again.tool("twiggle_release", receipt=task["receipt"])["action"], "released")
 
+    def test_requests_without_an_id_are_never_acted_on(self):
+        client = Client(self)
+        client.send({"jsonrpc": "2.0", "method": "tools/call",
+                     "params": {"name": "twiggle_acquire", "arguments": {"branch": "task/lost", "cold": True}}})
+        self.assertEqual(client.rpc("ping")["result"], {})
+        self.assertEqual(client.tool("twiggle_list")["reservations"], [])
+        self.assertFalse(self.git("branch", "--list", "task/lost"))
+        client.send({"jsonrpc": "2.0", "id": True, "method": "ping"})
+        self.assertEqual(json.loads(client.proc.stdout.readline())["error"]["code"], -32600)
+
+    def test_reading_creates_no_key_and_only_acquisition_needs_an_enabled_primary(self):
+        key = self.repo / ".git/twiggle-mcp.key"
+        self.cli("disable")
+        client = Client(self)
+        client.tool("twiggle_status")
+        client.tool("twiggle_preflight", task="docs")
+        client.tool("twiggle_list")
+        client.tool("twiggle_check", receipt="@chat-" + "0" * 24, error=STALE)
+        client.tool("twiggle_acquire", branch="task/off", error="off for this clone")
+        self.assertFalse(key.exists())
+        self.cli("enable")
+        task = client.tool("twiggle_acquire", branch="task/on", cold=True)
+        self.assertTrue(key.exists())
+        # Existing reservations stay usable after disable, so work can be finished and released.
+        self.cli("disable")
+        self.assertEqual(client.tool("twiggle_check", receipt=task["receipt"])["branch"], "task/on")
+        self.assertEqual(client.tool("twiggle_release", receipt=task["receipt"])["action"], "released")
+
     def test_protocol_errors_keep_the_session_alive(self):
         client = Client(self)
         client.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {}})
@@ -277,7 +310,7 @@ class McpInProcess(RepoCase):
         self.wait_for(reserved)
         self.assertEqual(self.call("twiggle_release", receipt=receipt)["action"], "released")
 
-    def test_run_shutdown_is_bounded_for_stubborn_and_escaped_processes(self):
+    def test_run_shutdown_is_bounded_for_stubborn_processes(self):
         receipt = self.task["receipt"]
         stubborn = textwrap.dedent("""
             import os, signal, time
@@ -291,20 +324,87 @@ class McpInProcess(RepoCase):
         self.assertLess(time.monotonic() - started, 20)
         self.assertTrue(result["timed_out"])
         self.assertNotIn("warning", result)
-        self.assertFalse(alive(int(result["stdout"].split()[0])))
-        # A descendant that leaves the process group can keep the output pipe open.
-        escaped = textwrap.dedent("""
+        self.wait_for(lambda: not alive(int(result["stdout"].split()[0])))
+        self.assertEqual(self.call("twiggle_check", receipt=receipt)["running"], False)
+        self.assertEqual(list((self.repo / ".git/twiggle/holds").glob("*/*")), [])
+
+    def test_escaped_process_keeps_the_workspace_busy_until_it_exits(self):
+        receipt, path = self.task["receipt"], self.task["path"]
+        release = self.repo.parent / "release-child"
+        report = self.repo.parent / "child-branch"
+        child = self.repo.parent / "child.py"
+        child.write_text(textwrap.dedent(f"""
+            import os, pathlib, subprocess, time
+            while not os.path.exists({str(release)!r}):
+                time.sleep(0.05)
+            branch = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True).stdout
+            pathlib.Path({str(report)!r}).write_text(branch)
+        """))
+        parent = textwrap.dedent(f"""
             import subprocess, sys, time
-            child = subprocess.Popen([sys.executable, "-c", "import os, time; os.setsid(); time.sleep(60)"])
+            child = subprocess.Popen([sys.executable, {str(child)!r}], start_new_session=True)
             print(child.pid, flush=True)
             time.sleep(60)
         """)
         started = time.monotonic()
-        result = self.call("twiggle_run", receipt=receipt, timeout=5, command=[sys.executable, "-c", escaped])
+        result = self.call("twiggle_run", receipt=receipt, timeout=5, command=[sys.executable, "-c", parent])
+        self.assertLess(time.monotonic() - started, 25)
         pid = int(result["stdout"].split()[0])
         self.addCleanup(lambda: alive(pid) and os.kill(pid, signal.SIGKILL))
-        self.assertLess(time.monotonic() - started, 25)
-        self.assertEqual((result["timed_out"], result.get("output_incomplete")), (True, True))
+        self.assertTrue(alive(pid))
+        self.assertEqual((result["timed_out"], result["output_incomplete"]), (True, True))
+        self.assertIn("still running", result["warning"])
+        # Busy for check, release and reuse, and still after a server restart.
+        restarted = mcp_server.Server(str(self.repo))
+        self.assertTrue(restarted.call("twiggle_check", {"receipt": receipt})["structuredContent"]["running"])
+        with self.assertRaisesRegex(mcp_server.ToolError, "still running"):
+            restarted.twiggle_release({"receipt": receipt})
+        other = self.acquire("task/other", "--cold")
+        self.assertNotEqual(other["path"], path)
+        self.cli("release", other["lease"])
+        # Once the escaped process exits, the hold clears and the slot is free again.
+        release.touch()
+        self.wait_for(lambda: report.exists() and not alive(pid))
+        self.assertEqual(report.read_text().strip(), "task/slow")
+        self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
+        self.assertEqual(self.call("twiggle_release", receipt=receipt)["action"], "released")
+        self.assertEqual(list((self.repo / ".git/twiggle/holds").glob("*/*")), [])
+
+    def test_a_group_that_could_not_be_stopped_stays_recorded(self):
+        import registry
+        key = self.task["id"]
+        holds = self.repo / ".git/twiggle/holds" / key
+        holds.mkdir(parents=True)
+        group = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+        self.addCleanup(lambda: group.poll() is None and group.kill())
+        (holds / "run-x.pgid").write_text(str(group.pid))
+        reg = registry.Registry.__new__(registry.Registry)
+        reg.home = self.repo / ".git/twiggle"
+        self.assertTrue(reg.lingering(key))
+        self.assertTrue(self.call("twiggle_check", receipt=self.task["receipt"])["running"])
+        group.kill()
+        group.wait()
+        self.assertFalse(reg.lingering(key))
+        self.assertFalse((holds / "run-x.pgid").exists())
+
+    def test_malformed_calls_change_nothing(self):
+        receipt = self.task["receipt"]
+        before = self.call("twiggle_check", receipt=receipt)
+        marker = self.repo.parent / "ran"
+        touch = [sys.executable, "-c", f"open({str(marker)!r}, 'w')"]
+        for arguments, error in (({"prepare": "false"}, "prepare must be a boolean"),
+                                 ({"timeout": 0}, "timeout must be from 1 to 3600"),
+                                 ({"timeout": True}, "timeout must be an integer"),
+                                 ({"timeout": "5"}, "timeout must be an integer"),
+                                 ({"shell": True}, "unknown argument 'shell'")):
+            with self.subTest(arguments), self.assertRaisesRegex(mcp_server.ToolError, error):
+                self.server.call("twiggle_run", dict(receipt=receipt, command=touch, **arguments))
+        with self.assertRaisesRegex(mcp_server.ToolError, "command must be a nonempty list"):
+            self.server.call("twiggle_run", {"receipt": receipt, "command": []})
+        with self.assertRaisesRegex(mcp_server.ToolError, "cold must be a boolean"):
+            self.server.call("twiggle_acquire", {"branch": "task/x", "cold": "yes"})
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.call("twiggle_check", receipt=receipt), before)
 
     def test_control_replies_are_never_cut_short(self):
         big = self.repo.parent / "big.py"
@@ -317,17 +417,17 @@ class McpInProcess(RepoCase):
 
 
 def alive(pid):
-    try:
-        with open(f"/proc/{pid}/stat") as stream:
-            return stream.read().rsplit(")", 1)[1].split()[0] != "Z"
-    except FileNotFoundError:
-        return False
-    except OSError:
-        pass
+    """Running, not just a zombie. Only a procfs system can tell a zombie apart."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
+    if os.path.isdir("/proc/self"):
+        try:
+            with open(f"/proc/{pid}/stat") as stream:
+                return stream.read().rsplit(")", 1)[1].split()[0] != "Z"
+        except FileNotFoundError:
+            return False
     return True
 
 

@@ -125,6 +125,24 @@ class ChatRouting(RepoCase):
         self.setup_cli("--remove")
         self.assertEqual(json.loads(default.read_text())["permissions"]["allow"], [])
 
+    def test_unreadable_permission_record_is_reported_not_ignored(self):
+        settings = self.home / ".claude/settings.json"
+        settings.parent.mkdir()
+        settings.write_text("{}")
+        self.setup_cli("--permissions")
+        installed = settings.read_text()
+        state = self.home / ".local/state/twiggle/claude-permissions.json"
+        state.write_text("{not json")
+        self.assertIn("could not be checked", self.setup_cli("--check", fail=True).stderr)
+        removed = self.setup_cli("--remove", fail=True).stderr
+        self.assertIn("could not be removed", removed)
+        self.assertIn("unreadable Twiggle permission record", removed)
+        self.assertEqual(settings.read_text(), installed)  # Nothing guessed or deleted.
+        self.assertFalse((self.home / ".agents/skills/twiggle").is_symlink())
+        state.unlink()  # The user deletes the record: their rules are then theirs.
+        self.setup_cli("--remove")
+        self.assertEqual(settings.read_text(), installed)
+
     def test_setup_conflict_is_detected_before_writing(self):
         other = self.home / ".agents/skills/twiggle"
         other.mkdir(parents=True)

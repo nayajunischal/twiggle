@@ -65,16 +65,24 @@ codex mcp add twiggle -- twiggle mcp
 | --- | --- |
 | `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`) through the same path as `work`. Starts from local `HEAD` by default. Returns a `receipt`, plus `branch`, `path`, `id` and `base`. |
 | `twiggle_check` | Verify a reservation by `receipt`. |
-| `twiggle_run` | Run one argv command in the workspace (no shell). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. The call returns within seconds even if a process that left the group keeps the output open (`output_incomplete`). |
+| `twiggle_run` | Run one argv command in the workspace (no shell). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. If a process it started is still running afterwards, for example one that left the group, the result has `output_incomplete` and a `warning`, and the workspace stays busy until that process exits (see below). |
 | `twiggle_release` | Return a clean, idle workspace by `receipt`. Refusals leave it reserved. |
 | `twiggle_list` | MCP reservations in this clone, without receipts, plus pool and live capacity. |
 | `twiggle_status` / `twiggle_preflight` | Read-only reports, as `status --json` and `preflight --json`. |
 
-Every call runs the regular CLI with the chat rules of `work`: the clone
-must be enabled, the server must run in the primary checkout, and it
-refuses inside a Twiggle-launched session. Reservations are bound to a
-private per-clone key (`.git/twiggle-mcp.key`, owner-only) the way a chat's
-are bound to its session ID. The receipt is an HMAC of the private lease
+Every call runs the regular CLI. Acquisition follows the chat rules of
+`work`: the clone must be enabled, the server must run in the primary
+checkout, and it refuses inside a Twiggle-launched session. Calls on an
+existing receipt (check, run, release) keep working after `twiggle
+disable` and from any checkout of the same clone, so started work can be
+finished and released; disabling only stops new reservations. Arguments
+are checked against each tool's schema before anything runs, and a
+request without an ID is never acted on, since its reply could not be
+delivered.
+
+Reservations are bound to a private per-clone key (`.git/twiggle-mcp.key`,
+owner-only, created by the first acquisition) the way a chat's are bound
+to its session ID. The receipt is an HMAC of the private lease
 under that key, so the server keeps no state: after a restart or crash
 the same receipt still works, and once the reservation is released or
 its slot reused, it no longer does. A branch name never grants access.
@@ -87,8 +95,19 @@ minutes, the tool reports that its result is unknown and leaves it
 running rather than interrupt a transition. The server chooses each
 lease itself, so a reservation that completes late still has a receipt:
 the timeout message names it. Check with that receipt before retrying.
-Replies from control commands are returned whole, never truncated. If the chat that held a receipt is gone, close its
-writers and run `twiggle recover BRANCH` in a terminal.
+Replies from control commands are returned whole, never truncated. If
+the chat that held a receipt is gone, close its writers and run
+`twiggle recover BRANCH` in a terminal.
+
+A task command's output goes to files under `.git/twiggle/holds/ID/`,
+each locked through the descriptor the command inherits. While any
+process still holds one, including a background process that started its
+own session, the workspace reads as running: `check` reports it, and
+release, reuse and removal refuse, also across server restarts. A
+process group that could not be confirmed stopped is recorded the same
+way. Twiggle never signals such a process; the hold clears once it
+exits. A process that closes or redirects all of its inherited output
+cannot be tracked this way.
 
 ## Chat setup
 

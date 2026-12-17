@@ -42,7 +42,8 @@ as they are. It never allows `twiggle run`, `recover`, `gc`, `setup` or
 the first access to the sibling worktree folder. Twiggle records which
 rules it added, separately for each settings file; `twiggle setup --remove`
 takes out only those from the selected profile and keeps any you wrote
-yourself.
+yourself. If that record or the settings it refers to can't be read,
+`--check` and `--remove` fail and say so rather than report success.
 
 Prefer tools to shell commands? Register the [MCP server](cli.md#mcp-server)
 with `claude mcp add twiggle -- twiggle mcp`. Its tools use Claude Code's

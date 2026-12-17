@@ -432,9 +432,13 @@ def setup(*, check=False, remove=False, allow=False):
         result[str(path)] = None if PREVIOUS_RULE in content else RULE in content
     try:
         settings, complete, opted_in = permissions(check=check or not (allow or remove), remove=remove)
-    except Refused:
-        if allow:
-            raise
+    except Refused as error:
+        # Settings the user never opted into are not Twiggle's concern. Once
+        # it has added rules, never report success it could not confirm.
+        if allow or os.path.lexists(permission_state()):
+            done = "Skill links and instructions were updated, but " if not check and remove else ""
+            raise Refused(f"{done}Claude Code permissions could not be "
+                          f"{'removed' if remove and not check else 'checked'}: {error}") from error
     else:
         # Report Claude Code permissions only once the user has opted in.
         if allow or opted_in:

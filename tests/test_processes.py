@@ -308,3 +308,47 @@ class ProcListenerScan(unittest.TestCase):
                 sockets, dirs = processes.listeners()
             self.assertEqual(dirs, {me: Path.cwd()})
             self.assertEqual(sockets, {me: {("127.0.0.1", 4000)}})
+
+    def test_lsof_fallback_keeps_listeners_proc_already_found(self):
+        from unittest.mock import patch
+        processes = self.processes
+        me = os.getpid()
+        found = {me: {("127.0.0.1", 4000)}}
+
+        def fake_probe(*args, empty=False):
+            return answers.pop(0)
+
+        with patch.object(processes, "proc_available", return_value=True), \
+                patch.object(processes, "proc_scan", return_value=(dict(found), {}, False)), \
+                patch.object(processes.shutil, "which", return_value="/usr/bin/lsof"):
+            # lsof omits the listener and cannot place it either: refuse.
+            answers = [b"", b"", b""]
+            with patch.object(processes, "probe", side_effect=fake_probe), \
+                    patch.object(processes, "still_listening", return_value=True), \
+                    self.assertRaisesRegex(processes.Refused, f"incomplete.*PID {me}"):
+                processes.listeners()
+            # lsof can read the directory /proc could not: the listener is attributed.
+            answers = [b"", f"p{me}\0n{Path.cwd()}\0".encode()]
+            with patch.object(processes, "probe", side_effect=fake_probe):
+                self.assertEqual(processes.listeners(), (found, {me: Path.cwd()}))
+            # The socket has closed since the /proc scan: nothing to protect.
+            answers = [b"", b"", b""]
+            with patch.object(processes, "probe", side_effect=fake_probe), \
+                    patch.object(processes, "still_listening", return_value=False):
+                self.assertEqual(processes.listeners(), ({}, {}))
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and os.path.isfile("/proc/net/tcp"),
+                         "reads /proc")
+    def test_still_listening_follows_the_socket(self):
+        processes = self.processes
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        if processes.listening_inodes() is None:
+            self.skipTest("/proc/net/tcp unreadable")
+        self.assertTrue(processes.still_listening(os.getpid()))
+        server.close()
+        self.assertFalse(processes.still_listening(os.getpid()))
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        self.assertFalse(processes.still_listening(gone.pid))
