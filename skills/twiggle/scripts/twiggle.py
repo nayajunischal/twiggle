@@ -438,6 +438,30 @@ def _release(reg, token):
     return result
 
 
+def mcp_hold():
+    from integration import session_value
+
+    own = session_value("TWIGGLE_MCP_HOLD")
+    return own if own and re.fullmatch(r"run-[0-9a-f]{16}", own) else None
+
+
+def run_gate(reg, stem):
+    """`twiggle mcp` publishes this command's process group before anything
+    may run, so a failure to record it can never leave the command unsupervised.
+    Waits without holding any lock; the stem is unique across slots."""
+    deadline = time.monotonic() + 30
+    while True:
+        for marker in (reg.home / "holds").glob(f"*/{stem}.pgid"):
+            try:
+                if marker.read_text() == str(os.getpgrp()):
+                    return
+            except FileNotFoundError:
+                pass
+        if time.monotonic() >= deadline:
+            raise Refused("the MCP server did not record this command; it was not run")
+        time.sleep(0.02)
+
+
 def run(reg, args):
     if not args.command:
         raise Refused("supply a command after --")
@@ -464,6 +488,8 @@ def run(reg, args):
     if args.release_on_success and (args.reuse_live or args.prepare or args.prepare_part or args.patch):
         raise Refused("--release-on-success requires a final check or --live command")
     preparing = args.prepare or args.prepare_part
+    if mcp_hold():
+        run_gate(reg, mcp_hold())
     with ExitStack() as stack:
         descriptors = []
         with reg.locked(read_only=not preparing):
@@ -494,12 +520,13 @@ def run(reg, args):
                     return 0
                 raise Refused("another command is running in this workspace")
             descriptors.append(stack.enter_context(running).fileno())
-            from integration import session_value
-
-            own = session_value("TWIGGLE_MCP_HOLD")
-            if reg.lingering(key, own=own if own and re.fullmatch(r"run-[0-9a-f]{16}", own) else None):
+            states = reg.holds(key, own=mcp_hold())
+            if "active" in states.values():
                 raise Refused("a process from an earlier command is still running in this workspace; "
                               "wait for it to exit (twiggle status shows the workspace as running)")
+            if states:
+                raise Refused("an earlier command's output relay stopped unexpectedly; after making sure none "
+                              "of its processes still run, recover the workspace with twiggle recover BRANCH")
             if preparing or args.level:
                 before = environment(reg, path)
             if args.level:

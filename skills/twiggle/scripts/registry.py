@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import re
 import tempfile
 from contextlib import contextmanager
 from functools import cached_property
@@ -256,42 +257,69 @@ class Registry:
     def busy(self, key):
         return self.held(self.command_lock(key)) or self.lingering(key)
 
-    def lingering(self, key, own=None):
-        """An MCP task is held from before it starts until it is confirmed gone
-        (see mcp_server.twiggle_run): `STEM.hold` stays locked while any process
-        can still write its output, and `STEM.pgid` names its process group
-        until the group is gone. Either keeps the slot busy, across restarts.
-        `own` names the caller's own task. Nothing here signals a process."""
+    HOLD = re.compile(r"(run-[0-9a-f]{16})\.(hold|pgid|done|out|err)(-new)?")
+
+    def holds(self, key, own=None):
+        """{stem: "active" | "unresolved"} for MCP tasks that may still have
+        processes in this slot (see mcp_server.twiggle_run):
+
+        - `STEM.hold` stays locked while the server or the output relay runs;
+        - `STEM.pgid` names the task's process group until it is gone;
+        - `STEM.done` is written by the relay only after both output streams
+          ended, so no process can still write them. An unlocked hold without
+          it means the relay stopped early: a writer may survive, and only a
+          person can confirm otherwise (`twiggle recover`);
+        - `.out`/`.err` locked by their writers, without a hold, come from an
+          earlier revision of this format and count while locked.
+
+        Resolved tasks are removed, by exact file name only. `own` names the
+        caller's own task. Nothing here signals a process."""
         folder = self.home / "holds" / key
         try:
             entries = list(folder.iterdir())
         except (FileNotFoundError, NotADirectoryError):
-            return False
+            return {}
         stems = {}
         for entry in entries:
-            stems.setdefault(entry.name.split(".", 1)[0], []).append(entry)
-        remaining = False
+            match = self.HOLD.fullmatch(entry.name)
+            if match:
+                stems.setdefault(match[1], {})[match[2] + (match[3] or "")] = entry
+        states = {}
         for stem, files in stems.items():
             if stem == own:
                 continue
-            present = False
-            for entry in files:
-                if entry.name.endswith(".hold"):
-                    present = present or self.held(entry)
-                elif entry.name.endswith(".pgid"):
-                    try:
-                        os.killpg(int(entry.read_text()), 0)
-                        present = True
-                    except ProcessLookupError:
-                        pass
-                    except (OSError, ValueError):
-                        present = True  # Unknown: keep the slot busy.
-            if present:
-                remaining = True
+            state = None
+            if "pgid" in files:
+                try:
+                    os.killpg(int(files["pgid"].read_text()), 0)
+                    state = "active"
+                except ProcessLookupError:
+                    pass
+                except (OSError, ValueError):
+                    state = "active"  # Unknown: keep the slot busy.
+            if "hold" in files:
+                if self.held(files["hold"]):
+                    state = "active"
+                elif state is None and "done" not in files:
+                    state = "unresolved"
+            elif any(self.held(files[name]) for name in ("out", "err") if name in files):
+                state = "active"
+            if state:
+                states[stem] = state
             else:
-                for entry in files:
+                for entry in files.values():
                     entry.unlink(missing_ok=True)
-        return remaining
+        return states
+
+    def lingering(self, key, own=None):
+        return bool(self.holds(key, own))
+
+    def clear_unresolved(self, key):
+        """After a person confirmed that no process of the task remains."""
+        for stem, state in self.holds(key).items():
+            if state == "unresolved":
+                (self.home / "holds" / key / f"{stem}.hold").unlink(missing_ok=True)
+        self.holds(key)  # Its remaining files no longer hold anything: remove them.
 
     @staticmethod
     def held(path):

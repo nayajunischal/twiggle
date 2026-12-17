@@ -108,8 +108,15 @@ that started its own session. The command's process group is recorded
 until every member has exited, which covers members that closed their
 output. While either applies, the workspace reads as running: `check`
 reports it, and release, reuse, removal and any other command refuse,
-also across server restarts. Twiggle never signals such a process; the
-hold clears once it exits. A command that leaves background processes
+also across server restarts. The command itself waits until its group is
+recorded, so if recording fails it is stopped before running anything.
+The relay confirms in a `done` file that both output streams ended; if it
+stops without that confirmation, Twiggle cannot rule out a surviving
+writer, and the workspace stays busy until a person confirms with
+`twiggle recover BRANCH` in a terminal. Cleanup touches only Twiggle's
+own file names, never output another call has yet to read, and still
+honors locked output files left by an earlier revision. Twiggle never
+signals such a process; the hold clears once it exits. A command that leaves background processes
 in its group therefore keeps its workspace busy until they stop. A
 process that leaves the group and closes all of its inherited output
 cannot be tracked this way.

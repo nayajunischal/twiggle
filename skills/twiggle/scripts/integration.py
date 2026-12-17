@@ -231,10 +231,17 @@ def recover(reg, branch, release):
                 or host not in WORK_HOSTS or not re.fullmatch(r"[0-9a-f]{8}", suffix)):
             raise Refused("recovery is only for chat reservations created by work")
         token = slot["lease"]
-        if reg.find_lease(token)[0] != key or reg.host_busy(key) or reg.busy(key):
+        holds = reg.holds(key)
+        unresolved = [stem for stem, state in holds.items() if state == "unresolved"]
+        if (reg.find_lease(token)[0] != key or reg.host_busy(key) or reg.held(reg.command_lock(key))
+                or len(unresolved) != len(holds)):
             raise Refused("reservation mismatch or workspace still busy")
         print(f"Checkout: {slot['path']!a}\nBranch:   {slot['branch']!a}\nOwner:    {owner}",
               file=sys.stderr)
+        if unresolved:
+            print("Warning:  the output relay of an earlier MCP command stopped unexpectedly, so Twiggle "
+                  "cannot tell whether a process it started still runs here. Check before confirming.",
+                  file=sys.stderr)
     # Do not hold the registry lock across human input. Reuse only the exact
     # token just validated, even if someone reassigns the slot while we wait.
     print("After closing the chat and all writers, type the owner above to release (Enter cancels): ",
@@ -245,6 +252,11 @@ def recover(reg, branch, release):
         confirmed = ""
     if confirmed != owner:
         raise Refused("recovery cancelled")
+    if unresolved:
+        with reg.locked(read_only=True):
+            if reg.find_lease(token)[0] != key:
+                raise Refused("reservation changed during recovery")
+            reg.clear_unresolved(key)
     return release(reg, token)
 
 

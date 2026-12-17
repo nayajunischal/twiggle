@@ -371,7 +371,7 @@ class McpInProcess(RepoCase):
         self.addCleanup(lambda: alive(pid) and os.kill(pid, signal.SIGKILL))
         self.assertTrue(alive(pid))
         self.assertEqual((result["timed_out"], result["output_incomplete"]), (True, True))
-        self.assertIn("still running", result["warning"])
+        self.assertIn("may still be running", result["warning"])
         # Busy for check, release and reuse, and still after a server restart.
         restarted = mcp_server.Server(str(self.repo))
         self.assertTrue(restarted.call("twiggle_check", {"receipt": receipt})["structuredContent"]["running"])
@@ -464,6 +464,105 @@ class McpInProcess(RepoCase):
                                    command=[sys.executable, "-c", f"open({str(marker)!r}, 'w')"])["exit_code"], 0)
         self.assertTrue(marker.exists())
 
+    def test_losing_the_relay_leaves_the_workspace_unresolved(self):
+        receipt, path = self.task["receipt"], self.task["path"]
+        release = self.repo.parent / "release-child"
+        child = self.repo.parent / "child.py"
+        child.write_text(textwrap.dedent(f"""
+            import os, time
+            while not os.path.exists({str(release)!r}):
+                time.sleep(0.05)
+        """))
+        parent = f"import subprocess, sys; subprocess.Popen([sys.executable, {str(child)!r}], start_new_session=True)"
+        result = self.call("twiggle_run", receipt=receipt, command=[sys.executable, "-c", parent])
+        self.addCleanup(release.touch)
+        self.assertTrue(result["output_incomplete"])
+        holds = self.repo / ".git/twiggle/holds" / self.task["id"]
+        stem = next(holds.glob("*.hold")).stem
+        listing = subprocess.run(["ps", "-ax", "-o", "pid=,command="], capture_output=True, text=True, check=True).stdout
+        relay = next(int(line.split()[0]) for line in listing.splitlines() if "drain.py" in line and stem in line)
+        os.kill(relay, signal.SIGKILL)  # A crash, not the end of the output.
+        self.wait_for(lambda: not alive(relay))
+        release.touch()  # Even once the child is gone, only a person can confirm it.
+        time.sleep(1)
+        self.assertTrue(self.call("twiggle_check", receipt=receipt)["running"])
+        with self.assertRaisesRegex(mcp_server.ToolError, "still running"):
+            self.server.twiggle_release({"receipt": receipt})
+        other = self.acquire("task/other", "--cold")
+        self.assertNotEqual(other["path"], path)
+        self.cli("release", other["lease"])
+        second = self.call("twiggle_run", receipt=receipt, command=[sys.executable, "-c", "pass"])
+        self.assertIn("relay stopped unexpectedly", second["stderr"])
+        self.assertEqual(second["exit_code"], 1)
+        import registry
+        reg = registry.Registry(str(self.repo))
+        self.assertEqual(reg.holds(self.task["id"]), {stem: "unresolved"})
+        reg.clear_unresolved(self.task["id"])  # What twiggle recover does once confirmed.
+        self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
+
+    def test_unpublished_group_never_runs_the_command(self):
+        receipt = self.task["receipt"]
+        started = self.repo.parent / "started"
+        command = [sys.executable, "-c", textwrap.dedent(f"""
+            import subprocess, sys, time
+            open({str(started)!r}, "w").close()
+            subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3)"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        """)]
+        real_rename, real_write = os.rename, Path.write_text
+
+        def failing_rename(source, target, *args, **kwargs):
+            if str(target).endswith(".pgid"):
+                raise OSError(28, "No space left on device")
+            return real_rename(source, target, *args, **kwargs)
+
+        def failing_write(self_, data, *args, **kwargs):
+            if self_.name.endswith(".pgid"):
+                raise OSError(28, "No space left on device")
+            return real_write(self_, data, *args, **kwargs)
+
+        for target, fake in ((os, failing_rename), (Path, failing_write)):
+            name = "rename" if target is os else "write_text"
+            with self.subTest(name), patch.object(target, name, fake), \
+                    self.assertRaisesRegex(mcp_server.ToolError, "stopped before running anything"):
+                self.server.twiggle_run({"receipt": receipt, "command": command, "timeout": 1})
+            time.sleep(2)
+            self.assertFalse(started.exists())
+            self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
+        self.assertEqual(self.call("twiggle_run", receipt=receipt, command=command)["exit_code"], 0)
+        self.assertTrue(started.exists())
+
+    def test_output_survives_concurrent_cleanup_and_foreign_files_stay(self):
+        receipt = self.task["receipt"]
+        holds = self.repo / ".git/twiggle/holds" / self.task["id"]
+        holds.mkdir(parents=True, exist_ok=True)
+        (holds / "notes.txt").write_text("not Twiggle's")
+        real_tail = mcp_server.tail
+
+        def status_first(path):
+            self.server.cli("status", "--json")  # Another client cleans up meanwhile.
+            return real_tail(path)
+
+        command = [sys.executable, "-c", "import sys; print('diagnostic'); sys.exit(2)"]
+        with patch.object(mcp_server, "tail", status_first):
+            result = self.call("twiggle_run", receipt=receipt, command=command)
+        self.assertEqual((result["exit_code"], result["stdout"].strip()), (2, "diagnostic"))
+        self.assertNotIn("output_incomplete", result)
+        self.assertEqual((holds / "notes.txt").read_text(), "not Twiggle's")
+        self.assertEqual(sorted(p.name for p in holds.iterdir()), ["notes.txt"])
+
+    def test_locked_output_files_from_the_earlier_format_still_count(self):
+        receipt = self.task["receipt"]
+        holds = self.repo / ".git/twiggle/holds" / self.task["id"]
+        holds.mkdir(parents=True, exist_ok=True)
+        with open(holds / "run-0123456789abcdef.out", "w") as writer:
+            fcntl.flock(writer, fcntl.LOCK_EX)  # A child of the earlier revision still holds it.
+            self.assertTrue(self.call("twiggle_check", receipt=receipt)["running"])
+            with self.assertRaisesRegex(mcp_server.ToolError, "still running"):
+                self.server.twiggle_release({"receipt": receipt})
+        self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
+        self.assertEqual(list(holds.iterdir()), [])
+
     def test_a_group_that_could_not_be_stopped_stays_recorded(self):
         import registry
         key = self.task["id"]
@@ -471,7 +570,7 @@ class McpInProcess(RepoCase):
         holds.mkdir(parents=True)
         group = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
         self.addCleanup(lambda: group.poll() is None and group.kill())
-        (holds / "run-x.pgid").write_text(str(group.pid))
+        (holds / "run-0123456789abcdef.pgid").write_text(str(group.pid))
         reg = registry.Registry.__new__(registry.Registry)
         reg.home = self.repo / ".git/twiggle"
         self.assertTrue(reg.lingering(key))
@@ -479,7 +578,7 @@ class McpInProcess(RepoCase):
         group.kill()
         group.wait()
         self.assertFalse(reg.lingering(key))
-        self.assertFalse((holds / "run-x.pgid").exists())
+        self.assertFalse((holds / "run-0123456789abcdef.pgid").exists())
 
     def test_malformed_calls_change_nothing(self):
         receipt = self.task["receipt"]

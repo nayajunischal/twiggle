@@ -351,17 +351,21 @@ class Server:
 
     def twiggle_run(self, arguments):
         """The task is held from before it starts until it is confirmed gone,
-        with no gap, in files under the registry's holds folder for this slot:
+        with no gap, in files under the registry's holds folder for this slot
+        (see Registry.holds):
 
-        - `STEM.hold` is locked by a relay (drain.py) that keeps only the end
-          of the output and runs until no process can still write to the
-          task's pipes, including a descendant that left the process group;
-        - `STEM.pgid` names the task's process group until it is gone, for
-          members that closed their output.
+        - `STEM.hold` is locked by this call until it has read the output, and
+          by a relay (drain.py) that keeps only the end of the output, runs
+          until no process can still write to the task's pipes (including a
+          descendant that left the process group), and then writes `STEM.done`;
+        - `STEM.pgid` names the task's process group until it is gone. The
+          command does not start until this is published.
 
-        While either is present, the slot is busy: check reports it running,
-        and release, reuse, removal and other commands refuse, also after this
-        server restarts. Nothing outside the task's own group is signaled."""
+        While the task may still run, the slot is busy: check reports it, and
+        release, reuse, removal and other commands refuse, also after this
+        server restarts. A relay that stopped without `STEM.done` leaves the
+        slot unresolved until a person recovers it. Nothing outside the task's
+        own group is signaled."""
         receipt = self.receipt(arguments)
         key = self.cli("check", receipt)["id"]
         if not re.fullmatch(r"[0-9a-f]{16}", key):
@@ -371,17 +375,17 @@ class Server:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         stem = f"run-{secrets.token_hex(8)}"
         base = folder / stem
-        out, err = base.with_suffix(".out"), base.with_suffix(".err")
+        hold, out, err, done, pgid = (base.with_suffix(suffix) for suffix in (".hold", ".out", ".err", ".done", ".pgid"))
         # Lock outside the slot's folder, then publish: an unlocked hold reads as finished.
         draft = root / f".{key}-{stem}.hold"
         guard = os.open(draft, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        pipes, relay = [], None
+        pipes, relay, proc = [], None, None
         try:
             fcntl.flock(guard, fcntl.LOCK_EX)
-            os.rename(draft, base.with_suffix(".hold"))
+            os.rename(draft, hold)
             pipes = [*os.pipe(), *os.pipe()]  # out read, out write, err read, err write
             relay = subprocess.Popen([sys.executable, "-EBS", str(DRAIN), str(guard), str(pipes[0]), str(pipes[2]),
-                                      str(out), str(err)],
+                                      str(out), str(err), str(done)],
                                      pass_fds=(guard, pipes[0], pipes[2]), stdin=subprocess.DEVNULL,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             flags = ["--prepare"] if arguments.get("prepare") else []
@@ -389,42 +393,71 @@ class Server:
                                      receipt, "--", *arguments["command"]],
                                     stdin=subprocess.DEVNULL, stdout=pipes[1], stderr=pipes[3],
                                     env={**self.env(), "TWIGGLE_MCP_HOLD": stem}, start_new_session=True)
+            # The CLI waits for this before it runs anything (twiggle.run_gate).
             marker = root / f".{key}-{stem}.pgid"
             marker.write_text(str(proc.pid))
-            os.rename(marker, base.with_suffix(".pgid"))
-        except BaseException:
-            if relay:  # It exits once its pipes close below; reap it.
-                threading.Thread(target=relay.wait, daemon=True).start()
+            os.rename(marker, pgid)
+        except BaseException as error:
+            for fd in pipes:
+                os.close(fd)
+            pipes = []
+            if proc is not None:
+                # Unpublished group: the command is still waiting at its gate. Stop it, and
+                # keep the hold until it is gone.
+                stopped = stop_group(proc, STOP_GRACE)
+                if not stopped:
+                    os.close(guard)
+                    raise ToolError("could not record the command's process group, and it did not stop; "
+                                    "the workspace stays busy. Check twiggle_status.") from error
+            if relay is not None:
+                try:
+                    relay.wait(timeout=10)  # Its pipes are closed: it confirms and exits.
+                except subprocess.TimeoutExpired:
+                    threading.Thread(target=relay.wait, daemon=True).start()
+            else:
+                hold.unlink(missing_ok=True)  # Nothing started.
+            draft.unlink(missing_ok=True)
+            os.close(guard)
+            if proc is not None:
+                raise ToolError(f"could not record the command's process group ({error}); "
+                                "it was stopped before running anything") from error
             raise
         finally:
             for fd in pipes:
                 os.close(fd)
-            os.close(guard)  # The relay keeps the hold locked; the group marker covers the rest.
-            draft.unlink(missing_ok=True)
-        threading.Thread(target=relay.wait, daemon=True).start()
-        stopped = None
         try:
-            code = proc.wait(timeout=arguments.get("timeout", RUN_TIMEOUT))
-        except subprocess.TimeoutExpired:
-            stopped = stop_group(proc, STOP_GRACE)
-            code = None
-        group_gone = stopped if stopped is not None else not group_alive(proc)
-        if group_gone:
-            base.with_suffix(".pgid").unlink(missing_ok=True)
-        try:
-            relay.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
-        result = {"exit_code": code, "timed_out": code is None, "stdout": tail(out), "stderr": tail(err)}
-        if group_gone and relay.poll() is not None:
-            for path in (out, err, base.with_suffix(".hold")):
-                path.unlink(missing_ok=True)
-        else:
-            result["output_incomplete"] = True
-            result["warning"] = ("a process started by this command is still running, possibly outside its "
-                                 "process group. The workspace stays busy and cannot be released or reused "
-                                 "until it exits. Twiggle does not stop it; check twiggle_status.")
-        return result
+            threading.Thread(target=relay.wait, daemon=True).start()
+            stopped = None
+            try:
+                code = proc.wait(timeout=arguments.get("timeout", RUN_TIMEOUT))
+            except subprocess.TimeoutExpired:
+                stopped = stop_group(proc, STOP_GRACE)
+                code = None
+            group_gone = stopped if stopped is not None else not group_alive(proc)
+            if group_gone:
+                pgid.unlink(missing_ok=True)
+            try:
+                relay.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            finished = relay.poll() == 0 and done.exists()
+            # Still under this call's lock: no cleanup elsewhere can remove the output first.
+            result = {"exit_code": code, "timed_out": code is None, "stdout": tail(out), "stderr": tail(err)}
+            if group_gone and finished:
+                for path in (out, err, done, hold):
+                    path.unlink(missing_ok=True)
+            else:
+                result["output_incomplete"] = True
+                result["warning"] = (
+                    "a process started by this command may still be running, possibly outside its process "
+                    "group. The workspace stays busy and cannot be released or reused until it exits"
+                    + ("" if relay.poll() in (None, 0) else
+                       ", and since the output relay stopped unexpectedly, until the user confirms with "
+                       "`twiggle recover BRANCH` in a terminal")
+                    + ". Twiggle does not stop it; check twiggle_status.")
+            return result
+        finally:
+            os.close(guard)
 
     def twiggle_release(self, arguments):
         try:

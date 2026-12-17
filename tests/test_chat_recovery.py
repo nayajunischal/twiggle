@@ -238,6 +238,23 @@ class Recovery(RepoCase):
         self.assertNotIn(task["lease"], output)
 
     @unittest.skipUnless(shutil.which("lsof"), "terminal recovery requires lsof")
+    def test_unresolved_mcp_hold_needs_a_person_to_recover(self):
+        env = dict(self.env, TWIGGLE_MCP_IDENTITY="cd" * 32)
+        result = subprocess.run([CLI, "-C", self.repo, "work", "mcp", "task/relay", "--parallel"], env=env,
+                                capture_output=True, text=True, check=True, timeout=30)
+        task = json.loads(result.stdout)
+        owner = json.loads(self.registry.read_text())["slots"][task["id"]]["owner"]
+        holds = self.registry.parent / "holds" / task["id"]
+        holds.mkdir(parents=True)
+        (holds / "run-0123456789abcdef.hold").touch()  # Its relay stopped without confirming the end.
+        output = self.terminal("task/relay", reply="", success=False)
+        self.assertIn("relay of an earlier MCP command stopped unexpectedly", output)
+        self.assertTrue((holds / "run-0123456789abcdef.hold").exists())  # Cancel changes nothing.
+        output = self.terminal("task/relay", reply=owner, success=True)
+        self.assertIn("released", output)
+        self.assertEqual(list(holds.iterdir()), [])
+
+    @unittest.skipUnless(shutil.which("lsof"), "terminal recovery requires lsof")
     def test_recovery_refuses_host_sessions_and_active_commands(self):
         host = self.cli("start", "claude", "task/host", "--reserve-only", "--base", "main")
         self.assertIn("created by work", self.terminal("task/host"))

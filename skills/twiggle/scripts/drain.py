@@ -5,7 +5,8 @@ Started by `twiggle mcp` in its own session, with the locked hold file and the
 read ends of the task's stdout and stderr pipes as inherited descriptors. It
 keeps only the end of each stream, so a process that outlives its command
 cannot fill the disk, and it exits once all writers have closed the pipes.
-Its exit releases the lock; it never signals anyone.
+Once both streams have ended it writes the `done` file, and only then exits,
+which releases the lock. It never signals anyone.
 """
 
 import os
@@ -32,7 +33,7 @@ def publish(path, total, data):
 
 def main(argv):
     hold, out, err = (int(value) for value in argv[1:4])  # `hold` stays open, and locked, until exit.
-    paths = {out: argv[4], err: argv[5]}
+    paths, done = {out: argv[4], err: argv[5]}, argv[6]
     kept = {out: bytearray(), err: bytearray()}
     totals = {out: 0, err: 0}
     for fd, path in paths.items():
@@ -55,6 +56,14 @@ def main(argv):
                 publish(paths[fd], totals[fd], bytes(kept[fd]))
             changed.clear()
             last = time.monotonic()
+    # Both streams ended: no process can still write them. Confirm that
+    # positively; exiting without it reads as unresolved, never as finished.
+    while True:
+        try:
+            os.close(os.open(done, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
+            break
+        except OSError:
+            time.sleep(1)  # Never release the hold without the confirmation.
     os.close(hold)
     return 0
 
