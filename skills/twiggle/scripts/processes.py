@@ -153,11 +153,35 @@ def listeners():
         host, _, port = endpoint.rpartition(":")
         if host and port.isdecimal():
             sockets.setdefault(pid, set()).add((host, int(port)))
-    if not sockets:
-        return {}, {}
-    pids = ",".join(map(str, sockets))
-    cwd = probe("lsof", "-nP", "-a", "-u", str(os.getuid()), "-p", pids, "-d", "cwd", "-F0pn", empty=True)
-    return sockets, {pid: Path(name) for pid, name in fields(cwd) if name.startswith("/")}
+    dirs = {}
+    for _ in range(2):  # Rescan once: a listener can start between the two lsof calls.
+        missing = [pid for pid in sockets if pid not in dirs]
+        if not missing:
+            break
+        cwd = probe("lsof", "-nP", "-a", "-u", str(os.getuid()), "-p", ",".join(map(str, missing)),
+                    "-d", "cwd", "-F0pn", empty=True)
+        dirs.update((pid, Path(name)) for pid, name in fields(cwd) if name.startswith("/"))
+    return complete(sockets, dirs)
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def complete(sockets, dirs):
+    """A listener whose directory is unknown could be in any checkout: refuse
+    rather than treat it as elsewhere. A process that has exited is no listener."""
+    for pid in [pid for pid in sockets if pid not in dirs]:
+        if alive(pid):
+            raise Refused(f"listener scan incomplete; the working directory of PID {pid} is unknown")
+        del sockets[pid]
+    return sockets, dirs
 
 
 def blocked(root, sockets, dirs):

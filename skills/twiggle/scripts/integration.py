@@ -1,5 +1,6 @@
 """Personal skill discovery and clone-local opt-in for an already open agent."""
 
+import fcntl
 import hmac
 import json
 import os
@@ -20,6 +21,35 @@ SESSION_VARS = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID",
                 # Set only by `twiggle mcp` for its own child commands: a private per-clone key.
                 "mcp": "TWIGGLE_MCP_IDENTITY"}
 WORK_HOSTS = (*HOSTS, "mcp")
+# Private values that `twiggle mcp` hands to its own CLI calls. They are taken
+# out of the environment once at startup, so project commands, Git hooks,
+# setup scripts and previews never inherit them.
+PRIVATE_VARS = ("TWIGGLE_MCP_IDENTITY", "TWIGGLE_MCP_LEASE")
+_private = {}
+
+
+def capture_private():
+    for name in PRIVATE_VARS:
+        value = os.environ.pop(name, None)
+        if value is not None:
+            _private[name] = value
+
+
+def session_value(name):
+    return _private.get(name) if name in PRIVATE_VARS else os.getenv(name)
+
+
+def preset_lease():
+    """The lease `twiggle mcp` chose in advance, so it knows the receipt even if
+    the reservation outlives its timeout."""
+    value = _private.get("TWIGGLE_MCP_LEASE")
+    if value is None:
+        return None
+    if not re.fullmatch(r"[0-9a-f]{32}", value):
+        raise Refused("invalid preset lease")
+    return value
+
+
 BEGIN = b"<!-- twiggle:begin -->"
 END = b"<!-- twiggle:end -->"
 # Keep the previous bytes intact: only an unedited block is safe to upgrade.
@@ -83,13 +113,13 @@ def configure(reg, on):
 
 def identity(host=None):
     """Only use one unambiguous, host-supplied chat ID. Never infer from cwd or PID."""
-    sources = {name for name in SESSION_VARS.values() if os.getenv(name)}
+    sources = {name for name in SESSION_VARS.values() if session_value(name)}
     if len(sources) != 1 or os.getenv("TWIGGLE_SESSION"):
         return None
     name = sources.pop()
     if host and SESSION_VARS[host] != name:
         return None
-    value = os.environ[name]
+    value = session_value(name)
     pattern = {"OPENCODE_SESSION_ID": r"ses_[a-zA-Z0-9_-]{16,128}",
                "TWIGGLE_MCP_IDENTITY": r"[0-9a-f]{64}"}.get(
         name, r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
@@ -181,7 +211,7 @@ def work(reg, args, acquire):
 def recover(reg, branch, release):
     """Human fallback for an abandoned work reservation, including pre-binding versions."""
     if (not sys.stdin.isatty() or not sys.stderr.isatty() or os.getenv("TWIGGLE_SESSION")
-            or any(os.getenv(name) for name in SESSION_VARS.values())):
+            or any(session_value(name) for name in SESSION_VARS.values())):
         raise Refused("recovery requires a separate interactive terminal outside the agent")
     if not shutil.which("lsof"):
         raise Refused("recovery requires lsof for listener checks")
@@ -285,29 +315,49 @@ def read_settings(path):
     return original, data
 
 
-def read_state(settings):
-    """Rules Twiggle itself added to this settings file, and nothing else."""
+def profile(settings):
+    return os.path.realpath(settings)
+
+
+def load_state():
+    """{canonical settings path: rules Twiggle added there}, one entry per Claude profile."""
     path = permission_state()
     try:
         state = json.loads(path.read_text())
     except FileNotFoundError:
-        return []
+        return {}
     except (OSError, ValueError) as error:
         raise Refused(f"unreadable Twiggle permission record: {path}") from error
-    if not isinstance(state, dict) or state.get("settings") != str(settings):
-        return []
-    return [rule for rule in state.get("added", []) if rule in CLAUDE_RULES]
+    if isinstance(state, dict) and isinstance(state.get("settings"), str):  # Single-profile record.
+        state = {"profiles": {profile(state["settings"]): state.get("added", [])}}
+    profiles = state.get("profiles") if isinstance(state, dict) else None
+    if not isinstance(profiles, dict):
+        raise Refused(f"unexpected Twiggle permission record: {path}")
+    return {key: [rule for rule in rules if rule in CLAUDE_RULES]
+            for key, rules in profiles.items() if isinstance(rules, list)}
+
+
+def read_state(settings):
+    """Rules Twiggle itself added to this settings file, and nothing else."""
+    return load_state().get(profile(settings), [])
 
 
 def write_state(settings, added):
+    """Change only this profile's entry; other profiles keep theirs."""
     path = permission_state()
-    if not added:
-        path.unlink(missing_ok=True)
-        return
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as stream:
-        json.dump({"settings": str(settings), "added": added}, stream)
-    os.replace(stream.name, path)
+    with open(path.with_name(path.name + ".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        profiles = load_state()
+        profiles.pop(profile(settings), None)
+        if added:
+            profiles[profile(settings)] = added
+        if not profiles:
+            path.unlink(missing_ok=True)
+            return
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as stream:
+            json.dump({"profiles": profiles}, stream)
+        os.replace(stream.name, path)
 
 
 def write_settings(path, original, data):

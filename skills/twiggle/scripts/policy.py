@@ -15,10 +15,11 @@ DAY = 86400
 _limits = {}
 
 
-def limits(root):
-    """Clone-local capacity from Git config, read once per process and validated."""
+def limits(root, *, fresh=False):
+    """Clone-local capacity from Git config, validated. Cached per process unless
+    fresh: a long-lived scheduler must see a limit the user changes meanwhile."""
     key = os.fspath(root)
-    if key in _limits:
+    if key in _limits and not fresh:
         return _limits[key]
     from discovery import Refused, git_program
     values = {name: default for name, (default, _, _) in LIMITS.items()}
@@ -41,8 +42,8 @@ def pool_limit(root):
     return limits(root)["pool"]
 
 
-def live_limit(root):
-    return limits(root)["live"]
+def live_limit(root, *, fresh=False):
+    return limits(root, fresh=fresh)["live"]
 
 
 def npm_context():

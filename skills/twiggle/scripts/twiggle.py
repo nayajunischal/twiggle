@@ -272,6 +272,10 @@ def acquire(reg, args):
         raise Refused("requested component has no recognized setup inputs at the selected base")
     skipped = {}
     token = secrets.token_hex(16)
+    if args.action == "work":
+        from integration import preset_lease
+
+        token = preset_lease() or token
     while True:
         with reg.locked():
             if args.action == "work":
@@ -284,6 +288,8 @@ def acquire(reg, args):
                                   "Only for a new independent task, use work HOST BRANCH --parallel")
             if any(s.get("lease") and s["branch"] == branch for s in reg.slots.values()):
                 raise Refused("task branch is already reserved")
+            if any(s.get("lease") == token for s in reg.slots.values()):
+                raise Refused("preset lease is already in use")
             unset, child_env = alignment.snapshot(reg)
             key, candidate, action, choice = choose(
                 reg, summary, skipped, env=child_env, handoff=args.handoff, cold=args.cold, fresh=args.fresh,
@@ -812,6 +818,9 @@ def allocation_options(group):
 
 
 def main():
+    from integration import capture_private
+
+    capture_private()  # Before any child process, hook or setup command can start.
     parser = argparse.ArgumentParser(prog="twiggle", description=__doc__,
                                      epilog="Blocked release or ignored files? Run twiggle release --help.")
     # Python 3.14 otherwise chooses fixed foreground colors for command names in help.

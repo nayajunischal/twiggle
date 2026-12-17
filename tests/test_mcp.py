@@ -4,15 +4,20 @@ bound to a private clone key, and never treats a branch name as ownership."""
 import fcntl
 import json
 import os
+import re
+import signal
 import subprocess
 import sys
+import textwrap
 import time
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from test_twiggle import CLI, RepoCase
 
 sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
-import mcp_server  # noqa: E402
+import mcp_server
 
 
 class Client:
@@ -113,7 +118,7 @@ class McpServer(RepoCase):
         second.kill()  # Abrupt exit with a retained draft.
         third = Client(self)
         third.tool("twiggle_release", receipt=task["receipt"], error="changes")
-        self.assertEqual(open(f"{task['path']}/draft.txt").read(), "keep me\n")
+        self.assertEqual(Path(task['path'], 'draft.txt').read_text(), "keep me\n")
         os.remove(f"{task['path']}/draft.txt")
         self.assertEqual(third.tool("twiggle_release", receipt=task["receipt"])["action"], "released")
 
@@ -155,6 +160,22 @@ class McpServer(RepoCase):
         nested = Client(self, env=dict(self.env, TWIGGLE_SESSION="@0123456789abcdef"))
         nested.tool("twiggle_acquire", branch="task/nested", error="already launched")
 
+    def test_project_commands_and_hooks_never_see_the_private_identity(self):
+        seen = self.repo.parent / "hook env"
+        hook = self.repo / ".git/hooks/post-checkout"
+        hook.write_text(f"#!/bin/sh\nenv >> '{seen}'\n")
+        hook.chmod(0o755)
+        client = Client(self)
+        task = client.tool("twiggle_acquire", branch="task/env", cold=True)
+        show = [sys.executable, "-c", "import os; print(sorted(k for k in os.environ if 'TWIGGLE_MCP' in k))"]
+        self.assertEqual(client.tool("twiggle_run", receipt=task["receipt"], command=show)["stdout"].strip(), "[]")
+        self.assertTrue(seen.exists())
+        self.assertNotIn("TWIGGLE_MCP", seen.read_text())
+        client.close()
+        again = Client(self)  # The identity still resolves receipts after a restart.
+        self.assertEqual(again.tool("twiggle_check", receipt=task["receipt"])["branch"], "task/env")
+        self.assertEqual(again.tool("twiggle_release", receipt=task["receipt"])["action"], "released")
+
     def test_protocol_errors_keep_the_session_alive(self):
         client = Client(self)
         client.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {}})
@@ -186,7 +207,8 @@ class McpInProcess(RepoCase):
         return self.server.call(name, arguments)["structuredContent"]
 
     def hold_registry(self):
-        stream = open(self.repo / ".git/twiggle/registry.lock", "a")
+        stream = open(self.repo / ".git/twiggle/registry.lock", "a")  # noqa: SIM115 -- the caller releases it.
+        self.addCleanup(stream.close)
         fcntl.flock(stream, fcntl.LOCK_EX)
         return stream
 
@@ -210,7 +232,7 @@ class McpInProcess(RepoCase):
     def test_timeout_after_which_release_completes_is_reported_not_assumed(self):
         receipt = self.task["receipt"]
         lock = self.hold_registry()
-        with self.assertRaisesRegex(mcp_server.ToolError, "twiggle_check with the same receipt"):
+        with self.assertRaisesRegex(mcp_server.ToolError, "call twiggle_check before retrying"):
             self.server.cli("release", receipt, timeout=1)
         lock.close()
 
@@ -234,6 +256,79 @@ class McpInProcess(RepoCase):
                          command=[sys.executable, "-c", "import time; time.sleep(60)"])
         self.assertEqual((slow["exit_code"], slow["timed_out"]), (None, True))
         self.assertEqual(self.call("twiggle_check", receipt=receipt)["running"], False)
+
+    def test_acquire_timeout_still_names_the_receipt(self):
+        lock = self.hold_registry()
+        cli = self.server.cli
+
+        def quick(*args, **kwargs):
+            return cli(*args, **dict(kwargs, timeout=1))
+        with patch.object(self.server, "cli", side_effect=quick), \
+                self.assertRaises(mcp_server.ToolError) as caught:
+            self.server.twiggle_acquire({"branch": "task/late", "cold": True})
+        lock.close()  # The reservation now completes after the call gave up.
+        receipt = re.search(r"@chat-[0-9a-f]{24}", str(caught.exception)).group()
+
+        def reserved():
+            try:
+                return self.server.cli("check", receipt)["branch"] == "task/late"
+            except mcp_server.ToolError:
+                return False
+        self.wait_for(reserved)
+        self.assertEqual(self.call("twiggle_release", receipt=receipt)["action"], "released")
+
+    def test_run_shutdown_is_bounded_for_stubborn_and_escaped_processes(self):
+        receipt = self.task["receipt"]
+        stubborn = textwrap.dedent("""
+            import os, signal, time
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            print(os.getpid(), flush=True)
+            time.sleep(60)
+        """)
+        with patch.object(mcp_server, "STOP_GRACE", 1):
+            started = time.monotonic()
+            result = self.call("twiggle_run", receipt=receipt, timeout=5, command=[sys.executable, "-c", stubborn])
+        self.assertLess(time.monotonic() - started, 20)
+        self.assertTrue(result["timed_out"])
+        self.assertNotIn("warning", result)
+        self.assertFalse(alive(int(result["stdout"].split()[0])))
+        # A descendant that leaves the process group can keep the output pipe open.
+        escaped = textwrap.dedent("""
+            import subprocess, sys, time
+            child = subprocess.Popen([sys.executable, "-c", "import os, time; os.setsid(); time.sleep(60)"])
+            print(child.pid, flush=True)
+            time.sleep(60)
+        """)
+        started = time.monotonic()
+        result = self.call("twiggle_run", receipt=receipt, timeout=5, command=[sys.executable, "-c", escaped])
+        pid = int(result["stdout"].split()[0])
+        self.addCleanup(lambda: alive(pid) and os.kill(pid, signal.SIGKILL))
+        self.assertLess(time.monotonic() - started, 25)
+        self.assertEqual((result["timed_out"], result.get("output_incomplete")), (True, True))
+
+    def test_control_replies_are_never_cut_short(self):
+        big = self.repo.parent / "big.py"
+        big.write_text("import json\nprint(json.dumps({'rows': ['x' * 100] * 700}))\n")  # About 75 KB.
+        with patch.object(mcp_server, "CLI", big):
+            self.assertEqual(len(self.server.cli("check")["rows"]), 700)
+            with patch.object(mcp_server, "CONTROL_LIMIT", 1000), \
+                    self.assertRaisesRegex(mcp_server.ToolError, "more than 1000 bytes"):
+                self.server.cli("check")
+
+
+def alive(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as stream:
+            return stream.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
+    except OSError:
+        pass
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 if __name__ == "__main__":

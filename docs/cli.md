@@ -65,7 +65,7 @@ codex mcp add twiggle -- twiggle mcp
 | --- | --- |
 | `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`) through the same path as `work`. Starts from local `HEAD` by default. Returns a `receipt`, plus `branch`, `path`, `id` and `base`. |
 | `twiggle_check` | Verify a reservation by `receipt`. |
-| `twiggle_run` | Run one argv command in the workspace (no shell). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command is stopped. |
+| `twiggle_run` | Run one argv command in the workspace (no shell). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. The call returns within seconds even if a process that left the group keeps the output open (`output_incomplete`). |
 | `twiggle_release` | Return a clean, idle workspace by `receipt`. Refusals leave it reserved. |
 | `twiggle_list` | MCP reservations in this clone, without receipts, plus pool and live capacity. |
 | `twiggle_status` / `twiggle_preflight` | Read-only reports, as `status --json` and `preflight --json`. |
@@ -78,12 +78,16 @@ are bound to its session ID. The receipt is an HMAC of the private lease
 under that key, so the server keeps no state: after a restart or crash
 the same receipt still works, and once the reservation is released or
 its slot reused, it no longer does. A branch name never grants access.
-Keep receipts out of reports and commits.
+Keep receipts out of reports and commits. The key reaches only Twiggle's
+own receipt checks: it is removed from the environment before any project
+command, Git hook or setup script runs.
 
 If a control command (reserve, check, release) takes longer than five
 minutes, the tool reports that its result is unknown and leaves it
-running rather than interrupt a transition. Check with the same receipt
-before retrying. If the chat that held a receipt is gone, close its
+running rather than interrupt a transition. The server chooses each
+lease itself, so a reservation that completes late still has a receipt:
+the timeout message names it. Check with that receipt before retrying.
+Replies from control commands are returned whole, never truncated. If the chat that held a receipt is gone, close its
 writers and run `twiggle recover BRANCH` in a terminal.
 
 ## Chat setup
@@ -193,7 +197,9 @@ git config twiggle.liveLimit 4    # 1 to 8 simultaneous live commands
 ```
 
 `status --json` reports `pool_limit` and `live_limit`. Invalid values are
-refused rather than ignored. Pressure signals still lower the scheduled
+refused rather than ignored. Queued live commands reread the live limit
+before each admission, so lowering it takes effect without a restart;
+running work is never stopped. Pressure signals still lower the scheduled
 live limit to two, and `prewarm --count` is capped by the pool limit.
 
 ## Discovery
@@ -569,7 +575,8 @@ managed command. An attached agent can be present even when it is false.
 A visible TCP listener rooted in the target checkout also blocks release,
 handoff and reuse, including prewarm. Linux reads listeners from `/proc`;
 macOS uses `lsof` (set `TWIGGLE_LISTENER_SCAN=lsof` to force it on Linux).
-A failed scan blocks that switch. Without either, Git and lock checks still
+A failed or incomplete scan, including a live listener whose working
+directory can't be read, blocks that switch. Without either, Git and lock checks still
 apply, but runtime detection is incomplete. `gc` needs `lsof` to remove slots.
 A successful release detaches the pool worktree at the saved task commit or restores a borrowed
 checkout's original branch or detached commit. It returns the `id`, `branch`,

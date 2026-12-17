@@ -271,10 +271,40 @@ class ProcListenerScan(unittest.TestCase):
             for name, target, fake in (("cwd", "readlink", denied_cwd), ("fds", "listdir", denied_fds)):
                 with self.subTest(name), patch.object(processes.os, target, side_effect=fake):
                     self.assertIsNone(processes.proc_listeners())
-                    with patch.object(processes.shutil, "which", return_value=None):
-                        with self.assertRaisesRegex(processes.Refused, "incomplete"):
-                            processes.listeners()
+                    with patch.object(processes.shutil, "which", return_value=None), \
+                            self.assertRaisesRegex(processes.Refused, "incomplete"):
+                        processes.listeners()
                     if shutil.which("lsof"):
                         sockets, dirs = processes.listeners()  # Falls back to lsof.
                         self.assertIn(os.getpid(), sockets)
                         self.assertEqual(dirs[os.getpid()], Path.cwd())
+
+    def test_lsof_fallback_refuses_a_live_listener_without_a_directory(self):
+        from unittest.mock import patch
+        processes = self.processes
+        me = os.getpid()
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        listen = f"p{me}\0n127.0.0.1:4000\0\np{gone.pid}\0n127.0.0.1:4001\0".encode()
+        calls = []
+
+        def fake_probe(*args, empty=False):
+            calls.append(args)
+            return listen if "-iTCP" in args else b""  # No working directory for anyone.
+
+        with patch.object(processes, "proc_available", return_value=False), \
+                patch.object(processes, "probe", side_effect=fake_probe):
+            with self.assertRaisesRegex(processes.Refused, f"incomplete.*PID {me}"):
+                processes.listeners()
+            self.assertEqual(len(calls), 3)  # One listener scan, then cwd twice.
+            # Exited processes are no longer listeners; their sockets are dropped.
+            listen = f"p{gone.pid}\0n127.0.0.1:4001\0".encode()
+            self.assertEqual(processes.listeners(), ({}, {}))
+            # A directory found on the rescan is used.
+            listen = f"p{me}\0n127.0.0.1:4000\0".encode()
+            answers = iter([b"", f"p{me}\0n{Path.cwd()}\0".encode()])
+            with patch.object(processes, "probe",
+                              side_effect=lambda *a, empty=False: listen if "-iTCP" in a else next(answers)):
+                sockets, dirs = processes.listeners()
+            self.assertEqual(dirs, {me: Path.cwd()})
+            self.assertEqual(sockets, {me: {("127.0.0.1", 4000)}})

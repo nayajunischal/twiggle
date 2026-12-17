@@ -85,10 +85,10 @@ def budget(root):
         load = None
     signals = {"memory": memory_pressure(), "cpu": None if load is None else load >= 1.25,
                "disk": pressure(root)}
+    live = live_limit(root, fresh=True)
     return {"pressure": signals, "load_per_cpu": round(load, 2) if load is not None else None,
-            "live_limit": live_limit(root),
-            "scheduled_limit": min(2, live_limit(root)) if any(flag is not False for flag in signals.values())
-            else live_limit(root)}
+            "live_limit": live,
+            "scheduled_limit": min(2, live) if any(flag is not False for flag in signals.values()) else live}
 
 
 def incoming_batch(reg, maximum):

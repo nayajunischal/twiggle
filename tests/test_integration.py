@@ -100,6 +100,31 @@ class ChatRouting(RepoCase):
         self.assertEqual(json.loads(settings.read_text()), mine)
         self.assertNotIn("settings.json", self.setup_cli("--check", fail=True).stdout)  # Links removed too.
 
+    def test_claude_permission_records_are_kept_per_profile(self):
+        default = self.home / ".claude/settings.json"
+        work = self.home / "work profile/settings.json"
+        for path in (default, work):
+            path.parent.mkdir()
+            path.write_text(json.dumps({"permissions": {"allow": []}}))
+        self.setup_cli("--permissions")
+        self.env["CLAUDE_CONFIG_DIR"] = str(work.parent)
+        self.setup_cli("--permissions")
+        self.setup_cli("--remove")
+        self.assertEqual(json.loads(work.read_text())["permissions"]["allow"], [])
+        del self.env["CLAUDE_CONFIG_DIR"]
+        self.assertIn("Bash(twiggle work:*)", json.loads(default.read_text())["permissions"]["allow"])
+        self.setup_cli("--remove")  # The default profile's record survived the other removal.
+        self.assertEqual(json.loads(default.read_text())["permissions"]["allow"], [])
+        state = self.home / ".local/state/twiggle/claude-permissions.json"
+        self.assertFalse(state.exists())
+
+        # A record in the earlier single-profile format is still honored.
+        self.setup_cli("--permissions")
+        added = json.loads(state.read_text())["profiles"][str(default.resolve())]
+        state.write_text(json.dumps({"settings": str(default), "added": added}))
+        self.setup_cli("--remove")
+        self.assertEqual(json.loads(default.read_text())["permissions"]["allow"], [])
+
     def test_setup_conflict_is_detected_before_writing(self):
         other = self.home / ".agents/skills/twiggle"
         other.mkdir(parents=True)

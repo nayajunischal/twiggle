@@ -667,6 +667,8 @@ faster than `lsof`, which remains the macOS and fallback scanner. The
 cannot be read, or an uninspectable process of the same user could own a
 listener with no known owner, the scan falls back to `lsof`, or reports an
 incomplete scan, which blocks the switch, when `lsof` is missing.
+`lsof` results get the same rule: a listener whose directory is still
+unknown after one rescan blocks the switch unless that process has exited.
 It matches the closest checkout ancestor, including primary and external
 worktrees. `ps` supplies executable names, ancestry, elapsed time, CPU and RSS.
 A supervised group must match a held launch, its leader and guardian parent.

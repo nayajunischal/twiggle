@@ -19,15 +19,18 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from collections import deque
 from pathlib import Path
 
-from integration import SESSION_VARS
+from integration import PRIVATE_VARS, SESSION_VARS, handle
 
 CLI = Path(__file__).resolve().with_name("twiggle.py")
 VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 PRIVATE = {"lease", "session", "ticket", "chat", "token"}
-OUTPUT_LIMIT = 20000  # Characters kept from the end of each output stream.
+OUTPUT_LIMIT = 20000  # Characters kept from the end of a task command's output.
+CONTROL_LIMIT = 16 << 20  # Bytes of Twiggle's own JSON; a reply is never cut short.
+STOP_GRACE = 10  # Seconds a stopped task gets between SIGTERM and SIGKILL.
 CONTROL_TIMEOUT = 300
 RUN_TIMEOUT = 600
 RECEIPT = {"type": "string", "description": "The receipt twiggle_acquire returned for this task. Keep it private."}
@@ -98,20 +101,65 @@ def scrub(value):
     return value
 
 
-def drain(stream, kept):
-    """Keep only the end of a stream, however much a command prints."""
-    size = 0
-    for chunk in iter(lambda: stream.read(8192), b""):
-        kept.append(chunk)
-        size += len(chunk)
-        while len(kept) > 1 and size - len(kept[0]) >= OUTPUT_LIMIT * 4:
-            size -= len(kept.popleft())
-    stream.close()
+class Output:
+    """One output stream. A task's keeps only its end, however much it prints;
+    a control command's is kept whole up to CONTROL_LIMIT, and marked if over."""
+
+    def __init__(self, stream, *, tail):
+        self.chunks, self.size, self.tail, self.overflow = deque(), 0, tail, False
+        self.lock = threading.Lock()
+        self.thread = threading.Thread(target=self.drain, args=(stream,), daemon=True)
+        self.thread.start()
+
+    def drain(self, stream):
+        for chunk in iter(lambda: stream.read1(65536), b""):
+            with self.lock:
+                if not self.tail and self.size + len(chunk) > CONTROL_LIMIT:
+                    self.overflow = True
+                    continue  # Keep reading so the writer never blocks.
+                self.chunks.append(chunk)
+                self.size += len(chunk)
+                while (self.tail and len(self.chunks) > 1
+                       and self.size - len(self.chunks[0]) >= OUTPUT_LIMIT * 4):
+                    self.size -= len(self.chunks.popleft())
+        stream.close()
+
+    def text(self):
+        with self.lock:
+            data = os.fsdecode(b"".join(self.chunks))
+        if self.tail and len(data) > OUTPUT_LIMIT:
+            return "…" + data[-OUTPUT_LIMIT:]
+        return data
 
 
-def text(kept):
-    data = os.fsdecode(b"".join(kept))
-    return data if len(data) <= OUTPUT_LIMIT else "…" + data[-OUTPUT_LIMIT:]
+def group_alive(proc):
+    """True while any process of the command's own group remains, the leader included
+    until it is reaped."""
+    if proc.poll() is None:
+        return True
+    try:
+        os.killpg(proc.pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def stop_group(proc, grace):
+    """SIGTERM the whole group, then SIGKILL whatever is left after the grace period.
+    Returns only once the group is gone (or after a bounded final wait)."""
+    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 5)):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            pass
+        deadline = time.monotonic() + wait
+        while group_alive(proc) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if not group_alive(proc):
+            return True
+    return False
 
 
 def clone_key(common):
@@ -156,46 +204,43 @@ class Server:
                                      "--git-common-dir"], capture_output=True, check=False)
             if result.returncode:
                 raise ToolError(f"not a Git checkout: {self.directory}")
-            env = {k: v for k, v in os.environ.items() if k not in SESSION_VARS.values()}
+            hidden = {*SESSION_VARS.values(), *PRIVATE_VARS}
+            env = {k: v for k, v in os.environ.items() if k not in hidden}
             env["TWIGGLE_MCP_IDENTITY"] = clone_key(os.fsdecode(result.stdout).strip())
             self._env = env
         return self._env
 
-    def spawn(self, args, timeout, *, control):
-        """Run the CLI with bounded output. A control command that overruns is
-        left to finish on its own: interrupting a reservation change could
-        leave its state unknown. A task command is stopped."""
+    def spawn(self, args, timeout, *, control, extra=None):
+        """Run the CLI. A control command that overruns is left to finish on its
+        own: interrupting a reservation change could leave its state unknown.
+        A task command is stopped, its whole process group included, and the
+        call returns within a bounded time even if something still holds its
+        output open."""
         proc = subprocess.Popen([sys.executable, "-EBS", str(CLI), "-C", self.directory, *args],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env=self.env(), start_new_session=True)
-        out, err = deque(), deque()
-        readers = [threading.Thread(target=drain, args=(proc.stdout, out), daemon=True),
-                   threading.Thread(target=drain, args=(proc.stderr, err), daemon=True)]
-        for reader in readers:
-            reader.start()
+                                env={**self.env(), **(extra or {})}, start_new_session=True)
+        out, err = Output(proc.stdout, tail=not control), Output(proc.stderr, tail=not control)
+        stopped = None
         try:
             code = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             if control:
                 threading.Thread(target=proc.wait, daemon=True).start()
                 raise ToolError(f"twiggle {args[0]} did not finish within {timeout} s and is still running. "
-                                "Its result is not known yet: call twiggle_check with the same receipt "
-                                "before retrying.") from None
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-                code = proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
-                code = proc.wait()
-            except ProcessLookupError:
-                code = proc.wait()
+                                "Its result is not known yet: call twiggle_check before retrying.") from None
+            stopped = stop_group(proc, STOP_GRACE)
             code = None
-        for reader in readers:
-            reader.join()
-        return code, text(out), text(err)
+        deadline = time.monotonic() + (5 if code is None else CONTROL_TIMEOUT if control else 5)
+        for output in (out, err):
+            # A descendant that left the process group can hold the pipe open forever.
+            output.thread.join(max(0, deadline - time.monotonic()))
+        if control and (out.overflow or err.overflow):
+            raise ToolError(f"twiggle {args[0]} printed more than {CONTROL_LIMIT} bytes")
+        incomplete = any(output.thread.is_alive() for output in (out, err))
+        return code, out.text(), err.text(), {"stopped": stopped, "output_incomplete": incomplete}
 
-    def cli(self, *args, timeout=CONTROL_TIMEOUT):
-        code, stdout, stderr = self.spawn(args, timeout, control=True)
+    def cli(self, *args, timeout=CONTROL_TIMEOUT, extra=None):
+        code, stdout, stderr, _ = self.spawn(args, timeout, control=True, extra=extra)
         if code:
             message = stderr.strip().removeprefix("twiggle: ") or f"twiggle exited {code}"
             if "expired or different chat handle" in message:
@@ -229,7 +274,19 @@ class Server:
             args.append(f"--needs={arguments['needs']}")
         if arguments.get("cold"):
             args.append("--cold")
-        result = self.cli(*args, "--", branch)
+        # Choose the private lease here, so the receipt is known even if the
+        # reservation completes after this call gives up waiting for it.
+        lease = secrets.token_hex(16)
+        receipt = handle(lease, b"TWIGGLE_MCP_IDENTITY:" + self.env()["TWIGGLE_MCP_IDENTITY"].encode())
+        try:
+            result = self.cli(*args, "--", branch, extra={"TWIGGLE_MCP_LEASE": lease})
+        except ToolError as error:
+            if "still running" not in str(error):
+                raise
+            raise ToolError(f"{error} If it succeeds, its receipt is {receipt}: call twiggle_check with it "
+                            "before acquiring again.") from None
+        if result["lease"] != receipt:
+            raise ToolError("unexpected receipt from twiggle")
         return {"receipt": result["lease"], "branch": result["branch"], "path": result["path"],
                 "id": result["id"], "base": result["base"], "action": result["action"],
                 "next": "Edit and test only under path. Pass the receipt to twiggle_check, twiggle_run "
@@ -247,8 +304,13 @@ class Server:
         if not isinstance(timeout, int) or not 1 <= timeout <= 3600:
             raise ToolError("timeout must be from 1 to 3600 seconds")
         flags = ["--prepare"] if arguments.get("prepare") else []
-        code, stdout, stderr = self.spawn(["run", *flags, receipt, "--", *command], timeout, control=False)
-        return {"exit_code": code, "timed_out": code is None, "stdout": stdout, "stderr": stderr}
+        code, stdout, stderr, info = self.spawn(["run", *flags, receipt, "--", *command], timeout, control=False)
+        result = {"exit_code": code, "timed_out": code is None, "stdout": stdout, "stderr": stderr}
+        if info["stopped"] is False:
+            result["warning"] = "some processes of the command did not stop; check twiggle_status"
+        if info["output_incomplete"]:
+            result["output_incomplete"] = True
+        return result
 
     def twiggle_release(self, arguments):
         try:

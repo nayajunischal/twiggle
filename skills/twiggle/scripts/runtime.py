@@ -42,7 +42,7 @@ def permit(reg, limit):
     permits within the configured range. Running work is never preempted."""
     free = None
     busy = 0
-    capacity = live_limit(reg.root)
+    capacity = live_limit(reg.root, fresh=True)
     for number in range(1, LIVE_MAX + 1):
         path = reg.home / f"live-{number}.lock"
         if number > capacity:
@@ -88,7 +88,7 @@ def admit(reg, stack, key, token, wait, priority):
                 # Only probe pressure if the head could actually get a permit.
                 # Drop the lock for the probe, then recheck all conditions.
                 if first and wait and time.monotonic() >= refresh:
-                    sample = not all(reg.held(reg.home / f"live-{i}.lock") for i in range(1, live_limit(reg.root) + 1))
+                    sample = not all(reg.held(reg.home / f"live-{i}.lock") for i in range(1, live_limit(reg.root, fresh=True) + 1))
                 elif first:
                     free = permit(reg, limit)
                     if free:

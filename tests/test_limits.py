@@ -1,6 +1,7 @@
 """Clone-local capacity comes from Git config, within safe bounds."""
 
 import fcntl
+import os
 import sys
 import unittest
 
@@ -39,18 +40,42 @@ class Limits(RepoCase):
         self.git("config", "twiggle.liveLimit", "3")
         quick = ["run", "--live", task["lease"], "--", sys.executable, "-c", "pass"]
         self.cli(*quick)
-        lock = open(self.repo / ".git/twiggle/live-3.lock", "a")
-        fcntl.flock(lock, fcntl.LOCK_EX)  # Work admitted under the old limit keeps running.
-        try:
+        with open(self.repo / ".git/twiggle/live-3.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)  # Work admitted under the old limit keeps running.
             self.git("config", "twiggle.liveLimit", "1")
             self.cli(*quick, error="all live slots are busy")
             self.cli("run", "--live", "--wait", "1", task["lease"], "--", sys.executable, "-c", "pass",
                      error="timed out waiting for a live permit")
             self.assertEqual(self.cli("status", "--json")["live_limit"], 1)
-        finally:
-            lock.close()
         self.cli(*quick)
         self.cli("run", "--live", "--wait", "5", task["lease"], "--", sys.executable, "-c", "pass")
+
+    def test_a_running_scheduler_sees_a_lowered_live_limit(self):
+        sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
+        from types import SimpleNamespace
+
+        import policy
+        import registry
+        import runtime
+        home = self.repo / ".git/twiggle"
+        home.mkdir(parents=True, exist_ok=True)
+        reg = SimpleNamespace(root=self.repo, home=home, held=registry.Registry.held)
+        env = dict(os.environ)
+        os.environ.update(self.env)
+        try:
+            self.assertEqual(policy.live_limit(self.repo), 3)  # Cached by an earlier read.
+            with open(home / "live-3.lock", "a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                free = runtime.permit(reg, 3)
+                self.assertIsNotNone(free)
+                free[1].close()
+                self.git("config", "twiggle.liveLimit", "1")
+                self.assertIsNone(runtime.permit(reg, 3))
+                self.assertEqual(policy.live_limit(self.repo), 1)
+        finally:
+            os.environ.clear()
+            os.environ.update(env)
+            policy._limits.pop(str(self.repo), None)
 
 
 class IdleBudget(unittest.TestCase):
