@@ -2,14 +2,18 @@
 
 import json
 import os
+import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
-from test_twiggle import RepoCase
+from test_twiggle import CLI, RepoCase
+
+sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
 
 
-class SensitiveRelease(RepoCase):
+class SensitiveCase(RepoCase):
     def setUp(self):
         super().setUp()
         self.home = self.repo.parent / "test home"
@@ -18,6 +22,9 @@ class SensitiveRelease(RepoCase):
         self.store = self.home / ".twiggle-backups"
         (self.repo / ".gitignore").write_text(".env\n.env.local\nlocal.key\nbuild/\n")
         self.git("commit", "-qam", "ignore environment files")
+
+
+class SensitiveRelease(SensitiveCase):
 
     def test_two_existing_chat_tasks_back_up_independently_and_reuse_clean_slots(self):
         for key in ("TWIGGLE_SESSION", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID"):
@@ -146,3 +153,70 @@ class SensitiveRelease(RepoCase):
         self.cli("sensitive", "delete", ids[1], "--confirm", ids[1], error="changed")
         self.assertEqual(self.cli("sensitive", "list")["review"], ids[1:])
         self.assertTrue(payload.exists())
+
+
+class SensitiveFaults(SensitiveCase):
+    """Faults injected in-process; retry and recovery go through the CLI."""
+
+    def preserve(self, task, files):
+        import registry
+        import sensitive
+
+        root = Path(task["path"])
+        head = self.git("rev-parse", "HEAD", cwd=root)
+        with patch.dict(os.environ, {"HOME": str(self.home)}):
+            return sensitive.preserve(registry.Registry(str(self.repo)), root, [Path(f) for f in files], head)
+
+    def test_a_failed_permission_change_leaves_the_file_where_release_can_retry(self):
+        import sensitive
+
+        self.cli("sensitive", "set", ".env")
+        task = self.acquire("task")
+        source = Path(task["path"]) / ".env"
+        source.write_text("original fixture")
+        source.chmod(0o644)
+        inode = source.stat().st_ino
+        denied = PermissionError(1, "Operation not permitted")
+        with patch.object(sensitive.os, "fchmod", side_effect=denied), self.assertRaises(PermissionError):
+            self.preserve(task, [".env"])
+        self.assertEqual(source.read_text(), "original fixture")  # Nothing moved.
+        self.assertEqual(self.cli("sensitive", "list"), {"backups": [], "review": [], "bytes": 0,
+                                                          "allocated_bytes": 0})
+        backup, = self.cli("release", task["lease"])["sensitive_backups"]
+        restored = Path(self.cli("sensitive", "restore", backup)["path"])
+        self.assertEqual((restored.read_text(), restored.stat().st_ino), ("original fixture", inode))
+        self.assertEqual(restored.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.cli("sensitive", "list")["review"], [])
+
+    def test_a_partial_release_names_its_backups_and_leaves_no_empty_entry(self):
+        import sensitive
+
+        self.cli("sensitive", "set", ".env", "app/.env.local")
+        task = self.acquire("task")
+        root = Path(task["path"])
+        (root / "app").mkdir()
+        (root / ".env").write_text("root fixture")
+        (root / "app/.env.local").write_text("nested fixture")
+        real_rename = Path.rename
+
+        def stuck(self_, target):
+            if self_.name == ".env.local":
+                raise PermissionError(13, "Permission denied", str(target))
+            return real_rename(self_, target)
+
+        with patch.object(sensitive.Path, "rename", stuck), self.assertRaises(sensitive.Refused) as caught:
+            self.preserve(task, [".env", "app/.env.local"])
+        report = self.cli("sensitive", "list")
+        first, = [e["id"] for e in report["backups"]]
+        self.assertIn(f"1 of 2 approved files already moved to private backups ({first})", str(caught.exception))
+        self.assertIn("twiggle sensitive list", str(caught.exception))
+        self.assertEqual(report["review"], [])  # The failed destination was removed.
+        self.assertFalse((root / ".env").exists())
+        self.assertEqual((root / "app/.env.local").read_text(), "nested fixture")
+        second, = self.cli("release", task["lease"])["sensitive_backups"]
+        report = self.cli("sensitive", "list")
+        self.assertEqual(({e["id"] for e in report["backups"]}, report["review"]), ({first, second}, []))
+        contents = {Path(self.cli("sensitive", "restore", backup)["path"]).read_text() for backup in (first, second)}
+        self.assertEqual(contents, {"root fixture", "nested fixture"})
+        self.assertEqual(self.cli("sensitive", "list"), {"backups": [], "review": [], "bytes": 0,
+                                                          "allocated_bytes": 0})

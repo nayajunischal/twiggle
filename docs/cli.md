@@ -674,8 +674,12 @@ at approved paths are eligible. Links, foreign-owned files and
 cross-filesystem moves are refused. The policy doesn't scan dependency
 caches, handle arbitrary keys or certificates, or grant permission to
 clean borrowed or idle worktrees. Build archives reject nested `.env`
-files. Moves are per file: if interrupted, check the original workspace
-and `twiggle sensitive list` before retrying.
+files. Each approved file is made owner-only (`0600`) in place before any
+file moves, so every moved file is one `restore` accepts. Moves are per
+file: if one fails, the release keeps the reservation, and its error says
+how many files already moved and names their backup IDs. Nothing the
+failed attempt created stays behind empty. Check `twiggle sensitive list`,
+fix the cause, and retry; the retry moves only what is still there.
 
 ### Build outputs on release
 

@@ -77,8 +77,37 @@ def stamp(relative, info):
     return hashlib.sha256(json.dumps(fields).encode()).hexdigest()[:16]
 
 
+def secure(source, info):
+    """Make an approved source owner-only before it moves, so a moved backup is
+    always one `restore` accepts. Opens without following links and never reads."""
+    if not info.st_mode & 0o077:
+        return info
+    fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_NOCTTY", 0))
+    try:
+        if not os.path.samestat(info, os.fstat(fd)):
+            raise Refused("environment file changed before backup")
+        os.fchmod(fd, 0o600)
+        return os.fstat(fd)
+    finally:
+        os.close(fd)
+
+
+def unwind(folder, target):
+    """Remove only the empty directories this attempt created; never a payload."""
+    for parent in target.parents:
+        try:
+            parent.rmdir()
+        except OSError:
+            return
+        if parent == folder:
+            return
+
+
 def preserve(reg, root, files, head):
-    """Recheck approval and all sources before moving any. Never open a payload."""
+    """Recheck approval and all sources before moving any. Never read a payload.
+
+    Files move one at a time. If one cannot move, the backups already made are
+    named in the error, and nothing this attempt created stays behind empty."""
     with reg.locked():
         name, approved = policy(reg)
         for relative in files:
@@ -95,20 +124,33 @@ def preserve(reg, root, files, head):
             if info.st_dev != store.stat().st_dev:
                 raise Refused("environment file and private storage must be on the same filesystem")
             sources[relative] = info
+        for relative, info in sources.items():
+            sources[relative] = secure(root / relative, info)  # Before any move: nothing to recover yet.
         saved = []
         for relative, info in sources.items():
             backup = f"{head[:12]}-{secrets.token_hex(8)}-{stamp(relative, info)}"
             folder = store / backup
-            folder.mkdir(mode=0o700)
             target = folder / relative
-            target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            source = root / relative
-            if source.parent.resolve() != source.parent or stamp(relative, regular(source)) != stamp(relative, info):
-                raise Refused("environment file changed before backup")
-            source.rename(target)
-            if not os.path.samestat(info, regular(target)):
-                raise Refused("environment file changed during backup; inspect private storage")
-            target.chmod(0o600)
+            moved = False
+            try:
+                folder.mkdir(mode=0o700)
+                target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                source = root / relative
+                if (source.parent.resolve() != source.parent
+                        or stamp(relative, regular(source)) != stamp(relative, info)):
+                    raise Refused("environment file changed before backup")
+                source.rename(target)
+                moved = True
+                if not os.path.samestat(info, regular(target)) or regular(target).st_mode & 0o077:
+                    raise Refused("environment file changed during backup; inspect private storage")
+            except (OSError, Refused) as error:
+                if not moved:
+                    unwind(folder, target)
+                done = saved + ([backup] if moved else [])
+                note = (f"; {len(done)} of {len(sources)} approved files already moved to private "
+                        f"backups ({', '.join(done)}). Check twiggle sensitive list before retrying"
+                        if done else "")
+                raise Refused(f"could not back up {str(relative)!a}: {error}{note}") from error
             saved.append(backup)
         return saved
 

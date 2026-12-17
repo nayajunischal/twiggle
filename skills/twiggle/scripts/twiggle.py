@@ -406,8 +406,11 @@ def _release(reg, token):
             print(f"twiggle: preserved ignored outputs at {str(archived)!a}", file=sys.stderr)
         if outputs or sensitive_files:
             validate_checkout(path, info, pooled=True, verified_gitdir=slot["gitdir"], explain_ignored=True)
-    except (Refused, OSError):
+    except (Refused, OSError) as error:
         reg.finish(key, pending, slot)
+        if backups:
+            raise Refused(f"{error}; approved environment files were already moved to private backups "
+                          f"({', '.join(backups)}). Check twiggle sensitive list before retrying") from error
         raise
     with reg.switching(key, pending, slot, info):
         if original:
