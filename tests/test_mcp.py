@@ -114,6 +114,34 @@ class McpServer(RepoCase):
         self.assertEqual(self.git("show", "task/one:new.txt"), "draft")
         client.tool("twiggle_check", receipt=receipt, error=STALE)
 
+    def test_release_retries_with_an_approved_environment_backup_after_restart(self):
+        home = self.repo.parent / "private home"
+        home.mkdir()
+        self.env["HOME"] = str(home)
+        client = Client(self)
+        task = client.tool("twiggle_acquire", branch="task/env", cold=True)
+        source = Path(task["path"]) / ".env"
+        source.write_text("fixture-only-value")
+        client.tool("twiggle_release", receipt=task["receipt"], error="unapproved environment file")
+        self.assertTrue(source.exists())
+        client.close()
+
+        self.cli("sensitive", "set", ".env")
+        client = Client(self)
+        released = client.tool("twiggle_release", receipt=task["receipt"])
+        self.assertEqual(released["action"], "released")
+        self.assertNotIn("fixture-only-value", json.dumps(released))
+        backup, = released["sensitive_backups"]
+        self.assertEqual(self.cli("sensitive", "list")["backups"][0]["id"], backup)
+        self.assertNotIn(backup, json.dumps(client.tool("twiggle_status")))
+        other = client.tool("twiggle_acquire", branch="task/next", cold=True)
+        self.assertEqual(other["path"], task["path"])
+        restored = Path(self.cli("sensitive", "restore", backup)["path"])
+        self.assertTrue(restored.is_relative_to(home / ".twiggle-backups"))
+        self.assertEqual(restored.read_text(), "fixture-only-value")
+        self.assertFalse(source.exists())
+        client.tool("twiggle_release", receipt=other["receipt"])
+
     def test_restart_and_abrupt_exit_keep_drafts_reachable_by_receipt(self):
         first = Client(self)
         task = first.tool("twiggle_acquire", branch="task/draft", cold=True)
