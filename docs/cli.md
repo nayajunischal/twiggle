@@ -58,8 +58,8 @@ and exit. For scripts use `status --json` or `doctor --json`.
 | `setup --remove` | Unlink matching skill symlinks and remove intact rule blocks. Conflicting links or edited blocks require manual review. |
 | `enable` / `disable` | Set `twiggle.enabled` in local Git config for this clone and its worktrees. Returns `enabled`, `scope` and `root`. Existing reservations survive. |
 | `align show` / `align set NAME...` / `align remove` | Inspect, replace or remove the clone's [Python alignment](#python-alignment). Independent of chat routing. |
-| `work HOST BRANCH [--compact] [--explain] [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, starting at **local HEAD** by default. Returns `acquire` JSON with a private `lease`, or a short receipt with `--compact`. No host launch, fetch or dependency install. |
-| `current` | Read-only lookup in the original chat. Returns a private chat handle in `lease`, plus `id`, `path`, `branch` and `running`. No match returns `lease: null` and `session_available`. |
+| `work HOST BRANCH [--parallel] [--compact] [--explain] [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, starting at **local HEAD** by default. `--parallel` permits independent tasks in one identified chat and implies `--compact`. No host launch, fetch or dependency install. |
+| `current [BRANCH \| --all]` | Read-only lookup in the original chat. Returns a private chat handle in `lease`, plus `id`, `path`, `branch`, `base` and `running`. `--all` returns `session_available` and a `reservations` list. |
 | `recover [BRANCH]` | Operator-only fallback to release a clean, abandoned chat workspace. Requires a separate interactive terminal, `lsof` and confirmation of the displayed owner. Specify the exact branch if several reservations exist. |
 
 `work` is for an already open conversation. It generates an owner label
@@ -73,11 +73,19 @@ the lease before the next edit.
 ### Chat receipts
 
 Use `work --compact` inside a chat. Its JSON contains `lease`, `id`,
-`branch`, `path` and `action`. With a supported session ID the lease is an
+`branch`, `path`, `base` and `action`. With a supported session ID the lease is an
 `@chat-…` handle. Both forms of `work` record the binding, so `current`
 can replace even a completely discarded response. A second `work` in
-the same identified chat and clone is refused until release. The full
+the same identified chat and clone requires `--parallel`. The full
 `work` response still contains the original random token for compatibility.
+
+For [parallel tasks](agent-launchers.md#parallel-tasks-in-one-chat), use
+`current --all` to reconcile the batch. Plain `current` returns `lease: null`
+and `session_available` for no match and refuses to choose among multiple
+reservations. `current BRANCH` requires an exact, verified match in this
+chat. A missing branch is an error, not permission to replace a draft.
+`--parallel` requires a valid session ID for the requested host. Normal
+pool limits and branch uniqueness still apply.
 
 If the shell lacks a usable session ID, `--compact` includes a private
 random token instead. Keep it for later turns. `current` cannot infer

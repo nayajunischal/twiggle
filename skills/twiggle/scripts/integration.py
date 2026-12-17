@@ -84,46 +84,53 @@ def binding(token, session):
     return hmac.digest(token.encode(), session, "sha256").hex()
 
 
-def bound_slot(reg, session):
-    """Called under the registry lock. Pending transitions also exclude a second work."""
-    matches = [(key, slot) for key, slot in reg.slots.items() if slot.get("lease") and slot.get("source") == "work"
-               and slot.get("chat") and not slot.get("agent") and not slot.get("borrowed")
-               and secrets.compare_digest(slot["chat"], binding(slot["lease"], session))]
-    if len(matches) > 1:
-        raise Refused("ambiguous chat reservations; review twiggle status")
-    return matches[0] if matches else None
+def bound_slots(reg, session):
+    """Under the registry lock, include pending reservations in duplicate checks."""
+    if not session:
+        return []
+    return [(key, slot) for key, slot in reg.slots.items() if slot.get("lease") and slot.get("source") == "work"
+            and slot.get("chat") and not slot.get("agent") and not slot.get("borrowed")
+            and secrets.compare_digest(slot["chat"], binding(slot["lease"], session))]
 
 
 def handle(token, session):
     return "@chat-" + binding(token, session)[:24]
 
 
-def verified_chat(reg, session):
-    match = bound_slot(reg, session) if session else None
-    if match and reg.find_lease(match[1]["lease"])[0] != match[0]:
+def verify_binding(reg, key, slot):
+    if reg.find_lease(slot["lease"])[0] != key:
         raise Refused("chat reservation mismatch")
-    return match
 
 
-def current(reg):
+def current(reg, branch=None, *, list_all=False):
     session = identity()
     with reg.locked(read_only=True):
-        match = verified_chat(reg, session)
-        if not match:
-            return {"lease": None, "session_available": bool(session)}
-        key, slot = match
-        return {"lease": handle(slot["lease"], session), "id": key, "branch": slot["branch"],
-                "path": slot["path"], "running": reg.busy(key)}
+        matches = bound_slots(reg, session)
+        if branch is not None:
+            matches = [(key, slot) for key, slot in matches if slot["branch"] == branch]
+            if not matches:
+                raise Refused("no matching reservation in this chat; check twiggle current --all")
+        if not list_all and len(matches) > 1:
+            raise Refused("multiple chat reservations; use twiggle current --all or twiggle current BRANCH")
+        receipts = []
+        for key, slot in matches:
+            verify_binding(reg, key, slot)
+            receipts.append({"lease": handle(slot["lease"], session), "id": key, "branch": slot["branch"],
+                             "path": slot["path"], "base": slot["base"], "running": reg.busy(key)})
+        if list_all:
+            return {"session_available": bool(session), "reservations": receipts}
+        return receipts[0] if receipts else {"lease": None, "session_available": bool(session)}
 
 
 def resolve_chat(reg, name):
     session = identity()
     with reg.locked(read_only=True):
-        match = verified_chat(reg, session)
-        if match:
-            token = match[1]["lease"]
-            if name == handle(token, session):
-                return token
+        matches = [(key, slot) for key, slot in bound_slots(reg, session)
+                   if secrets.compare_digest(os.fsencode(name), handle(slot["lease"], session).encode())]
+        if len(matches) == 1:
+            key, slot = matches[0]
+            verify_binding(reg, key, slot)
+            return slot["lease"]
     raise Refused("expired or different chat handle; check twiggle current in the original chat")
 
 
@@ -137,12 +144,15 @@ def work(reg, args, acquire):
             raise Refused("use the existing task checkout; work starts only from the primary checkout")
     args.owner = f"{args.host}:{secrets.token_hex(4)}"
     args.chat_identity = identity(args.host)
+    if args.parallel and not args.chat_identity:
+        raise Refused("--parallel requires a single valid session ID for the selected host in the original chat")
     result = acquire(reg, args)
-    if not args.compact:
+    if not (args.compact or args.parallel):
         return result
     token = result["lease"]
     receipt = {"lease": handle(token, args.chat_identity) if args.chat_identity else token,
-               "id": result["id"], "branch": result["branch"], "path": result["path"], "action": result["action"]}
+               "id": result["id"], "branch": result["branch"], "path": result["path"],
+               "base": result["base"], "action": result["action"]}
     if args.explain:
         receipt["selection"] = result["selection"]
     return receipt

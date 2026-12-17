@@ -119,6 +119,60 @@ class Recovery(RepoCase):
         self.assertEqual(self.cli("status", "--json")["pool"], 1)
         self.cli("release", self.cli("current")["lease"])
 
+    def test_existing_chat_adds_two_independent_writers_and_releases_separately(self):
+        session = self.env["CLAUDE_CODE_SESSION_ID"] = str(uuid.uuid4())
+        first = self.cli("work", "claude", "task/one", "--compact")
+        self.cli("work", "claude", "task/two", error="--parallel")
+        draft = Path(first["path"]) / "README"
+        draft.write_text("first draft")
+        self.git("commit", "--allow-empty", "-qm", "primary advanced")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            peers = list(pool.map(lambda name: self.cli("work", "claude", name, "--parallel",
+                                                        "--base", first["base"]), ["task/two", "task/three"]))
+        tasks = [first, *peers]
+        for field in ("lease", "path", "id"):
+            self.assertEqual(len({task[field] for task in tasks}), 3)
+        self.cli("current", error="current --all")
+        receipts = self.cli("current", "--all")["reservations"]
+        self.assertEqual({r["lease"] for r in receipts}, {task["lease"] for task in tasks})
+        for task in tasks:
+            receipt = self.cli("current", task["branch"])
+            self.assertIn(receipt, receipts)
+            self.assertTrue(receipt["lease"].startswith("@chat-"))
+            self.assertEqual(receipt["base"], first["base"])
+            self.assertEqual(self.git("rev-parse", "HEAD", cwd=task["path"]), first["base"])
+            self.assertEqual(self.cli("check", task["lease"])["path"], task["path"])
+        self.env["CLAUDE_CODE_SESSION_ID"] = str(uuid.uuid4())
+        self.assertEqual(self.cli("current", "--all")["reservations"], [])
+        self.cli("current", "task/two", error="no matching")
+        self.cli("release", peers[0]["lease"], error="different chat")
+        self.env["CLAUDE_CODE_SESSION_ID"] = session
+        self.cli("release", first["lease"], error="changes")
+        self.cli("release", peers[0]["lease"])
+        self.cli("current", "task/two", error="no matching")
+        self.cli("check", peers[0]["lease"], error="expired")
+        self.cli("release", peers[1]["lease"])
+        self.assertEqual(self.cli("current")["lease"], first["lease"])
+        self.assertEqual(draft.read_text(), "first draft")
+        self.assertEqual((self.repo / "README").read_text(), "base")
+
+    def test_parallel_requires_identity_and_cannot_duplicate_a_branch_or_nest(self):
+        self.cli("work", "claude", "task/one", "--parallel", error="session ID")
+        self.env["CODEX_THREAD_ID"] = str(uuid.uuid4())
+        self.cli("work", "claude", "task/one", "--parallel", error="session ID")
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = list(pool.map(lambda _: subprocess.run(
+                [CLI, "work", "codex", "task/one", "--parallel"], cwd=self.repo, env=self.env,
+                text=True, capture_output=True, timeout=20, check=False), range(3)))
+        self.assertEqual(sum(r.returncode == 0 for r in results), 1)
+        for result in results:
+            if result.returncode:
+                self.assertIn("branch is already reserved", result.stderr)
+        task = self.cli("current")
+        self.cli("work", "codex", "task/two", "--parallel", cwd=task["path"], error="primary checkout")
+        self.assertEqual(self.cli("status", "--json")["pool"], 1)
+        self.cli("release", task["lease"])
+
     def terminal(self, *args, reply=None, before_reply=None, success=False):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)

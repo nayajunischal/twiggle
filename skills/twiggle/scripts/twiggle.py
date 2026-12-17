@@ -255,12 +255,13 @@ def acquire(reg, args):
     while True:
         with reg.locked():
             if args.action == "work":
-                from integration import binding, bound_slot
+                from integration import binding, bound_slots
 
                 if any(s["path"] == str(reg.root) for s in reg.slots.values()):
                     raise Refused("primary checkout already leased; check the existing reservation")
-                if args.chat_identity and bound_slot(reg, args.chat_identity):
-                    raise Refused("this chat already has a reservation; run twiggle current")
+                if not args.parallel and bound_slots(reg, args.chat_identity):
+                    raise Refused("this chat already has a reservation; run twiggle current --all. "
+                                  "Only for a new independent task, use work HOST BRANCH --parallel")
             if any(s.get("lease") and s["branch"] == branch for s in reg.slots.values()):
                 raise Refused("task branch is already reserved")
             unset, child_env = alignment.snapshot(reg)
@@ -811,7 +812,10 @@ def main():
     policy.add_parser("remove", help="restore inherited settings")
     policy.add_parser("set", help="replace the approved list").add_argument(
         "names", nargs="+", metavar="NAME", help="PYTHONPATH and/or PYENV_ROOT (names only)")
-    commands.add_parser("current", help="find this chat's reservation without exposing its raw lease")
+    current_parser = commands.add_parser("current", help="find this chat's reservation or list --all")
+    lookup = current_parser.add_mutually_exclusive_group()
+    lookup.add_argument("branch", nargs="?", help="exact task branch in this chat")
+    lookup.add_argument("--all", action="store_true", help="list this chat's private receipts")
     recovery = commands.add_parser("recover", help="interactively release a closed chat's lost reservation")
     recovery.add_argument("branch", nargs="?", help="exact task branch; required for multiple reservations")
     work = commands.add_parser("work", help="reserve a workspace for an existing chat in an enabled clone")
@@ -820,6 +824,8 @@ def main():
     work.add_argument("--base", default="HEAD", help="local starting revision (default: HEAD)")
     work.add_argument("--task", help="short non-sensitive setup hint")
     work.add_argument("--compact", action="store_true", help="short receipt with a chat-bound handle when available")
+    work.add_argument("--parallel", action="store_true",
+                      help="reserve an independent task in the same identified chat; implies --compact")
     work.add_argument("--explain", action="store_true", help="include candidate rankings in the receipt")
     allocation_options(work.add_mutually_exclusive_group())
     work.set_defaults(handoff=False)
@@ -1035,7 +1041,7 @@ def main():
     elif args.action == "current":
         from integration import current
 
-        output = current(reg)
+        output = current(reg, args.branch, list_all=args.all)
     elif args.action == "recover":
         from integration import recover
 

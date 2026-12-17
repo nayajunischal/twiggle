@@ -64,6 +64,32 @@ or the client supplies no session ID, use [interactive recovery](use-cases.md#lo
 after closing the writers. A host-created dedicated worktree keeps its
 own lifecycle.
 
+### Parallel tasks in one chat
+
+> Work on these three independent jobs in parallel. Use a separate branch
+> and workspace per job from the same commit. Keep each draft for review.
+> Run focused tests and report the results separately.
+
+The coordinating chat owns all three reservations. It can start with
+`twiggle current --all` and use the following commands from the primary
+checkout, replacing `SHA` with one pinned commit and `claude` with its host:
+
+```sh
+twiggle work claude task/one --parallel --base SHA
+twiggle work claude task/two --parallel --base SHA
+twiggle work claude task/three --parallel --base SHA
+```
+
+If task one already exists, skip its allocation. Use its verified
+`current task/one` receipt's `base` for the other two. Keep each receipt
+private. `twiggle check LEASE` verifies one assignment before dispatch.
+The host schedules workers; Twiggle reserves the directories. Keep the
+coordinator in the primary, use explicit task paths, and finish each job
+independently. Releasing one doesn't release the others. If a command
+fails, inspect `current --all` before retrying; this isn't an atomic batch.
+
+### Session identity
+
 Session matching uses the shell's `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`
 (CLI or App), or `OPENCODE_SESSION_ID` when available. The desktop or a
 shared server may omit it. Don't set these variables yourself. A new

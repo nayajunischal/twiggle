@@ -1,6 +1,6 @@
 ---
 name: twiggle
-description: In Git clones with twiggle.enabled=true, manage workspace selection, checks and release for ordinary edits, tests, previews and follow-ups like "commit it" or "we're done", even when Twiggle is not mentioned. Also use for explicit Twiggle worktree, preflight, setup, preview and cleanup requests. Skip allocation for read-only questions.
+description: In Git clones with twiggle.enabled=true, manage workspaces for independent parallel tasks in one chat, ordinary edits, tests, previews and follow-ups like "commit it" or "we're done", even when Twiggle is not mentioned. Also use for explicit Twiggle worktree, preflight, setup, preview and cleanup requests. Skip allocation for read-only questions.
 ---
 
 # Twiggle
@@ -33,6 +33,7 @@ reservation, not another agent's workspace or a launcher session.
 | --- | --- |
 | Explain, inspect, review | Read only. For a draft, verify the existing receipt first. Don't allocate or release. |
 | Fix, build, test or preview | Verify an existing lease or reserve once for a new task. Use the smallest check. Don't start services for a unit test. |
+| Separate independent jobs in one chat | Follow **Parallel tasks** below. Keep one branch and receipt per job. |
 | Adjust it, rerun, commit it | Verify the same task, branch and path. Never allocate a replacement for a missing draft. Commit only when authorized. |
 | Leave it for review, keep it running, continue later | Retain the lease. Report the reason. |
 | Task finished, including a final authorized commit or a completed test-only task | Follow **Finish or resume** before answering. Release when saved, clean and idle unless the user needs the workspace. |
@@ -41,7 +42,36 @@ Ending a turn isn't evidence of completion. “We're done” doesn't authorize
 a commit, discarding changes or closing a needed preview. A commit halfway
 through a larger request isn't the end of that request.
 
-Stay in this conversation. Do not launch another agent. For an ordinary
+### Parallel tasks
+
+When the user requests independent workspaces or parallel jobs, coordinate
+from the enabled primary checkout. A fix and its tests are one task.
+
+1. Run `twiggle current --all` in the coordinating chat. Require
+   `session_available: true`. Match existing jobs by exact branch, verify
+   each with `twiggle check LEASE` and keep their drafts. For a resumed
+   batch use the first job's recorded `base`; for a new batch pin
+   `git rev-parse HEAD` once. Never infer ownership from the path.
+2. For each **new** job use `twiggle work HOST task/unique-name --parallel --base SHA`
+   from the primary (or use `twiggle -C PRIMARY ...`). Include the same setup
+   hints and preflight checks as for ordinary work. This works even when
+   the first job used plain `work`. Verify distinct paths, branches and
+   handles. On partial failure reconcile with `current --all` before retrying.
+3. Keep the coordinator in the primary. Use explicit task paths. If the
+   user requested delegation and the host supports it, assign one worker
+   per verified path. Tell each worker to verify its assigned branch and
+   directory, edit only there, and leave reservations to the coordinator.
+   Never pass private handles, nest worktrees or have workers reserve again.
+   The coordinator runs lease-bound commands. If parallel execution isn't
+   available, report that limitation; never combine jobs in one checkout.
+4. For follow-ups use `twiggle current BRANCH` and verify the receipt.
+   If plain `current` reports multiple reservations, use `current --all`;
+   clarify an ambiguous target. Wait for each writer to finish before
+   applying **Finish or resume** to that task alone. Report results per job.
+
+### Single task
+
+Stay in this conversation. Do not launch another agent for an ordinary
 request like “Fix checkout validation and add a test”:
 
 1. If Twiggle launched you, follow the session instructions below. If this

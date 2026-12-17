@@ -101,8 +101,11 @@ conversation, there is no automatic cleanup on chat exit.
 stores a lease-keyed HMAC of the variable name and session ID in the
 same journal entry as the reservation. The native ID isn't stored in
 this binding. The writer lock covers both duplicate detection and the
-pending reservation, so two calls from one identified chat cannot each
-claim a slot. Different chats in the same client can work concurrently.
+pending reservation. Ordinary `work` rejects a second request from one
+identified chat. `work --parallel` permits distinct branches for that chat
+under the same lock. Each binding is independent. `current --all` verifies
+the set; `current BRANCH` and handle resolution verify only their target,
+so a busy or interrupted sibling doesn't block a known good receipt.
 
 `current` matches the calling environment against active `work` entries
 in this clone and verifies the Git registration and branch. It returns

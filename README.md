@@ -131,6 +131,13 @@ should stay reserved. If the agent keeps a workspace, it should say why.
 This depends on the client following the skill. Closing the chat alone
 doesn't signal that the task is finished.
 
+### Run independent jobs in one chat
+
+Ask your agent to work on a list of independent tasks in parallel, one
+workspace and branch per task. An identified chat can use `work --parallel`
+for each new job and `current --all` to recover its assignments. The host
+controls concurrent execution. [Three-task example](docs/agent-launchers.md#parallel-tasks-in-one-chat)
+
 ### What the agent does behind the scenes
 
 The [skill](skills/twiggle/SKILL.md#a-normal-request-in-an-open-chat)
