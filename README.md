@@ -158,6 +158,7 @@ Run `twiggle` in your project to open the command picker.
 | Watch agents work | `twiggle ui`, then press **w** |
 | Check my installation | `twiggle doctor` |
 | Understand why a workspace won't release | `twiggle help release` |
+| [Keep ignored `.env` files out of the next task](docs/cli.md#private-environment-file-backups) | `twiggle help sensitive` |
 | Turn off Twiggle for this clone | `twiggle disable` |
 
 ## How much time does it save?

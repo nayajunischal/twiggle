@@ -1,0 +1,148 @@
+"""Exercise private environment file retention with disposable files and homes."""
+
+import json
+import os
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from test_twiggle import RepoCase
+
+
+class SensitiveRelease(RepoCase):
+    def setUp(self):
+        super().setUp()
+        self.home = self.repo.parent / "test home"
+        self.home.mkdir()
+        self.env["HOME"] = str(self.home)
+        self.store = self.home / ".twiggle-backups"
+        (self.repo / ".gitignore").write_text(".env\n.env.local\nlocal.key\nbuild/\n")
+        self.git("commit", "-qam", "ignore environment files")
+
+    def test_two_existing_chat_tasks_back_up_independently_and_reuse_clean_slots(self):
+        for key in ("TWIGGLE_SESSION", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID"):
+            self.env.pop(key, None)
+        self.env["CLAUDE_CODE_SESSION_ID"] = str(uuid.uuid4())
+        self.cli("enable")
+        original = self.repo / ".env"
+        original.write_text("primary")
+        tasks = [self.cli("work", "claude", branch, "--parallel") for branch in ("one", "three")]
+        inodes = {}
+        for task in tasks:
+            source = Path(task["path"]) / ".env"
+            source.write_text("fixture-" + task["branch"])
+            source.chmod(0o644)
+            inodes[task["branch"]] = source.stat().st_ino
+            self.cli("release", task["lease"], error="unapproved environment file")
+        self.assertFalse(self.store.exists())
+        self.cli("sensitive", "set", ".env")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda t: self.cli("release", t["lease"]), tasks))
+        ids = [r["sensitive_backups"][0] for r in results]
+        self.assertNotEqual(*ids)
+        self.assertEqual(self.cli("status", "--json")["available"], 2)
+        report = self.cli("sensitive", "list")
+        self.assertEqual(report["bytes"], len("fixture-onefixture-three"))
+        self.assertEqual({e["id"] for e in report["backups"]}, set(ids))
+        self.assertNotIn("fixture-", json.dumps([results, report]))
+        self.assertEqual(self.store.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(original.read_text(), "primary")
+        self.assertEqual(self.cli("current", "--all")["reservations"], [])
+        reused = self.acquire("next")
+        self.assertIn(reused["path"], {t["path"] for t in tasks})
+        self.assertFalse((Path(reused["path"]) / ".env").exists())
+        self.cli("sensitive", "disable")
+        self.assertEqual(self.cli("sensitive", "show")["paths"], [])
+        for backup, task in zip(ids, tasks):
+            restored = Path(self.cli("sensitive", "restore", backup)["path"])
+            self.assertTrue(restored.is_relative_to(self.store))
+            self.assertEqual(restored.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(restored.stat().st_ino, inodes[task["branch"]])
+            self.assertEqual(restored.read_text(), "fixture-" + task["branch"])
+        self.assertEqual(self.cli("sensitive", "list")["backups"], [])
+
+    def test_only_exact_paths_and_only_after_all_checks(self):
+        task = self.acquire("task")
+        root = Path(task["path"])
+        self.cli("sensitive", "set", ".env", cwd=root, error="primary checkout")
+        for name in ("../.env", ".env*", "app/../.env", "/.env", "local.key", "node_modules/.env"):
+            self.cli("sensitive", "set", name, error="exact relative")
+        self.cli("sensitive", "set", ".env")
+        (root / "app").mkdir()
+        secret = root / ".env"
+        secret.touch()
+        nested = root / "app/.env.local"
+        nested.touch()
+        self.cli("release", task["lease"], error="app/.env.local")
+        self.assertTrue(secret.exists())
+        self.cli("sensitive", "set", ".env", "app/.env.local")
+        (root / "local.key").touch()
+        self.cli("release", task["lease"], error="local.key")
+        self.assertTrue(secret.exists() and nested.exists())
+        (root / "local.key").unlink()
+        (root / "build").mkdir()
+        (root / "build/result").touch()
+        (root / "build/.env").touch()
+        self.cli("release", task["lease"], error="build/")
+        self.assertTrue(secret.exists() and nested.exists())
+        (root / "build/.env").unlink()
+        result = self.cli("release", task["lease"])
+        self.assertEqual(len(result["sensitive_backups"]), 2)
+        self.assertTrue((Path(result["output_archive"]) / "build/result").exists())
+        self.assertEqual({e["file"] for e in self.cli("sensitive", "list")["backups"]},
+                         {".env", "app/.env.local"})
+
+    def test_linked_sources_or_storage_and_dirty_work_block_release(self):
+        self.store.symlink_to(self.repo)
+        self.cli("sensitive", "set", ".env", error="owner-only")
+        self.store.unlink()
+        self.cli("sensitive", "set", ".env")
+        task = self.acquire("task")
+        root = Path(task["path"])
+        source = root / ".env"
+        source.symlink_to(self.repo / "README")
+        self.cli("release", task["lease"], error="without links")
+        source.unlink()
+        os.link(self.repo / "README", source)
+        self.cli("release", task["lease"], error="without links")
+        source.unlink()
+        source.touch()
+        (root / "README").write_text("draft")
+        self.cli("release", task["lease"], error="changes")
+        self.assertTrue(source.exists())
+        self.assertEqual(self.cli("sensitive", "list")["backups"], [])
+
+    def test_policy_never_authorizes_gc_reuse_or_borrowed_checkout_moves(self):
+        self.cli("sensitive", "set", ".env")
+        original = self.repo / ".env"
+        original.touch()
+        borrowed = self.acquire("borrowed", "--handoff")
+        self.cli("release", borrowed["lease"])
+        self.assertTrue(original.exists())
+        task = self.acquire("task")
+        self.cli("release", task["lease"])
+        late = Path(task["path"]) / ".env"
+        late.touch()
+        self.cli("gc", "--remove", task["id"], error="ignored files")
+        self.assertNotEqual(self.acquire("other")["id"], task["id"])
+        self.assertTrue(late.exists())
+        self.assertEqual(self.cli("sensitive", "list")["backups"], [])
+
+    def test_deletion_is_scoped_confirmed_and_rejects_tampering(self):
+        self.cli("sensitive", "set", ".env")
+        ids = []
+        for name in ("one", "two"):
+            task = self.acquire(name)
+            (Path(task["path"]) / ".env").touch()
+            ids.extend(self.cli("release", task["lease"])["sensitive_backups"])
+        self.cli("sensitive", "delete", "../", "--confirm", "../", error="exact ID")
+        self.cli("sensitive", "delete", ids[0], "--confirm", ids[1], error="repeat")
+        self.assertEqual(len(self.cli("sensitive", "list")["backups"]), 2)
+        self.cli("sensitive", "delete", ids[0], "--confirm", ids[0])
+        remaining = self.cli("sensitive", "list")["backups"]
+        self.assertEqual([e["id"] for e in remaining], ids[1:])
+        payload = next(self.store.glob(f"*/{ids[1]}/.env"))
+        payload.write_text("modified")
+        self.cli("sensitive", "delete", ids[1], "--confirm", ids[1], error="changed")
+        self.assertEqual(self.cli("sensitive", "list")["review"], ids[1:])
+        self.assertTrue(payload.exists())

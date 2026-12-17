@@ -38,6 +38,14 @@ Ignored files need review
   also block archiving. Keep unknown data and secrets for owner review.
   Never run git clean or broaden ignore rules just to release.
 
+Ignored .env files
+  Get explicit approval first. From the primary checkout, review:
+    twiggle sensitive show
+  To replace the clone's approved list with just the root .env:
+    twiggle sensitive set .env
+  Retry release in the owning chat. Check twiggle sensitive list for
+  backup IDs and sizes. Never print values or put secrets in build rules.
+
 Other blockers
   Changes: keep drafts reserved. Commit only with permission.
   Busy: wait for the task or close its own preview when no longer needed.
@@ -68,7 +76,8 @@ def output_directory(root, relative):
             return False
         with os.scandir(current) as entries:
             for entry in entries:
-                if entry.name.casefold() == ".git":
+                name = entry.name.casefold()
+                if name in (".git", ".env") or name.startswith(".env."):
                     return False
                 info = entry.stat(follow_symlinks=False)
                 if stat.S_ISDIR(info.st_mode):

@@ -356,20 +356,28 @@ def _release(reg, token):
     borrowed = slot.get("borrowed")
     original = slot.get("original_branch")
     outputs = []
+    sensitive_files = []
+    backups = []
     archived = None
     try:
         with processes.guard_switch(reg, path):
             info = reg.confirm_branch(key, slot)
             validate_checkout(path, info, pooled=not borrowed, verified_gitdir=slot["gitdir"],
-                              explain_ignored=True, outputs=outputs)
+                              explain_ignored=True, outputs=outputs, sensitive_files=sensitive_files)
         if original and resolve(path, original) != slot["original_head"]:
             raise Refused("original branch moved; inspect before restoring")
+        if sensitive_files:
+            from sensitive import preserve
+
+            backups = preserve(reg, path, sensitive_files, info["HEAD"])
+            print("twiggle: private backups saved; see twiggle sensitive list", file=sys.stderr)
         if outputs:
             from artifacts import archive
 
             archived = archive(reg.home, path, outputs, info["HEAD"])
             # Also visible for implicit releases and a subsequent failed Git switch.
             print(f"twiggle: preserved ignored outputs at {str(archived)!a}", file=sys.stderr)
+        if outputs or sensitive_files:
             validate_checkout(path, info, pooled=True, verified_gitdir=slot["gitdir"], explain_ignored=True)
     except (Refused, OSError):
         reg.finish(key, pending, slot)
@@ -395,6 +403,8 @@ def _release(reg, token):
               "branch": slot["branch"], "commit": info["HEAD"]}
     if archived:
         result["output_archive"] = str(archived)
+    if backups:
+        result["sensitive_backups"] = backups
     if agent:
         try:
             agents.ticket_path(reg, agent["ticket"]).unlink(missing_ok=True)
@@ -805,6 +815,20 @@ def main():
     setup_mode.add_argument("--remove", action="store_true", help="remove this installation's links and rules")
     commands.add_parser("enable", help="use Twiggle for coding chats in this clone")
     commands.add_parser("disable", help="turn off automatic chat routing in this clone")
+    sensitive_parser = commands.add_parser(
+        "sensitive", help="manage private backups of approved ignored .env files",
+        description="Opt in exact ignored .env paths for private backups on release. "
+        "File contents are never read. Manage from the primary checkout.")
+    custody = sensitive_parser.add_subparsers(dest="operation", required=True)
+    custody.add_parser("show", help="show this clone's approved paths")
+    custody.add_parser("set", help="replace approved paths, e.g. .env app/.env.local").add_argument(
+        "paths", nargs="+", metavar="PATH")
+    custody.add_parser("disable", help="stop future backups; keep existing files")
+    custody.add_parser("list", help="list backup IDs, original paths and disk usage")
+    custody.add_parser("restore", help="move one backup into a new private recovery folder").add_argument("id")
+    delete = custody.add_parser("delete", help="permanently remove one backup after review")
+    delete.add_argument("id")
+    delete.add_argument("--confirm", required=True, metavar="ID", help="repeat the exact backup ID")
     align = commands.add_parser("align", help="manage clone-local Python environment alignment",
                                 description="Omit approved inherited names from checks and commands in this clone.")
     policy = align.add_subparsers(dest="operation", required=True)
@@ -1020,6 +1044,10 @@ def main():
             return 0
     elif args.action == "align":
         output = alignment.manage(reg, args)
+    elif args.action == "sensitive":
+        import sensitive
+
+        output = sensitive.manage(reg, args)
     elif args.action == "routes":
         import routing
 

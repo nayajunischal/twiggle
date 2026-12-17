@@ -532,6 +532,43 @@ The lease stays valid. Shared inventory reports omit that path. See
 [Yarn reuse](use-cases.md#reuse-a-yarn-install) or
 [TypeScript checks](use-cases.md#release-after-a-typescript-check).
 
+### Private environment file backups
+
+By default, an ignored `.env` file blocks release. To keep it out of the
+next task without deleting it, approve **exact paths** from the primary
+checkout. This works for existing reservations too. `set` replaces the
+list for this clone, so include every path you intend to keep approved.
+
+```sh
+twiggle sensitive show
+twiggle sensitive set .env
+```
+
+For both a root file and a nested one, use `twiggle sensitive set .env app/.env.local`.
+Retry `twiggle release LEASE` in the original chat. No need to open the
+file or change ignore rules. The release receipt includes `sensitive_backups`,
+one ID per file. A separate backup is made even if two tasks share a commit.
+
+| From the primary checkout | Effect |
+| --- | --- |
+| `twiggle sensitive list` | Show IDs, relative paths, timestamps, file bytes and allocated bytes. IDs start with the task commit prefix. Check `review` for incomplete or changed entries excluded from totals. |
+| `twiggle sensitive restore ID` | Move one backup into a new private recovery folder and print its location. Never overwrite or populate a checkout. |
+| `twiggle sensitive disable` | Stop future moves and retain existing backups. |
+| `twiggle sensitive delete ID --confirm ID` | Permanently delete **one** reviewed backup. Repeat the same full ID. |
+
+Twiggle renames files under `~/.twiggle-backups/` into owner-only storage
+outside the project's worktrees. It uses file metadata, not contents.
+The files have mode `0600`; this is local storage, not encryption. `gc`
+doesn't remove backups. Restored files leave the managed inventory.
+
+Only individually Git-ignored regular files named `.env` or `.env.*`
+at approved paths are eligible. Links, foreign-owned files and
+cross-filesystem moves are refused. The policy doesn't scan dependency
+caches, handle arbitrary keys or certificates, or grant permission to
+clean borrowed or idle worktrees. Build archives reject nested `.env`
+files. Moves are per file: if interrupted, check the original workspace
+and `twiggle sensitive list` before retrying.
+
 ### Build outputs on release
 
 Run `twiggle help release` (or `twiggle release --help`) for the offline
