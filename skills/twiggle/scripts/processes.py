@@ -159,24 +159,22 @@ def proc_scan():
 
 
 def listeners():
-    known = {}
+    seen, located = {}, {}
     if proc_available():
         sockets, dirs, whole = proc_scan()
         if whole:
             return sockets, dirs
         if not shutil.which("lsof"):
             raise Refused("listener scan incomplete; some processes could not be inspected")
-        # Listeners /proc already found stay in the result even if lsof omits them.
-        known = {pid: found for pid, found in sockets.items() if pid not in dirs}
-    sockets = {}
+        # Everything /proc observed stays in the result: lsof only adds to it.
+        seen, located = sockets, dirs
+    sockets = {pid: set(found) for pid, found in seen.items()}
     raw = probe("lsof", "-nP", "-a", "-u", str(os.getuid()), "-iTCP", "-sTCP:LISTEN", "-F0pn", empty=True)
     for pid, endpoint in fields(raw):
         host, _, port = endpoint.rpartition(":")
         if host and port.isdecimal():
             sockets.setdefault(pid, set()).add((host, int(port)))
-    for pid, found in known.items():
-        sockets.setdefault(pid, set()).update(found)
-    dirs = {}
+    dirs = {pid: path for pid, path in located.items() if pid in sockets}
     for _ in range(2):  # Rescan once: a listener can start between the two lsof calls.
         missing = [pid for pid in sockets if pid not in dirs]
         if not missing:

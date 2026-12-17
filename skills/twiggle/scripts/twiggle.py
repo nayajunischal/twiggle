@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -493,6 +494,12 @@ def run(reg, args):
                     return 0
                 raise Refused("another command is running in this workspace")
             descriptors.append(stack.enter_context(running).fileno())
+            from integration import session_value
+
+            own = session_value("TWIGGLE_MCP_HOLD")
+            if reg.lingering(key, own=own if own and re.fullmatch(r"run-[0-9a-f]{16}", own) else None):
+                raise Refused("a process from an earlier command is still running in this workspace; "
+                              "wait for it to exit (twiggle status shows the workspace as running)")
             if preparing or args.level:
                 before = environment(reg, path)
             if args.level:

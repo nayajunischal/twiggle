@@ -26,6 +26,7 @@ from pathlib import Path
 from integration import PRIVATE_VARS, SESSION_VARS, handle
 
 CLI = Path(__file__).resolve().with_name("twiggle.py")
+DRAIN = CLI.with_name("drain.py")
 VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 PRIVATE = {"lease", "session", "ticket", "chat", "token"}
 OUTPUT_LIMIT = 20000  # Characters kept from the end of a task command's output.
@@ -146,24 +147,16 @@ class Output:
         return os.fsdecode(b"".join(self.chunks))
 
 
-def tail(fd):
-    """The end of a task's output file, however much it printed."""
-    size = os.fstat(fd).st_size
-    data = os.pread(fd, OUTPUT_LIMIT * 4, max(0, size - OUTPUT_LIMIT * 4))
-    text = os.fsdecode(data)
-    return "…" + text[-OUTPUT_LIMIT:] if size > len(data) or len(text) > OUTPUT_LIMIT else text
-
-
-def held(path):
-    """True while any process still has the file open with its creator's lock."""
+def tail(path):
+    """The end of a task's output, as the relay last published it."""
     try:
-        with open(path, "rb") as stream:
-            fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        data = Path(path).read_bytes()
     except FileNotFoundError:
-        return False
-    except BlockingIOError:
-        return True
-    return False
+        return ""
+    total, _, kept = data.partition(b"\n")
+    text = os.fsdecode(kept)
+    cut = int(total or 0) > len(kept) or len(text) > OUTPUT_LIMIT
+    return "…" + text[-OUTPUT_LIMIT:] if cut else text
 
 
 def group_alive(proc):
@@ -230,7 +223,7 @@ class Server:
     def __init__(self, directory):
         self.directory = os.path.abspath(directory)
         self.output = threading.Lock()
-        self._common = self._key = None
+        self._common = self._key = self._home = None
 
     # -- CLI plumbing -------------------------------------------------------
 
@@ -345,64 +338,88 @@ class Server:
     def twiggle_check(self, arguments):
         return scrub(self.cli("check", self.receipt(arguments)))
 
+    def home(self):
+        """The registry folder the CLI itself uses, including an older layout."""
+        if self._home is None:
+            from discovery import Refused
+            from registry import Registry
+            try:
+                self._home = Registry(self.directory).home
+            except Refused as error:
+                raise ToolError(str(error)) from error
+        return self._home
+
     def twiggle_run(self, arguments):
-        """Output goes to files in the clone's holds folder for this slot, each
-        locked by the open descriptor the command inherits. Any process still
-        holding one, including a descendant that left the process group, keeps
-        the slot busy: check reports it running, and release and reuse refuse,
-        even after this server restarts. Nothing is signaled outside the group."""
+        """The task is held from before it starts until it is confirmed gone,
+        with no gap, in files under the registry's holds folder for this slot:
+
+        - `STEM.hold` is locked by a relay (drain.py) that keeps only the end
+          of the output and runs until no process can still write to the
+          task's pipes, including a descendant that left the process group;
+        - `STEM.pgid` names the task's process group until it is gone, for
+          members that closed their output.
+
+        While either is present, the slot is busy: check reports it running,
+        and release, reuse, removal and other commands refuse, also after this
+        server restarts. Nothing outside the task's own group is signaled."""
         receipt = self.receipt(arguments)
         key = self.cli("check", receipt)["id"]
         if not re.fullmatch(r"[0-9a-f]{16}", key):
             raise ToolError("unexpected slot ID from twiggle")
-        folder = Path(self.common()) / "twiggle" / "holds" / key
+        root = self.home() / "holds"
+        folder = root / key
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        name = folder / f"run-{secrets.token_hex(8)}"
-        files, writers, readers = [name.with_suffix(".out"), name.with_suffix(".err")], [], []
+        stem = f"run-{secrets.token_hex(8)}"
+        base = folder / stem
+        out, err = base.with_suffix(".out"), base.with_suffix(".err")
+        # Lock outside the slot's folder, then publish: an unlocked hold reads as finished.
+        draft = root / f".{key}-{stem}.hold"
+        guard = os.open(draft, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        pipes, relay = [], None
         try:
-            for path in files:
-                # Lock under a name the busy check ignores, then publish it: an
-                # unlocked output file would read as finished.
-                draft = path.with_name(path.name + "-new")
-                writers.append(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
-                fcntl.flock(writers[-1], fcntl.LOCK_EX)
-                readers.append(os.open(draft, os.O_RDONLY | os.O_NOFOLLOW))
-                os.rename(draft, path)
+            fcntl.flock(guard, fcntl.LOCK_EX)
+            os.rename(draft, base.with_suffix(".hold"))
+            pipes = [*os.pipe(), *os.pipe()]  # out read, out write, err read, err write
+            relay = subprocess.Popen([sys.executable, "-EBS", str(DRAIN), str(guard), str(pipes[0]), str(pipes[2]),
+                                      str(out), str(err)],
+                                     pass_fds=(guard, pipes[0], pipes[2]), stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             flags = ["--prepare"] if arguments.get("prepare") else []
             proc = subprocess.Popen([sys.executable, "-EBS", str(CLI), "-C", self.directory, "run", *flags,
                                      receipt, "--", *arguments["command"]],
-                                    stdin=subprocess.DEVNULL, stdout=writers[0], stderr=writers[1],
-                                    env=self.env(), start_new_session=True)
+                                    stdin=subprocess.DEVNULL, stdout=pipes[1], stderr=pipes[3],
+                                    env={**self.env(), "TWIGGLE_MCP_HOLD": stem}, start_new_session=True)
+            marker = root / f".{key}-{stem}.pgid"
+            marker.write_text(str(proc.pid))
+            os.rename(marker, base.with_suffix(".pgid"))
         except BaseException:
-            for path in files:
-                path.unlink(missing_ok=True)
-                path.with_name(path.name + "-new").unlink(missing_ok=True)
-            for fd in readers:
-                os.close(fd)
+            if relay:  # It exits once its pipes close below; reap it.
+                threading.Thread(target=relay.wait, daemon=True).start()
             raise
         finally:
-            for fd in writers:
-                os.close(fd)  # Only the command and its descendants hold the locks now.
-        try:
-            stopped = None
-            try:
-                code = proc.wait(timeout=arguments.get("timeout", RUN_TIMEOUT))
-            except subprocess.TimeoutExpired:
-                stopped = stop_group(proc, STOP_GRACE)
-                code = None
-            if stopped is False:
-                marker = name.with_suffix(".pgid")
-                marker.write_text(str(proc.pid))  # The group keeps the slot busy until it is gone.
-            lingering = any(held(path) for path in files)
-            result = {"exit_code": code, "timed_out": code is None,
-                      "stdout": tail(readers[0]), "stderr": tail(readers[1])}
-        finally:
-            for fd in readers:
+            for fd in pipes:
                 os.close(fd)
-        if not lingering and stopped is not False:
-            for path in files:
+            os.close(guard)  # The relay keeps the hold locked; the group marker covers the rest.
+            draft.unlink(missing_ok=True)
+        threading.Thread(target=relay.wait, daemon=True).start()
+        stopped = None
+        try:
+            code = proc.wait(timeout=arguments.get("timeout", RUN_TIMEOUT))
+        except subprocess.TimeoutExpired:
+            stopped = stop_group(proc, STOP_GRACE)
+            code = None
+        group_gone = stopped if stopped is not None else not group_alive(proc)
+        if group_gone:
+            base.with_suffix(".pgid").unlink(missing_ok=True)
+        try:
+            relay.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        result = {"exit_code": code, "timed_out": code is None, "stdout": tail(out), "stderr": tail(err)}
+        if group_gone and relay.poll() is not None:
+            for path in (out, err, base.with_suffix(".hold")):
                 path.unlink(missing_ok=True)
-        if stopped is False or lingering:
+        else:
             result["output_incomplete"] = True
             result["warning"] = ("a process started by this command is still running, possibly outside its "
                                  "process group. The workspace stays busy and cannot be released or reused "

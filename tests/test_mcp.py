@@ -5,10 +5,12 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -209,6 +211,22 @@ class McpServer(RepoCase):
         self.assertEqual(client.tool("twiggle_check", receipt=task["receipt"])["branch"], "task/on")
         self.assertEqual(client.tool("twiggle_release", receipt=task["receipt"])["action"], "released")
 
+    def test_upgraded_clone_keeps_one_registry_through_mcp(self):
+        legacy = self.repo / ".git/patch-env"
+        shutil.rmtree(self.repo / ".git/twiggle", ignore_errors=True)
+        legacy.mkdir()
+        client = Client(self)
+        task = client.tool("twiggle_acquire", branch="task/legacy", cold=True)
+        self.assertEqual(client.tool("twiggle_run", receipt=task["receipt"],
+                                     command=[sys.executable, "-c", "pass"])["exit_code"], 0)
+        client.close()
+        again = Client(self)
+        self.assertEqual(again.tool("twiggle_check", receipt=task["receipt"])["branch"], "task/legacy")
+        again.tool("twiggle_status")
+        self.assertEqual(again.tool("twiggle_release", receipt=task["receipt"])["action"], "released")
+        self.assertTrue((legacy / "registry.json").exists())
+        self.assertFalse((self.repo / ".git/twiggle").exists())
+
     def test_protocol_errors_keep_the_session_alive(self):
         client = Client(self)
         client.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {}})
@@ -369,6 +387,82 @@ class McpInProcess(RepoCase):
         self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
         self.assertEqual(self.call("twiggle_release", receipt=receipt)["action"], "released")
         self.assertEqual(list((self.repo / ".git/twiggle/holds").glob("*/*")), [])
+
+    def test_no_gap_while_a_supervised_group_shuts_down(self):
+        receipt, path = self.task["receipt"], self.task["path"]
+        stopping, finish = self.repo.parent / "stopping", self.repo.parent / "finish"
+        report = self.repo.parent / "child-branch"
+        child = self.repo.parent / "slow-child.py"
+        child.write_text(textwrap.dedent(f"""
+            import os, pathlib, signal, subprocess, time
+            def stop(*_):
+                pathlib.Path({str(stopping)!r}).touch()
+                while not os.path.exists({str(finish)!r}):
+                    time.sleep(0.05)
+                branch = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True)
+                pathlib.Path({str(report)!r}).write_text(branch.stdout)
+                os._exit(0)
+            signal.signal(signal.SIGTERM, stop)
+            time.sleep(120)
+        """))
+        parent = textwrap.dedent(f"""
+            import subprocess, sys, time
+            subprocess.Popen([sys.executable, {str(child)!r}], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(120)
+        """)
+        outcome = {}
+        runner = threading.Thread(target=lambda: outcome.update(self.call(
+            "twiggle_run", receipt=receipt, timeout=3, command=[sys.executable, "-c", parent])))
+        with patch.object(mcp_server, "STOP_GRACE", 30):
+            runner.start()
+            self.wait_for(stopping.exists)  # The parent has exited; its child is shutting down.
+            other = mcp_server.Server(str(self.repo))
+            self.assertTrue(other.call("twiggle_check", {"receipt": receipt})["structuredContent"]["running"])
+            with self.assertRaisesRegex(mcp_server.ToolError, "still running"):
+                other.twiggle_release({"receipt": receipt})
+            spare = self.acquire("task/spare", "--cold")
+            self.assertNotEqual(spare["path"], path)
+            self.cli("release", spare["lease"])
+            finish.touch()
+            runner.join(60)
+        self.assertEqual(report.read_text().strip(), "task/slow")
+        self.assertTrue(outcome["timed_out"])
+        self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
+        self.assertEqual(self.call("twiggle_release", receipt=receipt)["action"], "released")
+
+    def test_a_held_workspace_admits_no_other_command(self):
+        receipt = self.task["receipt"]
+        release = self.repo.parent / "release-child"
+        child = self.repo.parent / "child.py"
+        child.write_text(textwrap.dedent(f"""
+            import os, sys, time
+            sys.stdout.write("x" * 4_000_000)
+            sys.stdout.flush()
+            while not os.path.exists({str(release)!r}):
+                time.sleep(0.05)
+        """))
+        parent = f"import subprocess, sys; subprocess.Popen([sys.executable, {str(child)!r}], start_new_session=True)"
+        result = self.call("twiggle_run", receipt=receipt, command=[sys.executable, "-c", parent])
+        self.addCleanup(release.touch)
+        self.assertTrue(result["output_incomplete"])
+        holds = self.repo / ".git/twiggle/holds" / self.task["id"]
+        self.wait_for(lambda: sum(p.stat().st_size for p in holds.iterdir() if p.is_file()) > 20000)
+        time.sleep(1)  # The child has written everything; only a tail is on disk.
+        self.assertLess(sum(p.stat().st_size for p in holds.iterdir() if p.is_file()), 400_000)
+        marker = self.repo.parent / "second"
+        second = self.call("twiggle_run", receipt=receipt,
+                           command=[sys.executable, "-c", f"open({str(marker)!r}, 'w')"])
+        self.assertEqual(second["exit_code"], 1)
+        self.assertIn("earlier command is still running", second["stderr"])
+        self.assertFalse(marker.exists())
+        lease = json.loads((self.repo / ".git/twiggle/registry.json").read_text())["slots"][self.task["id"]]["lease"]
+        self.cli("run", lease, "--", sys.executable, "-c", "pass", error="earlier command is still running")
+        release.touch()
+        self.wait_for(lambda: not self.call("twiggle_check", receipt=receipt)["running"])
+        self.assertEqual(self.call("twiggle_run", receipt=receipt,
+                                   command=[sys.executable, "-c", f"open({str(marker)!r}, 'w')"])["exit_code"], 0)
+        self.assertTrue(marker.exists())
 
     def test_a_group_that_could_not_be_stopped_stays_recorded(self):
         import registry

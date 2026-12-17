@@ -24,7 +24,7 @@ WORK_HOSTS = (*HOSTS, "mcp")
 # Private values that `twiggle mcp` hands to its own CLI calls. They are taken
 # out of the environment once at startup, so project commands, Git hooks,
 # setup scripts and previews never inherit them.
-PRIVATE_VARS = ("TWIGGLE_MCP_IDENTITY", "TWIGGLE_MCP_LEASE")
+PRIVATE_VARS = ("TWIGGLE_MCP_IDENTITY", "TWIGGLE_MCP_LEASE", "TWIGGLE_MCP_HOLD")
 _private = {}
 
 

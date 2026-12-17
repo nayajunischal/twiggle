@@ -256,35 +256,41 @@ class Registry:
     def busy(self, key):
         return self.held(self.command_lock(key)) or self.lingering(key)
 
-    def lingering(self, key):
-        """A stopped MCP task can leave processes behind (for example one that
-        started its own session). Its output files stay locked while any
-        process still holds them, and a group it could not confirm stopped is
-        recorded by ID. Either keeps the slot busy, across restarts, until it is
-        gone. Nothing here signals a process."""
+    def lingering(self, key, own=None):
+        """An MCP task is held from before it starts until it is confirmed gone
+        (see mcp_server.twiggle_run): `STEM.hold` stays locked while any process
+        can still write its output, and `STEM.pgid` names its process group
+        until the group is gone. Either keeps the slot busy, across restarts.
+        `own` names the caller's own task. Nothing here signals a process."""
         folder = self.home / "holds" / key
         try:
             entries = list(folder.iterdir())
         except (FileNotFoundError, NotADirectoryError):
             return False
-        remaining = False
+        stems = {}
         for entry in entries:
-            if entry.suffix == ".pgid":
-                try:
-                    os.killpg(int(entry.read_text()), 0)
-                    present = True
-                except ProcessLookupError:
-                    present = False
-                except (OSError, ValueError):
-                    present = True  # Unknown: keep the slot busy.
-            elif entry.suffix in (".out", ".err"):
-                present = self.held(entry)
-            else:
+            stems.setdefault(entry.name.split(".", 1)[0], []).append(entry)
+        remaining = False
+        for stem, files in stems.items():
+            if stem == own:
                 continue
+            present = False
+            for entry in files:
+                if entry.name.endswith(".hold"):
+                    present = present or self.held(entry)
+                elif entry.name.endswith(".pgid"):
+                    try:
+                        os.killpg(int(entry.read_text()), 0)
+                        present = True
+                    except ProcessLookupError:
+                        pass
+                    except (OSError, ValueError):
+                        present = True  # Unknown: keep the slot busy.
             if present:
                 remaining = True
             else:
-                entry.unlink(missing_ok=True)
+                for entry in files:
+                    entry.unlink(missing_ok=True)
         return remaining
 
     @staticmethod

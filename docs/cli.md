@@ -99,14 +99,19 @@ Replies from control commands are returned whole, never truncated. If
 the chat that held a receipt is gone, close its writers and run
 `twiggle recover BRANCH` in a terminal.
 
-A task command's output goes to files under `.git/twiggle/holds/ID/`,
-each locked through the descriptor the command inherits. While any
-process still holds one, including a background process that started its
-own session, the workspace reads as running: `check` reports it, and
-release, reuse and removal refuse, also across server restarts. A
-process group that could not be confirmed stopped is recorded the same
-way. Twiggle never signals such a process; the hold clears once it
-exits. A process that closes or redirects all of its inherited output
+Each task command is held, from before it starts until it is confirmed
+gone, by files in the registry's `holds/ID/` folder (`.git/twiggle/`, or
+`.git/patch-env/` in older clones). A small relay reads the command's
+output, keeps only the end of it on disk, and holds a lock until no
+process can still write to that output, including a background process
+that started its own session. The command's process group is recorded
+until every member has exited, which covers members that closed their
+output. While either applies, the workspace reads as running: `check`
+reports it, and release, reuse, removal and any other command refuse,
+also across server restarts. Twiggle never signals such a process; the
+hold clears once it exits. A command that leaves background processes
+in its group therefore keeps its workspace busy until they stop. A
+process that leaves the group and closes all of its inherited output
 cannot be tracked this way.
 
 ## Chat setup

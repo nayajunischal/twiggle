@@ -352,3 +352,20 @@ class ProcListenerScan(unittest.TestCase):
         gone = subprocess.Popen([sys.executable, "-c", "pass"])
         gone.wait()
         self.assertFalse(processes.still_listening(gone.pid))
+
+    def test_fallback_keeps_listeners_proc_attributed_when_lsof_omits_them(self):
+        from unittest.mock import patch
+        processes = self.processes
+        inside, unknown = 4242, 4343
+        checkout = Path("/work/checkout")
+        scan = ({inside: {("127.0.0.1", 3000)}, unknown: {("127.0.0.1", 3001)}}, {inside: checkout}, False)
+        # lsof reports only the PID /proc could not place, and places it elsewhere.
+        answers = [f"p{unknown}\0n127.0.0.1:3001\0".encode(), f"p{unknown}\0n/elsewhere\0".encode()]
+        with patch.object(processes, "proc_available", return_value=True), \
+                patch.object(processes, "proc_scan", return_value=scan), \
+                patch.object(processes.shutil, "which", return_value="/usr/bin/lsof"), \
+                patch.object(processes, "probe", side_effect=lambda *a, empty=False: answers.pop(0)):
+            sockets, dirs = processes.listeners()
+        self.assertEqual(dirs, {inside: checkout, unknown: Path("/elsewhere")})
+        self.assertIn(inside, sockets)
+        self.assertIn("PID 4242", processes.blocked(checkout, sockets, dirs))

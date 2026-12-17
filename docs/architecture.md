@@ -669,8 +669,9 @@ listener with no known owner, the scan falls back to `lsof`, or reports an
 incomplete scan, which blocks the switch, when `lsof` is missing.
 `lsof` results get the same rule: a listener whose directory is still
 unknown after one rescan blocks the switch unless that process has exited
-or closed the socket. Listeners `/proc` already found stay in the result
-when the `lsof` fallback runs, even if `lsof` omits them.
+or closed the socket. When the `lsof` fallback runs, everything `/proc`
+already observed stays in the result, directories included, even if
+`lsof` omits it; `lsof` can only add listeners or directories.
 It matches the closest checkout ancestor, including primary and external
 worktrees. `ps` supplies executable names, ancestry, elapsed time, CPU and RSS.
 A supervised group must match a held launch, its leader and guardian parent.
