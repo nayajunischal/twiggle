@@ -614,6 +614,53 @@ class McpInProcess(RepoCase):
                     "twiggle_check", {"receipt": receipt})["structuredContent"]["running"])
                 self.assertEqual(list(holds.iterdir()), [])
 
+    def test_missing_or_damaged_saved_output_is_flagged_not_shown_empty(self):
+        receipt = self.task["receipt"]
+        holds = self.repo / ".git/twiggle/holds" / self.task["id"]
+        command = [sys.executable, "-c",
+                   "import sys; print('out-text'); print('err-text', file=sys.stderr); sys.exit(3)"]
+        real_tail = mcp_server.tail
+        damage = {"removed": lambda path: path.unlink(), "truncated": lambda path: path.write_bytes(b""),
+                  "malformed": lambda path: path.write_bytes(b"many\nerr-text\n")}
+        for case, harm in damage.items():
+            def disturbed(path, harm=harm, **kwargs):
+                if Path(path).suffix == ".err":
+                    harm(Path(path))
+                return real_tail(path, **kwargs)
+
+            with self.subTest(case):
+                with patch.object(mcp_server, "tail", disturbed):
+                    result = self.call("twiggle_run", receipt=receipt, command=command)
+                self.assertEqual((result["exit_code"], result["stdout"].strip()), (3, "out-text"))
+                self.assertEqual((result["stderr"], result["output_unavailable"]), ("", ["stderr"]))
+                self.assertTrue(result["output_incomplete"])
+                self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
+                self.assertEqual(list(holds.iterdir()), [])
+
+    def test_a_marker_left_behind_is_reported_even_when_completion_is_unconfirmed(self):
+        receipt = self.task["receipt"]
+        holds = self.repo / ".git/twiggle/holds" / self.task["id"]
+        real_unlink, real_read = Path.unlink, Path.read_text
+
+        def no_marker(self_, *args, **kwargs):
+            if self_.suffix == ".pgid" and self_.parent == holds:
+                raise PermissionError(13, "Permission denied")
+            return real_unlink(self_, *args, **kwargs)
+
+        def no_done(self_, *args, **kwargs):
+            if self_.suffix == ".done" and self_.parent == holds:
+                raise PermissionError(13, "Permission denied")
+            return real_read(self_, *args, **kwargs)
+
+        command = [sys.executable, "-c", "print('ran')"]
+        with patch.object(Path, "unlink", no_marker), patch.object(Path, "read_text", no_done):
+            result = self.call("twiggle_run", receipt=receipt, command=command)
+        self.assertEqual((result["exit_code"], result["stdout"].strip()), (0, "ran"))
+        self.assertTrue(result["output_incomplete"])
+        self.assertIn("(pgid)", result["cleanup_warning"])
+        self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
+        self.assertEqual(list(holds.iterdir()), [])
+
     def test_a_denied_read_after_a_finished_command_keeps_what_is_known(self):
         receipt = self.task["receipt"]
         holds = self.repo / ".git/twiggle/holds" / self.task["id"]
@@ -695,9 +742,9 @@ class McpInProcess(RepoCase):
         (holds / "notes.txt").write_text("not Twiggle's")
         real_tail = mcp_server.tail
 
-        def status_first(path):
+        def status_first(path, **kwargs):
             self.server.cli("status", "--json")  # Another client cleans up meanwhile.
-            return real_tail(path)
+            return real_tail(path, **kwargs)
 
         command = [sys.executable, "-c", "import sys; print('diagnostic'); sys.exit(2)"]
         with patch.object(mcp_server, "tail", status_first):

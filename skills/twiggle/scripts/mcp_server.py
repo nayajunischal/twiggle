@@ -149,15 +149,24 @@ class Output:
         return os.fsdecode(b"".join(self.chunks))
 
 
-def tail(path):
-    """The end of a task's output, as the relay last published it."""
+def tail(path, confirmed=False):
+    """The end of a task's output, as the relay last published it. A stream the
+    relay confirmed saving must be there and well formed: otherwise raise
+    OSError or ValueError rather than show it as empty."""
     try:
         data = Path(path).read_bytes()
     except FileNotFoundError:
+        if confirmed:
+            raise
         return ""
-    total, _, kept = data.partition(b"\n")
+    total, newline, kept = data.partition(b"\n")
+    total = total.strip()  # Right-aligned by the relay.
+    if not (newline and total.isdigit()):
+        if confirmed or data:
+            raise ValueError(f"damaged output record: {Path(path).name}")
+        return ""
     text = os.fsdecode(kept)
-    cut = int(total or 0) > len(kept) or len(text) > OUTPUT_LIMIT
+    cut = int(total) > len(kept) or len(text) > OUTPUT_LIMIT
     return "…" + text[-OUTPUT_LIMIT:] if cut else text
 
 
@@ -475,8 +484,8 @@ class Server:
             unavailable = []
             for name, path in (("stdout", out), ("stderr", err)):
                 try:
-                    result[name] = tail(path)
-                except OSError:
+                    result[name] = tail(path, confirmed=saved is not None and saved.get(name) == "saved")
+                except (OSError, ValueError):
                     result[name] = ""
                     unavailable.append(name)
             lost = [name for name in ("stdout", "stderr") if saved is not None and saved.get(name) != "saved"]
@@ -490,11 +499,7 @@ class Server:
             if group_gone and finished:
                 # The command's result is known: cleanup trouble must not replace it.
                 from registry import remove
-                failed = trouble + remove({"out": out, "err": err, "hold": hold, "done": done})
-                if failed:
-                    result["cleanup_warning"] = (
-                        "finished, but Twiggle could not remove its record of this command yet "
-                        f"({', '.join(failed)}); a later check or status removes it")
+                trouble += remove({"out": out, "err": err, "hold": hold, "done": done})
             elif group_gone and unreadable is not None and relay.poll() == 0:
                 notes.insert(0, f"The command finished, but Twiggle could not read its output relay's "
                                 f"completion record ({unreadable.strerror or unreadable}), so it cannot "
@@ -508,6 +513,10 @@ class Server:
                        ", and since the output relay stopped unexpectedly, until the user confirms with "
                        "`twiggle recover BRANCH` in a terminal")
                     + ". Twiggle does not stop it; check twiggle_status.")
+            if trouble:
+                result["cleanup_warning"] = (
+                    "Twiggle could not remove part of its record of this command yet "
+                    f"({', '.join(trouble)}); a later check or status removes it once nothing is running")
             if notes:
                 result["output_incomplete"] = True
                 result["warning"] = " ".join(notes)

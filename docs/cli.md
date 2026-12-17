@@ -120,9 +120,11 @@ process keeps the output open past it, the call returns with
 `output_incomplete` instead. Once the command has exited or timed out,
 its exit code is always returned. Trouble removing these files never
 replaces it: every file that could not be removed is named in
-`cleanup_warning`, and a later `check` or `status` completes it. A saved
-stream that cannot be read is returned empty and named in
-`output_unavailable`, with the other stream intact. If the `done` file
+`cleanup_warning`, whether or not the command is confirmed finished, and
+a later `check` or `status` removes it once nothing is running. A saved
+stream that cannot be read, or that the relay confirmed saving but is
+missing or damaged, is returned empty and named in `output_unavailable`,
+with the other stream intact. If the `done` file
 cannot be read, completion is unconfirmed: the call reports
 `output_incomplete` and keeps the files for a later `check` or `status`.
 If the relay cannot write the file by
