@@ -470,8 +470,11 @@ class Server:
                 result["warning"] = (f"Twiggle could not save the command's {' and '.join(lost)} "
                                      "(for example, the disk is full); what is shown may be missing its end.")
             if group_gone and finished:
-                for path in (out, err, done, hold):
-                    path.unlink(missing_ok=True)
+                # The command's result is known: cleanup trouble must not replace it.
+                from registry import remove
+                if not remove({"out": out, "err": err, "hold": hold, "done": done}):
+                    result["cleanup_warning"] = ("finished, but Twiggle could not remove its record of this "
+                                                 "command yet; a later check or status removes it")
             else:
                 result["output_incomplete"] = True
                 result["warning"] = (

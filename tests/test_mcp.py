@@ -585,6 +585,55 @@ class McpInProcess(RepoCase):
         self.assertEqual(self.call("twiggle_run", receipt=receipt, command=command)["exit_code"], 0)
         self.assertTrue(started.exists())
 
+    def test_cleanup_trouble_after_a_finished_command_keeps_its_result(self):
+        receipt = self.task["receipt"]
+        holds = self.repo / ".git/twiggle/holds" / self.task["id"]
+        real_unlink = Path.unlink
+        for suffix in (".out", ".err", ".hold", ".done"):
+            failed = []
+
+            def once(self_, *args, suffix=suffix, failed=failed, **kwargs):
+                if self_.name.endswith(suffix) and self_.parent == holds and not failed:
+                    failed.append(self_.name)
+                    raise PermissionError(13, "Permission denied")
+                return real_unlink(self_, *args, **kwargs)
+
+            with self.subTest(suffix):
+                command = [sys.executable, "-c", "import sys; print('finished'); sys.exit(3)"]
+                with patch.object(Path, "unlink", once):
+                    result = self.call("twiggle_run", receipt=receipt, command=command)
+                self.assertTrue(failed)
+                self.assertEqual((result["exit_code"], result["stdout"].strip()), (3, "finished"))
+                self.assertNotIn("output_incomplete", result)
+                if suffix == ".hold":
+                    self.assertIn("cleanup_warning", result)
+                    self.assertTrue(any(p.name.endswith(".done") for p in holds.iterdir()))  # Kept.
+                # A later check finishes the cleanup without recovery.
+                self.assertFalse(mcp_server.Server(str(self.repo)).call(
+                    "twiggle_check", {"receipt": receipt})["structuredContent"]["running"])
+                self.assertEqual(list(holds.iterdir()), [])
+
+    def test_registry_cleanup_never_turns_finished_into_unresolved(self):
+        import registry
+        reg = registry.Registry(str(self.repo))
+        holds = reg.home / "holds" / self.task["id"]
+        holds.mkdir(parents=True, exist_ok=True)
+        stem = "run-0123456789abcdef"
+        for suffix in (".hold", ".done", ".out"):
+            (holds / f"{stem}{suffix}").write_text("")
+        real_unlink = Path.unlink
+
+        def denied_hold(self_, *args, **kwargs):
+            if self_.name == f"{stem}.hold":
+                raise PermissionError(13, "Permission denied")
+            return real_unlink(self_, *args, **kwargs)
+
+        with patch.object(Path, "unlink", denied_hold):
+            self.assertEqual(reg.holds(self.task["id"]), {})
+        self.assertEqual(sorted(p.name for p in holds.iterdir()), [f"{stem}.done", f"{stem}.hold"])
+        self.assertEqual(reg.holds(self.task["id"]), {})  # Still finished, never unresolved.
+        self.assertEqual(list(holds.iterdir()), [])
+
     def test_unsaved_output_is_reported_without_claiming_a_live_process(self):
         receipt = self.task["receipt"]
         holds = self.repo / ".git/twiggle/holds" / self.task["id"]

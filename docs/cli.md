@@ -113,8 +113,13 @@ recorded, so if recording fails it is stopped before running anything.
 The relay confirms in a `done` file that both output streams ended, and
 records whether each stream's output could be saved; a stream it could
 not save is reported in `output_lost`. The final saves and that file
-share a deadline of a few seconds, which the tool call waits out, so the
-report always reaches the caller. If the relay cannot write the file by
+share a deadline of a few seconds after the output ends. The tool call
+waits a few seconds longer than that after the command exits, so
+`output_lost` is reported whenever finishing fits in that window; if a
+process keeps the output open past it, the call returns with
+`output_incomplete` instead. Trouble removing these files after a
+finished command never replaces its result: it is reported as
+`cleanup_warning`, and a later `check` or `status` completes it. If the relay cannot write the file by
 then, it exits without it. If it stops without
 that confirmation, Twiggle cannot rule out a surviving writer, and the workspace stays busy until a person confirms with
 `twiggle recover BRANCH` in a terminal. Cleanup touches only Twiggle's
