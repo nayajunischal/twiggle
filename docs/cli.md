@@ -117,9 +117,15 @@ share a deadline of a few seconds after the output ends. The tool call
 waits a few seconds longer than that after the command exits, so
 `output_lost` is reported whenever finishing fits in that window; if a
 process keeps the output open past it, the call returns with
-`output_incomplete` instead. Trouble removing these files after a
-finished command never replaces its result: it is reported as
-`cleanup_warning`, and a later `check` or `status` completes it. If the relay cannot write the file by
+`output_incomplete` instead. Once the command has exited or timed out,
+its exit code is always returned. Trouble removing these files never
+replaces it: every file that could not be removed is named in
+`cleanup_warning`, and a later `check` or `status` completes it. A saved
+stream that cannot be read is returned empty and named in
+`output_unavailable`, with the other stream intact. If the `done` file
+cannot be read, completion is unconfirmed: the call reports
+`output_incomplete` and keeps the files for a later `check` or `status`.
+If the relay cannot write the file by
 then, it exits without it. If it stops without
 that confirmation, Twiggle cannot rule out a surviving writer, and the workspace stays busy until a person confirms with
 `twiggle recover BRANCH` in a terminal. Cleanup touches only Twiggle's

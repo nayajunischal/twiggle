@@ -37,20 +37,25 @@ def reserve(path):
 def remove(files):
     """Remove a finished task's files: `.hold` before `.done`, and `.done` only
     once the hold is gone, so an interrupted cleanup never turns a confirmed
-    finish into an unresolved one. Best effort; a later scan finishes it."""
+    finish into an unresolved one. Best effort; a later scan finishes it.
+    Returns the names of the files it could not remove."""
+    failed = []
     for name, entry in files.items():
         if name not in ("hold", "done"):
             try:
                 entry.unlink(missing_ok=True)
             except OSError:
-                pass  # Not a file Twiggle wrote, or not removable now.
+                failed.append(name)  # Not a file Twiggle wrote, or not removable now.
     for name in ("hold", "done"):
         if name in files:
             try:
                 files[name].unlink(missing_ok=True)
             except OSError:
-                return False
-    return True
+                failed.append(name)
+                if name == "hold":
+                    failed.append("done")  # Kept on purpose: the hold must go first.
+                    break
+    return failed
 
 
 class Registry:

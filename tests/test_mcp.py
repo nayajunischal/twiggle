@@ -589,7 +589,7 @@ class McpInProcess(RepoCase):
         receipt = self.task["receipt"]
         holds = self.repo / ".git/twiggle/holds" / self.task["id"]
         real_unlink = Path.unlink
-        for suffix in (".out", ".err", ".hold", ".done"):
+        for suffix in (".pgid", ".out", ".err", ".hold", ".done"):
             failed = []
 
             def once(self_, *args, suffix=suffix, failed=failed, **kwargs):
@@ -605,10 +605,48 @@ class McpInProcess(RepoCase):
                 self.assertTrue(failed)
                 self.assertEqual((result["exit_code"], result["stdout"].strip()), (3, "finished"))
                 self.assertNotIn("output_incomplete", result)
+                self.assertIn("cleanup_warning", result)
+                self.assertIn(suffix[1:], result["cleanup_warning"])
                 if suffix == ".hold":
-                    self.assertIn("cleanup_warning", result)
                     self.assertTrue(any(p.name.endswith(".done") for p in holds.iterdir()))  # Kept.
                 # A later check finishes the cleanup without recovery.
+                self.assertFalse(mcp_server.Server(str(self.repo)).call(
+                    "twiggle_check", {"receipt": receipt})["structuredContent"]["running"])
+                self.assertEqual(list(holds.iterdir()), [])
+
+    def test_a_denied_read_after_a_finished_command_keeps_what_is_known(self):
+        receipt = self.task["receipt"]
+        holds = self.repo / ".git/twiggle/holds" / self.task["id"]
+        command = [sys.executable, "-c",
+                   "import sys; print('out-text'); print('err-text', file=sys.stderr); sys.exit(3)"]
+        real = {"read_text": Path.read_text, "read_bytes": Path.read_bytes}
+        for suffix, method in ((".done", "read_text"), (".out", "read_bytes"), (".err", "read_bytes")):
+            failed = []
+
+            def once(self_, *args, suffix=suffix, method=method, failed=failed, **kwargs):
+                if self_.name.endswith(suffix) and self_.parent == holds and not failed:
+                    failed.append(self_.name)
+                    raise PermissionError(13, "Permission denied")
+                return real[method](self_, *args, **kwargs)
+
+            with self.subTest(suffix):
+                with patch.object(Path, method, once):
+                    result = self.call("twiggle_run", receipt=receipt, command=command)
+                self.assertTrue(failed)
+                self.assertEqual(result["exit_code"], 3)
+                self.assertTrue(result["output_incomplete"])
+                streams = {"stdout": "out-text", "stderr": "err-text"}
+                if suffix == ".done":
+                    self.assertEqual({k: result[k].strip() for k in streams}, streams)
+                    self.assertIn("completion record", result["warning"])
+                    self.assertTrue(list(holds.iterdir()))  # Unconfirmed: the record is kept.
+                else:
+                    name = "stdout" if suffix == ".out" else "stderr"
+                    other = "stderr" if name == "stdout" else "stdout"
+                    self.assertEqual(result["output_unavailable"], [name])
+                    self.assertEqual(result[name], "")
+                    self.assertEqual(result[other].strip(), streams[other])
+                    self.assertNotIn("cleanup_warning", result)
                 self.assertFalse(mcp_server.Server(str(self.repo)).call(
                     "twiggle_check", {"receipt": receipt})["structuredContent"]["running"])
                 self.assertEqual(list(holds.iterdir()), [])

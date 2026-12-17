@@ -448,43 +448,69 @@ class Server:
             except subprocess.TimeoutExpired:
                 stopped = stop_group(proc, STOP_GRACE)
                 code = None
+            # The outcome is known from here on: nothing below may replace it.
+            result = {"exit_code": code, "timed_out": code is None}
+            notes = []
             group_gone = stopped if stopped is not None else not group_alive(proc)
+            trouble = []  # Records this call could not remove.
             if group_gone:
-                pgid.unlink(missing_ok=True)
+                try:
+                    pgid.unlink(missing_ok=True)
+                except OSError:
+                    trouble.append("pgid")  # A gone group's record keeps nothing busy.
             try:
                 relay.wait(timeout=RELAY_WAIT)
             except subprocess.TimeoutExpired:
                 pass
+            unreadable = None
             try:
                 # The relay records, per stream, whether its final save worked.
                 saved = dict(line.split() for line in done.read_text().splitlines() if line.count(" ") == 1)
             except FileNotFoundError:
                 saved = None
+            except OSError as error:
+                saved, unreadable = None, error  # Written, but unconfirmed: keep the hold.
             finished = relay.poll() == 0 and saved is not None
             # Still under this call's lock: no cleanup elsewhere can remove the output first.
-            result = {"exit_code": code, "timed_out": code is None, "stdout": tail(out), "stderr": tail(err)}
+            unavailable = []
+            for name, path in (("stdout", out), ("stderr", err)):
+                try:
+                    result[name] = tail(path)
+                except OSError:
+                    result[name] = ""
+                    unavailable.append(name)
             lost = [name for name in ("stdout", "stderr") if saved is not None and saved.get(name) != "saved"]
             if lost:
-                result["output_incomplete"] = True
                 result["output_lost"] = lost
-                result["warning"] = (f"Twiggle could not save the command's {' and '.join(lost)} "
-                                     "(for example, the disk is full); what is shown may be missing its end.")
+                notes.append(f"Twiggle could not save the command's {' and '.join(lost)} "
+                             "(for example, the disk is full); what is shown may be missing its end.")
+            if unavailable:
+                result["output_unavailable"] = unavailable
+                notes.append(f"Twiggle could not read the command's saved {' and '.join(unavailable)}.")
             if group_gone and finished:
                 # The command's result is known: cleanup trouble must not replace it.
                 from registry import remove
-                if not remove({"out": out, "err": err, "hold": hold, "done": done}):
-                    result["cleanup_warning"] = ("finished, but Twiggle could not remove its record of this "
-                                                 "command yet; a later check or status removes it")
+                failed = trouble + remove({"out": out, "err": err, "hold": hold, "done": done})
+                if failed:
+                    result["cleanup_warning"] = (
+                        "finished, but Twiggle could not remove its record of this command yet "
+                        f"({', '.join(failed)}); a later check or status removes it")
+            elif group_gone and unreadable is not None and relay.poll() == 0:
+                notes.insert(0, f"The command finished, but Twiggle could not read its output relay's "
+                                f"completion record ({unreadable.strerror or unreadable}), so it cannot "
+                                "confirm all output was captured. The record is kept; a later check or "
+                                "status resolves it.")
             else:
-                result["output_incomplete"] = True
-                result["warning"] = (
+                notes.insert(0,
                     "a process started by this command may still be running, possibly outside its process "
                     "group. The workspace stays busy and cannot be released or reused until it exits"
                     + ("" if relay.poll() in (None, 0) else
                        ", and since the output relay stopped unexpectedly, until the user confirms with "
                        "`twiggle recover BRANCH` in a terminal")
-                    + ". Twiggle does not stop it; check twiggle_status."
-                    + (" " + result["warning"] if lost else ""))
+                    + ". Twiggle does not stop it; check twiggle_status.")
+            if notes:
+                result["output_incomplete"] = True
+                result["warning"] = " ".join(notes)
             return result
         finally:
             os.close(guard)
