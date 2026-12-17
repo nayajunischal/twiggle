@@ -8,9 +8,7 @@ import time
 from pathlib import Path
 
 from discovery import kind_of
-from policy import pressure
-
-LIVE_LIMIT = 3
+from policy import LIVE_LIMIT, live_limit, pressure
 
 
 def scoped_needs(text, kinds, profile):
@@ -88,7 +86,9 @@ def budget(root):
     signals = {"memory": memory_pressure(), "cpu": None if load is None else load >= 1.25,
                "disk": pressure(root)}
     return {"pressure": signals, "load_per_cpu": round(load, 2) if load is not None else None,
-            "scheduled_limit": 2 if any(flag is not False for flag in signals.values()) else LIVE_LIMIT}
+            "live_limit": live_limit(root),
+            "scheduled_limit": min(2, live_limit(root)) if any(flag is not False for flag in signals.values())
+            else live_limit(root)}
 
 
 def incoming_batch(reg, maximum):

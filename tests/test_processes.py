@@ -174,6 +174,7 @@ class Lifecycle(RepoCase):
         binary.write_text("#!/bin/sh\nexit 2\n")
         binary.chmod(0o755)
         self.env["PATH"] = str(binary.parent) + os.pathsep + self.env["PATH"]
+        self.env["TWIGGLE_LISTENER_SCAN"] = "lsof"  # Linux otherwise reads /proc directly.
         self.cli("status", "--port", "65536", error="TCP port")
         report = self.cli("status", "--json", "--port", "4310")["usage"]
         self.assertIsNone(report["port"]["listening"])
@@ -181,3 +182,41 @@ class Lifecycle(RepoCase):
         task = self.acquire("first")
         self.cli("release", task["lease"], error="lsof")
         self.assertEqual(self.cli("check", task["lease"])["branch"], "first")
+
+
+class ProcListenerScan(unittest.TestCase):
+    """The Linux /proc scan must agree with lsof, which remains the portable fallback."""
+
+    def setUp(self):
+        sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
+        import processes
+        self.processes = processes
+
+    def test_endpoints_render_like_lsof(self):
+        endpoint = self.processes.endpoint
+        self.assertEqual(endpoint("0100007F:0BB8"), ("127.0.0.1", 3000))
+        self.assertEqual(endpoint("00000000:1F90"), ("*", 8080))
+        self.assertEqual(endpoint("00000000000000000000000001000000:0050"), ("[::1]", 80))
+        self.assertEqual(endpoint("00000000000000000000000000000000:0050"), ("*", 80))
+        self.assertEqual(endpoint("0000000000000000FFFF00000100007F:0050"), ("127.0.0.1", 80))
+        with self.assertRaises(ValueError):
+            endpoint("0100:0050")
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and os.path.isfile("/proc/net/tcp")
+                         and shutil.which("lsof"), "compares /proc with lsof on Linux")
+    def test_proc_scan_matches_lsof(self):
+        with socket.socket() as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen()
+            port = server.getsockname()[1]
+            fast = self.processes.proc_listeners()
+            env = dict(os.environ)
+            os.environ["TWIGGLE_LISTENER_SCAN"] = "lsof"
+            try:
+                slow = self.processes.listeners()
+            finally:
+                os.environ.clear()
+                os.environ.update(env)
+        self.assertIn(("127.0.0.1", port), fast[0][os.getpid()])
+        self.assertEqual(fast[0][os.getpid()], slow[0][os.getpid()])
+        self.assertEqual(fast[1][os.getpid()], slow[1][os.getpid()])

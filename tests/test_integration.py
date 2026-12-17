@@ -1,5 +1,6 @@
 """Normal chats opt in per clone and never own the user's working directory."""
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -46,6 +47,37 @@ class ChatRouting(RepoCase):
         for path in (claude, codex):
             self.assertEqual(path.read_bytes(), original + b"\nLater edits")
         self.assertFalse((self.home / ".agents/skills/twiggle").is_symlink())
+
+    def test_claude_permissions_are_opt_in_and_reversible(self):
+        settings = self.home / ".claude/settings.json"
+        settings.parent.mkdir()
+        original = {"model": "x", "permissions": {"allow": ["Bash(npm test:*)"], "deny": ["Read(.env)"]}}
+        settings.write_text(json.dumps(original))
+        self.setup_cli()
+        self.assertEqual(json.loads(settings.read_text()), original)
+        self.assertNotIn("settings.json", self.setup_cli("--check").stdout)
+        self.setup_cli("--permissions")
+        self.setup_cli("--permissions")
+        data = json.loads(settings.read_text())
+        allow = data["permissions"]["allow"]
+        self.assertEqual(allow[0], "Bash(npm test:*)")
+        self.assertIn("Bash(twiggle work:*)", allow)
+        self.assertEqual(len(allow), len(set(allow)))
+        self.assertFalse(any("twiggle run" in rule or rule == "Bash(twiggle:*)" for rule in allow))
+        self.assertEqual((data["model"], data["permissions"]["deny"]), ("x", ["Read(.env)"]))
+        self.assertIn("Ready    " + str(settings), self.setup_cli("--check").stdout)
+        self.setup_cli("--remove")
+        self.assertEqual(json.loads(settings.read_text()), original)
+
+    def test_claude_permissions_refuse_malformed_settings(self):
+        settings = self.home / ".claude/settings.json"
+        settings.parent.mkdir()
+        settings.write_text("{not json")
+        self.setup_cli("--permissions", fail=True)
+        self.assertFalse((self.home / ".agents").exists())
+        self.setup_cli()
+        self.setup_cli("--remove")
+        self.assertEqual(settings.read_text(), "{not json")
 
     def test_setup_conflict_is_detected_before_writing(self):
         other = self.home / ".agents/skills/twiggle"

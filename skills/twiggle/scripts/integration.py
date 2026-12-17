@@ -1,6 +1,7 @@
 """Personal skill discovery and clone-local opt-in for an already open agent."""
 
 import hmac
+import json
 import os
 import re
 import secrets
@@ -51,6 +52,21 @@ Report released or retained and why. A read-only question needs no allocation or
 Never enable a clone unless asked.
 <!-- twiggle:end -->
 """
+
+
+# Opt-in Claude Code allow rules: read-only checks and lease bookkeeping only.
+# Never `run`, `recover`, `gc`, `setup` or `enable`: those run project code or change state broadly.
+CLAUDE_RULES = (
+    "Bash(git config --local --bool --default false --get twiggle.enabled)",
+    "Bash(twiggle current:*)",
+    "Bash(twiggle work:*)",
+    "Bash(twiggle check:*)",
+    "Bash(twiggle release:*)",
+    "Bash(twiggle status:*)",
+    "Bash(twiggle doctor:*)",
+    "Bash(twiggle preflight:*)",
+    "Bash(twiggle help:*)",
+)
 
 
 def enabled(reg):
@@ -240,9 +256,58 @@ def replace_rule(path, before, after):
             temp.unlink(missing_ok=True)
 
 
-def setup(*, check=False, remove=False):
+def claude_settings():
+    return Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json"
+
+
+def read_settings(path):
+    if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_nlink != 1)):
+        raise Refused(f"expected a regular Claude Code settings file: {path}")
+    original = path.read_bytes() if path.exists() else b""
+    try:
+        data = json.loads(original) if original.strip() else {}
+    except ValueError as error:
+        raise Refused(f"Claude Code settings are not valid JSON; fix {path} first") from error
+    allow = data.get("permissions", {}).get("allow", []) if isinstance(data, dict) else None
+    if not isinstance(data.get("permissions", {}) if isinstance(data, dict) else None, dict) or \
+            not isinstance(allow, list):
+        raise Refused(f"unexpected permissions layout in {path}; review it first")
+    return original, data
+
+
+def permissions(*, check=False, remove=False):
+    """Add or remove only Twiggle's exact allow rules. Other settings are kept as they are."""
+    path = claude_settings()
+    original, data = read_settings(path)
+    allow = data.get("permissions", {}).get("allow", [])
+    if remove:
+        updated = [rule for rule in allow if rule not in CLAUDE_RULES]
+    else:
+        updated = allow + [rule for rule in CLAUDE_RULES if rule not in allow]
+    if not check and updated != allow:
+        data.setdefault("permissions", {})["allow"] = updated
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            temp = Path(stream.name)
+            try:
+                stream.write((json.dumps(data, indent=2) + "\n").encode())
+                stream.flush()
+                if read_settings(path)[0] != original:
+                    raise Refused(f"settings changed during setup; retry: {path}")
+                temp.chmod(path.stat().st_mode & 0o777 if path.exists() else 0o600)
+                os.replace(temp, path)
+            finally:
+                temp.unlink(missing_ok=True)
+        allow = updated
+    present = [rule in allow for rule in CLAUDE_RULES]
+    return str(path), all(present), any(present)
+
+
+def setup(*, check=False, remove=False, allow=False):
     """Check every destination before changing any user files. Never replace another skill."""
     links, rules = locations()
+    if allow:
+        read_settings(claude_settings())  # Refuse malformed settings before touching anything.
     for path in links:
         if os.path.lexists(path) and path.resolve() != SKILL:
             raise Refused(f"another skill already exists at {path}; inspect it before setup")
@@ -267,4 +332,13 @@ def setup(*, check=False, remove=False):
     for path in rules:
         content = instruction(path)
         result[str(path)] = None if PREVIOUS_RULE in content else RULE in content
+    try:
+        settings, complete, partial = permissions(check=check or not (allow or remove), remove=remove)
+    except Refused:
+        if allow:
+            raise
+    else:
+        # Report Claude Code permissions only once the user has opted in.
+        if allow or partial:
+            result[settings] = None if partial and not complete else complete
     return result

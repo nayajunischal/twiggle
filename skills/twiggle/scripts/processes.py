@@ -5,7 +5,9 @@ import hashlib
 import json
 import os
 import shutil
+import socket
 import subprocess
+import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -37,7 +39,88 @@ def fields(data):
             yield pid, os.fsdecode(field[1:])
 
 
+PROC_NET = (Path("/proc/net/tcp"), Path("/proc/net/tcp6"))
+
+
+def proc_available():
+    """Linux exposes listeners in /proc. Tests and unusual mounts can force lsof."""
+    return (sys.platform.startswith("linux") and os.environ.get("TWIGGLE_LISTENER_SCAN") != "lsof"
+            and PROC_NET[0].is_file())
+
+
+def scanner():
+    """Return an identifier for the listener scan in use, or None if none is available."""
+    if proc_available():
+        return "proc"
+    return shutil.which("lsof")
+
+
+def endpoint(hexaddr):
+    """Render a /proc/net address the way lsof -nP does: 127.0.0.1, [::1] or *."""
+    addr, port = hexaddr.split(":")
+    raw = bytes.fromhex(addr)
+    if len(raw) == 4:
+        host = socket.inet_ntop(socket.AF_INET, raw[::-1])
+    elif len(raw) == 16:
+        host = socket.inet_ntop(socket.AF_INET6, b"".join(raw[i:i + 4][::-1] for i in range(0, 16, 4)))
+        if host.startswith("::ffff:") and "." in host:
+            host = host[7:]
+        elif host != "::":
+            host = f"[{host}]"
+    else:
+        raise ValueError("unrecognized socket address")
+    return ("*" if host in ("0.0.0.0", "::") else host), int(port, 16)
+
+
+def proc_listeners():
+    """Same result as the lsof scan: this user's TCP listeners and their working directories."""
+    uid = os.getuid()
+    inodes = {}
+    for table in PROC_NET:
+        try:
+            lines = table.read_text().splitlines()[1:]
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            raise Refused("listener table unavailable") from error
+        for line in lines:
+            row = line.split()
+            if len(row) > 9 and row[3] == "0A" and row[7] == str(uid) and row[9] != "0":
+                inodes[f"socket:[{row[9]}]"] = endpoint(row[1])
+    sockets, dirs = {}, {}
+    if not inodes:
+        return sockets, dirs
+    for name in os.listdir("/proc"):
+        if not name.isdecimal():
+            continue
+        base = f"/proc/{name}"
+        try:
+            if os.stat(base).st_uid != uid:
+                continue
+            descriptors = os.listdir(base + "/fd")
+        except OSError:
+            continue  # Exited, or not ours to inspect.
+        pid = int(name)
+        for fd in descriptors:
+            try:
+                target = os.readlink(f"{base}/fd/{fd}")
+            except OSError:
+                continue
+            if target in inodes:
+                sockets.setdefault(pid, set()).add(inodes[target])
+        if pid in sockets:
+            try:
+                cwd = os.readlink(base + "/cwd")
+            except OSError:
+                continue
+            if cwd.startswith("/"):
+                dirs[pid] = Path(cwd)
+    return sockets, dirs
+
+
 def listeners():
+    if proc_available():
+        return proc_listeners()
     sockets = {}
     raw = probe("lsof", "-nP", "-a", "-u", str(os.getuid()), "-iTCP", "-sTCP:LISTEN", "-F0pn", empty=True)
     for pid, endpoint in fields(raw):
@@ -61,7 +144,7 @@ def blocked(root, sockets, dirs):
 
 def switch_scan(reg, root, binary):
     """Only writers that opened the same inode *before* lsof starts can share a scan."""
-    tool = hashlib.sha256(os.fsencode(os.path.abspath(binary))).hexdigest()[:16]
+    tool = hashlib.sha256(os.fsencode(binary if binary == "proc" else os.path.abspath(binary))).hexdigest()[:16]
     join = reg.home / f"scan-{os.getuid()}-{tool}.join"
     fd = os.open(join, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "r+b") as stream:
@@ -100,7 +183,7 @@ def switch_scan(reg, root, binary):
 @contextmanager
 def guard_switch(reg, root):
     """Overlap a fresh scan with Git validation. Both must finish before the switch."""
-    binary = shutil.which("lsof")
+    binary = scanner()
     if not binary:
         yield
         return  # Preserve the CLI's Git-only mode. doctor reports this blind spot.

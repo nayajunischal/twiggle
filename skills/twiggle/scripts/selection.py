@@ -53,7 +53,8 @@ def rank(slot, summary, context, cold, requested, npm, row, keys):
             "unprepared slot preferred": not warm}
 
 
-def pick(slots, summary, skipped, *, env, cold=False, fresh=False, needs=(), npm=False, explain=True):
+def pick(slots, summary, skipped, *, env, cold=False, fresh=False, needs=(), npm=False, explain=True,
+         capacity=POOL_LIMIT):
     requested = set(needs)
     rows, scores = {}, {}
     context = None
@@ -72,7 +73,7 @@ def pick(slots, summary, skipped, *, env, cold=False, fresh=False, needs=(), npm
             priorities["slot ID tie-break"] = key
             scores[key] = priorities
 
-    full = sum(not s.get("borrowed") for s in slots.values()) >= POOL_LIMIT
+    full = sum(not s.get("borrowed") for s in slots.values()) >= capacity
     order = sorted(scores, key=lambda key: tuple(scores[key].values()), reverse=True)
     best = order[0] if order else None
     if best is not None and cold and not scores[best]["unprepared slot preferred"] and not full:

@@ -47,6 +47,28 @@ of six writers, two managed previews and one independent server. All 294
 commits survived and all eight slots returned. See [measured latency,
 pressure and shutdown](../docs/pilot.md#eight-hour-result).
 
+## Linux source-only control
+
+The first Linux reports ran the [source-only control](../docs/pilot.md#guarded-comparison-and-source-only-control)
+(`fullstack.py --source-only --sessions --large`, three alternating trial
+pairs, 15 tasks per trial) in a 4-core x86_64 cloud container with Git 2.43
+and Python 3.13. [Before](source-five-linux-before.json) is `c00d569`;
+[after](source-five-linux.json) adds the `/proc` listener scan and the
+private bytecode cache.
+
+| Median per trial | Fresh Git | Twiggle before | Twiggle after |
+| --- | ---: | ---: | ---: |
+| Elapsed, 15 tasks | 0.263 s | 2.014 s | 1.486 s |
+| Child CPU | 0.679 s | 6.270 s | 4.659 s |
+| Acquire total | 0.060 s | 0.683 s | 0.501 s |
+| Release total | 0.038 s | 0.646 s | 0.460 s |
+| First passing check per wave | 0.063 s | 0.397 s | 0.295 s |
+
+The changes cut Twiggle's source-only time and CPU by about a quarter.
+Plain edits with no setup still favor fresh Git worktrees by a wide
+margin. Most of the remaining cost is one Python process per command plus
+ownership checks. Setup-heavy Linux workloads have not been measured yet.
+
 ## Portable install and upgrade
 
 Run from a Twiggle Git checkout. The [offline rehearsal](install.py)

@@ -49,13 +49,42 @@ control of another task's processes. `TWIGGLE_PLAIN=1`, CI, pipes,
 redirected input or output and unsupported terminals get a static guide
 and exit. For scripts use `status --json` or `doctor --json`.
 
+## MCP server
+
+`twiggle mcp` (or `twiggle -C "$repo" mcp`) serves Twiggle to any
+[Model Context Protocol](https://modelcontextprotocol.io) client over stdio.
+Register it once per client, from the project or with `-C`:
+
+```sh
+claude mcp add twiggle -- twiggle mcp
+codex mcp add twiggle -- twiggle mcp
+```
+
+| Tool | Behavior |
+| --- | --- |
+| `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`). Starts from local `HEAD` by default. Returns `branch`, `path`, `id`, `base` and setup matches. |
+| `twiggle_check` | Verify a reservation made by this server. |
+| `twiggle_run` | Run one argv command in the workspace (no shell). Returns `exit_code`, `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s. |
+| `twiggle_release` | Return a clean, idle workspace. Refusals leave it reserved. |
+| `twiggle_list` | This server's reservations plus pool and live capacity. |
+| `twiggle_status` / `twiggle_preflight` | Read-only reports, as `status --json` and `preflight --json`. |
+
+Each call runs the regular CLI, so every lock, ownership check and refusal
+still applies. Tools take an optional absolute `repo`; the default is the
+directory the server started in. Private leases never leave the server
+process: tools address a workspace by branch, and only reservations this
+server made can be checked, run or released through it. If the client
+restarts, its drafts stay reserved; release a finished one with
+`twiggle recover BRANCH` in a terminal.
+
 ## Chat setup
 
 | Command | Behavior |
 | --- | --- |
 | `setup` | Link this skill and install a marked, conditional block in [personal instructions](agent-launchers.md#use-an-existing-chat). Updates an intact earlier rule in place. Refuses edited blocks. Safe to repeat. |
 | `setup --check` | Read-only. Prints `Ready`, `Update` (older rule) or `Absent` per destination; exits 1 if incomplete, outdated or conflicting. |
-| `setup --remove` | Unlink matching skill symlinks and remove intact rule blocks. Conflicting links or edited blocks require manual review. |
+| `setup --remove` | Unlink matching skill symlinks and remove intact rule blocks. Conflicting links or edited blocks require manual review. Also removes Twiggle's Claude Code allow rules, if present. |
+| `setup --permissions` | Opt in to [Claude Code allow rules](agent-launchers.md#claude-code-permissions) for the read-only check and lease commands, so a chat doesn't stop at each prompt. Other settings are kept. Never allows `run`, `recover`, `gc`, `setup` or `enable`. |
 | `enable` / `disable` | Set `twiggle.enabled` in local Git config for this clone and its worktrees. Returns `enabled`, `scope` and `root`. Existing reservations survive. |
 | `align show` / `align set NAME...` / `align remove` | Inspect, replace or remove the clone's [Python alignment](#python-alignment). Independent of chat routing. |
 | `work HOST BRANCH [--parallel] [--compact] [--explain] [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, starting at **local HEAD** by default. `--parallel` permits independent tasks in one identified chat and implies `--compact`. No host launch, fetch or dependency install. |
@@ -143,6 +172,20 @@ prompt text. Ordinary stderr can still contain a session handle, messages
 from the host or output from the task. Keep it private. The option does
 not change stdout, launch a daemon or save reports in the registry.
 See [the measurement guide](../benchmarks/performance.md).
+
+### Capacity
+
+Each clone keeps up to **8** managed worktrees and **3** live permits by
+default. Change them in local Git config, ideally while no live command runs:
+
+```sh
+git config twiggle.poolLimit 12   # 1 to 32 managed worktrees
+git config twiggle.liveLimit 4    # 1 to 8 simultaneous live commands
+```
+
+`status --json` reports `pool_limit` and `live_limit`. Invalid values are
+refused rather than ignored. Pressure signals still lower the scheduled
+live limit to two, and `prewarm --count` is capped by the pool limit.
 
 ## Discovery
 
@@ -514,10 +557,11 @@ permission. A borrowed checkout never becomes a pool slot.
 managed command. An attached agent can be present even when it is false.
 
 `release` rejects a busy or dirty checkout and a host that has not paused.
-When `lsof` is installed, a visible TCP listener rooted in the target
-checkout also blocks release, handoff and reuse, including prewarm. A
-failed scan blocks that switch. Without `lsof`, Git and lock checks still
-apply, but runtime detection is incomplete and `gc` cannot remove slots.
+A visible TCP listener rooted in the target checkout also blocks release,
+handoff and reuse, including prewarm. Linux reads listeners from `/proc`;
+macOS uses `lsof` (set `TWIGGLE_LISTENER_SCAN=lsof` to force it on Linux).
+A failed scan blocks that switch. Without either, Git and lock checks still
+apply, but runtime detection is incomplete. `gc` needs `lsof` to remove slots.
 A successful release detaches the pool worktree at the saved task commit or restores a borrowed
 checkout's original branch or detached commit. It returns the `id`, `branch`,
 `commit`, `action` and any opportunistic cleanup result. The handle expires.
@@ -604,7 +648,7 @@ can run per lease. Choose one mode; the two live modes also accept `--services`.
 | `--prepare-part node` or `--prepare-part python` | Clear the selected mark and whole-project success before running. Record that component on success. Requires a real root `node_modules/` or `.venv/` with `pyvenv.cfg`, executable `bin/python` and versioned `site-packages`, respectively. |
 | `--prepare-part node:DIR` or `--prepare-part python:DIR` | Track the install under `DIR`. The command still starts at the checkout root. Use `npm ci --prefix DIR` or `uv sync --project DIR --locked` as appropriate. |
 | `--patch FILE` | Apply a source-only Git diff to a temporary clone of a clean managed task with matching `deps`. Copy private dependencies. Reject setup changes, links and submodules. Resolve `FILE` from the caller's directory. |
-| `--live` | Hold one of three live permits and provide the [runtime environment](architecture.md#live-runtime). |
+| `--live` | Hold one of the clone's [live permits](#capacity) (three by default) and provide the [runtime environment](architecture.md#live-runtime). |
 | `--reuse-live` | Start when idle. If busy, return `{"action":"reused","live":...}` only for a compatible, reachable preview on this lease. |
 
 Use `--prepare-part` only for commands that set up that component alone.
