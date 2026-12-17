@@ -379,6 +379,7 @@ class Server:
         # Lock outside the slot's folder, then publish: an unlocked hold reads as finished.
         draft = root / f".{key}-{stem}.hold"
         guard = os.open(draft, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        marker = root / f".{key}-{stem}.pgid"  # This call's private draft of the group record.
         pipes, relay, proc = [], None, None
         try:
             fcntl.flock(guard, fcntl.LOCK_EX)
@@ -394,10 +395,10 @@ class Server:
                                     stdin=subprocess.DEVNULL, stdout=pipes[1], stderr=pipes[3],
                                     env={**self.env(), "TWIGGLE_MCP_HOLD": stem}, start_new_session=True)
             # The CLI waits for this before it runs anything (twiggle.run_gate).
-            marker = root / f".{key}-{stem}.pgid"
             marker.write_text(str(proc.pid))
             os.rename(marker, pgid)
         except BaseException as error:
+            marker.unlink(missing_ok=True)
             for fd in pipes:
                 os.close(fd)
             pipes = []
@@ -440,9 +441,20 @@ class Server:
                 relay.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 pass
-            finished = relay.poll() == 0 and done.exists()
+            try:
+                # The relay records, per stream, whether its final save worked.
+                saved = dict(line.split() for line in done.read_text().splitlines() if line.count(" ") == 1)
+            except FileNotFoundError:
+                saved = None
+            finished = relay.poll() == 0 and saved is not None
             # Still under this call's lock: no cleanup elsewhere can remove the output first.
             result = {"exit_code": code, "timed_out": code is None, "stdout": tail(out), "stderr": tail(err)}
+            lost = [name for name in ("stdout", "stderr") if saved is not None and saved.get(name) != "saved"]
+            if lost:
+                result["output_incomplete"] = True
+                result["output_lost"] = lost
+                result["warning"] = (f"Twiggle could not save the command's {' and '.join(lost)} "
+                                     "(for example, the disk is full); what is shown may be missing its end.")
             if group_gone and finished:
                 for path in (out, err, done, hold):
                     path.unlink(missing_ok=True)
@@ -454,7 +466,8 @@ class Server:
                     + ("" if relay.poll() in (None, 0) else
                        ", and since the output relay stopped unexpectedly, until the user confirms with "
                        "`twiggle recover BRANCH` in a terminal")
-                    + ". Twiggle does not stop it; check twiggle_status.")
+                    + ". Twiggle does not stop it; check twiggle_status."
+                    + (" " + result["warning"] if lost else ""))
             return result
         finally:
             os.close(guard)

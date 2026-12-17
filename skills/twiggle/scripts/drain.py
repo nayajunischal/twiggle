@@ -5,10 +5,14 @@ Started by `twiggle mcp` in its own session, with the locked hold file and the
 read ends of the task's stdout and stderr pipes as inherited descriptors. It
 keeps only the end of each stream, so a process that outlives its command
 cannot fill the disk, and it exits once all writers have closed the pipes.
-Once both streams have ended it writes the `done` file, and only then exits,
-which releases the lock. It never signals anyone.
+Once both streams have ended it saves each tail a last time and writes the
+`done` file, recording per stream whether its output was kept, and only then
+exits, which releases the lock. If it cannot write `done` after bounded
+retries it exits nonzero without it, which leaves the hold unresolved for a
+person to recover. It never signals anyone.
 """
 
+import errno
 import os
 import select
 import sys
@@ -18,17 +22,40 @@ LIMIT = 80000  # Bytes kept from the end of each stream.
 HEADER = 20  # Decimal total byte count, then a newline, then the kept tail.
 
 
-def publish(path, total, data):
-    """Best effort: failing to save output (a full disk, say) must never end the
-    relay early, since its exit is what releases the hold."""
+RETRIES = 10  # Attempts for the final saves, about RETRY_DELAY apart.
+RETRY_DELAY = 1.0
+PERMANENT = (errno.ENOENT, errno.ENOTDIR, errno.EISDIR, errno.EACCES, errno.EPERM, errno.EROFS, errno.ELOOP)
+
+
+def save(path, total, data):
     draft = f"{path}-new"
+    fd = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(str(total).rjust(HEADER - 1).encode() + b"\n" + data)
+    os.replace(draft, path)
+    return True
+
+
+def publish(path, total, data):
+    """Best effort while output can still arrive: a failure (a full disk, say)
+    must never end the relay early."""
     try:
-        fd = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(str(total).rjust(HEADER - 1).encode() + b"\n" + data)
-        os.replace(draft, path)
+        return save(path, total, data)
     except OSError:
-        pass
+        return False
+
+
+def retried(action):
+    """Retry transient failures a bounded number of times. A path that cannot
+    come back (removed folder, no permission) fails at once."""
+    for attempt in range(RETRIES):
+        try:
+            return action()
+        except OSError as error:
+            if error.errno in PERMANENT or attempt == RETRIES - 1:
+                return False
+            time.sleep(RETRY_DELAY)
+    return False
 
 
 def main(argv):
@@ -51,19 +78,30 @@ def main(argv):
                 kept[fd] += data
                 del kept[fd][:-LIMIT]
             changed.add(fd)
-        if changed and (time.monotonic() - last >= 0.2 or not pending):
+        if changed and time.monotonic() - last >= 0.2:
             for fd in changed:
                 publish(paths[fd], totals[fd], bytes(kept[fd]))
             changed.clear()
             last = time.monotonic()
-    # Both streams ended: no process can still write them. Confirm that
-    # positively; exiting without it reads as unresolved, never as finished.
-    while True:
-        try:
-            os.close(os.open(done, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
-            break
-        except OSError:
-            time.sleep(1)  # Never release the hold without the confirmation.
+    # Both streams ended: no process can still write them. Save each tail one
+    # last time and record, per stream, whether that worked: the end of the
+    # output is not proof that it was kept.
+    saved = {name: retried(lambda fd=fd: save(paths[fd], totals[fd], bytes(kept[fd])))
+             for name, fd in (("stdout", out), ("stderr", err))}
+    report = "".join(f"{name} {'saved' if ok else 'lost'}\n" for name, ok in saved.items()).encode()
+
+    def confirm():  # Appears complete or not at all.
+        draft = f"{done}-new"
+        fd = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(report)
+        os.replace(draft, done)
+        return True
+
+    # Without the confirmation the hold reads as unresolved, never as finished:
+    # exiting then is safe, and leaves recovery to a person.
+    if not retried(confirm):
+        return 1
     os.close(hold)
     return 0
 

@@ -308,7 +308,10 @@ class Registry:
                 states[stem] = state
             else:
                 for entry in files.values():
-                    entry.unlink(missing_ok=True)
+                    try:
+                        entry.unlink(missing_ok=True)
+                    except OSError:
+                        pass  # Not a file Twiggle wrote: leave it.
         return states
 
     def lingering(self, key, own=None):

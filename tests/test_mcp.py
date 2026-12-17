@@ -529,8 +529,25 @@ class McpInProcess(RepoCase):
             time.sleep(2)
             self.assertFalse(started.exists())
             self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
+        self.assertEqual([p.name for p in (self.repo / ".git/twiggle/holds").iterdir() if p.is_file()], [])
         self.assertEqual(self.call("twiggle_run", receipt=receipt, command=command)["exit_code"], 0)
         self.assertTrue(started.exists())
+
+    def test_unsaved_output_is_reported_without_claiming_a_live_process(self):
+        receipt = self.task["receipt"]
+        holds = self.repo / ".git/twiggle/holds" / self.task["id"]
+        holds.mkdir(parents=True, exist_ok=True)
+        blocker = holds / "run-0123456789abcdef.err-new"
+        blocker.mkdir()  # The relay can never save stderr.
+        self.addCleanup(blocker.rmdir)
+        command = [sys.executable, "-c", "import sys; print('result'); sys.exit('diagnostic')"]
+        with patch.object(mcp_server.secrets, "token_hex", return_value="0123456789abcdef"):
+            result = self.call("twiggle_run", receipt=receipt, command=command)
+        self.assertEqual((result["exit_code"], result["stdout"].strip()), (1, "result"))
+        self.assertEqual((result["output_incomplete"], result["output_lost"]), (True, ["stderr"]))
+        self.assertIn("could not save the command's stderr", result["warning"])
+        self.assertNotIn("may still be running", result["warning"])
+        self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
 
     def test_output_survives_concurrent_cleanup_and_foreign_files_stay(self):
         receipt = self.task["receipt"]
