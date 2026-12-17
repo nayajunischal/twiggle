@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from discovery import kind_of
-from policy import LIVE_LIMIT, live_limit, pressure
+from policy import live_limit, pressure
 
 
 def scoped_needs(text, kinds, profile):

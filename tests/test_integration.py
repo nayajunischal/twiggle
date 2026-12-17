@@ -13,7 +13,7 @@ class ChatRouting(RepoCase):
         self.home = self.repo.parent / "fake home"
         self.home.mkdir()
         self.env.update(HOME=str(self.home))
-        for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "TWIGGLE_SESSION"):
+        for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "TWIGGLE_SESSION"):
             self.env.pop(key, None)
 
     def setup_cli(self, *args, fail=False):
@@ -72,12 +72,33 @@ class ChatRouting(RepoCase):
     def test_claude_permissions_refuse_malformed_settings(self):
         settings = self.home / ".claude/settings.json"
         settings.parent.mkdir()
-        settings.write_text("{not json")
-        self.setup_cli("--permissions", fail=True)
-        self.assertFalse((self.home / ".agents").exists())
+        for text in ("{not json", '{"permissions": null}', '{"permissions": {"allow": "x"}}',
+                     '{"permissions": {"allow": [1]}}', "[]"):
+            with self.subTest(text=text):
+                settings.write_text(text)
+                self.setup_cli("--permissions", fail=True)
+                self.assertFalse((self.home / ".agents").exists())
+                self.assertEqual(settings.read_text(), text)
         self.setup_cli()
         self.setup_cli("--remove")
-        self.assertEqual(settings.read_text(), "{not json")
+        self.assertEqual(settings.read_text(), "[]")
+
+    def test_claude_permissions_keep_rules_the_user_wrote(self):
+        settings = self.home / ".claude/settings.json"
+        settings.parent.mkdir()
+        mine = {"permissions": {"allow": ["Bash(twiggle status:*)"]}}
+        settings.write_text(json.dumps(mine))
+        self.setup_cli()
+        self.assertNotIn("settings.json", self.setup_cli("--check").stdout)
+        self.setup_cli("--remove")
+        self.assertEqual(json.loads(settings.read_text()), mine)
+        self.setup_cli("--permissions")
+        allow = json.loads(settings.read_text())["permissions"]["allow"]
+        self.assertEqual(allow.count("Bash(twiggle status:*)"), 1)
+        self.assertIn("Bash(twiggle work:*)", allow)
+        self.setup_cli("--remove")
+        self.assertEqual(json.loads(settings.read_text()), mine)
+        self.assertNotIn("settings.json", self.setup_cli("--check", fail=True).stdout)  # Links removed too.
 
     def test_setup_conflict_is_detected_before_writing(self):
         other = self.home / ".agents/skills/twiggle"

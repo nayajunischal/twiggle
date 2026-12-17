@@ -11,6 +11,7 @@ import sys
 import time
 import unittest
 from contextlib import contextmanager
+from pathlib import Path
 
 from test_twiggle import CLI, RepoCase
 
@@ -210,6 +211,15 @@ class ProcListenerScan(unittest.TestCase):
             server.listen()
             port = server.getsockname()[1]
             fast = self.processes.proc_listeners()
+            if fast is None:
+                # Some hosts run an uninspectable process (for example a container's
+                # init) beside a listener with no visible owner. Compare this
+                # process alone; listeners() then falls back to lsof as a whole.
+                from unittest.mock import patch
+                real = os.listdir
+                with patch.object(self.processes.os, "listdir", side_effect=lambda path: (
+                        [str(os.getpid())] if str(path) == "/proc" else real(path))):
+                    fast = self.processes.proc_listeners()
             env = dict(os.environ)
             os.environ["TWIGGLE_LISTENER_SCAN"] = "lsof"
             try:
@@ -220,3 +230,51 @@ class ProcListenerScan(unittest.TestCase):
         self.assertIn(("127.0.0.1", port), fast[0][os.getpid()])
         self.assertEqual(fast[0][os.getpid()], slow[0][os.getpid()])
         self.assertEqual(fast[1][os.getpid()], slow[1][os.getpid()])
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and os.path.isfile("/proc/net/tcp"),
+                         "exercises the Linux /proc scan")
+    def test_incomplete_proc_scan_never_clears_a_checkout(self):
+        from unittest.mock import patch
+        processes = self.processes
+        real_readlink, real_listdir = os.readlink, os.listdir
+        me = f"/proc/{os.getpid()}"
+
+        def denied_cwd(path, *args, **kwargs):
+            if str(path) == me + "/cwd":
+                raise PermissionError(path)
+            return real_readlink(path, *args, **kwargs)
+
+        def denied_fds(path, *args, **kwargs):
+            if str(path) == me + "/fd":
+                raise PermissionError(path)
+            return real_listdir(path, *args, **kwargs)
+
+        def hidden_owner(path, *args, **kwargs):
+            if str(path).startswith(me + "/fd/"):
+                return "anon_inode:[eventfd]"  # Our socket becomes unattributable.
+            return real_readlink(path, *args, **kwargs)
+
+        with socket.socket() as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen()
+            def owner_elsewhere(path, *args, **kwargs):
+                if str(path).startswith("/proc/") and not str(path).startswith(me):
+                    return "pipe:[1]"  # Every other process is inspected and holds no listener.
+                return hidden_owner(path, *args, **kwargs)
+
+            # Every process inspected, owner outside this namespace: omitted, as lsof does.
+            with patch.object(processes.os, "readlink", side_effect=owner_elsewhere), \
+                    patch.object(processes.os, "listdir",
+                                 side_effect=lambda p: ["1"] if str(p).endswith("/fd") else real_listdir(p)):
+                sockets, _ = processes.proc_listeners()
+                self.assertNotIn(os.getpid(), sockets)
+            for name, target, fake in (("cwd", "readlink", denied_cwd), ("fds", "listdir", denied_fds)):
+                with self.subTest(name), patch.object(processes.os, target, side_effect=fake):
+                    self.assertIsNone(processes.proc_listeners())
+                    with patch.object(processes.shutil, "which", return_value=None):
+                        with self.assertRaisesRegex(processes.Refused, "incomplete"):
+                            processes.listeners()
+                    if shutil.which("lsof"):
+                        sockets, dirs = processes.listeners()  # Falls back to lsof.
+                        self.assertIn(os.getpid(), sockets)
+                        self.assertEqual(dirs[os.getpid()], Path.cwd())

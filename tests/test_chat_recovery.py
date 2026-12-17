@@ -223,6 +223,21 @@ class Recovery(RepoCase):
         self.assertEqual(self.git("rev-parse", "task/legacy"), task["base"])
 
     @unittest.skipUnless(shutil.which("lsof"), "terminal recovery requires lsof")
+    def test_lost_mcp_receipt_is_recovered_in_a_terminal(self):
+        env = dict(self.env, TWIGGLE_MCP_IDENTITY="ab" * 32)
+        result = subprocess.run([CLI, "-C", self.repo, "work", "mcp", "task/mcp", "--parallel"], env=env,
+                                capture_output=True, text=True, check=True, timeout=30)
+        task = json.loads(result.stdout)
+        owner = json.loads(self.registry.read_text())["slots"][task["id"]]["owner"]
+        self.assertRegex(owner, r"^mcp:[0-9a-f]{8}$")
+        self.env["TWIGGLE_MCP_IDENTITY"] = "ab" * 32
+        self.assertIn("outside the agent", self.terminal())
+        del self.env["TWIGGLE_MCP_IDENTITY"]
+        output = self.terminal("task/mcp", reply=owner, success=True)
+        self.assertIn("released", output)
+        self.assertNotIn(task["lease"], output)
+
+    @unittest.skipUnless(shutil.which("lsof"), "terminal recovery requires lsof")
     def test_recovery_refuses_host_sessions_and_active_commands(self):
         host = self.cli("start", "claude", "task/host", "--reserve-only", "--base", "main")
         self.assertIn("created by work", self.terminal("task/host"))

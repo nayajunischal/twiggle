@@ -1,78 +1,87 @@
 """Model Context Protocol server: Twiggle workspaces as tools, over stdio.
 
-Each tool call runs the regular CLI in a child process, so the same locks,
-ownership checks and refusals apply. Private lease tokens stay inside this
-server process: tools address a workspace by its task branch, and only
-reservations made by this server can be checked, used or released through it.
+One server serves one enabled clone, the project it starts in. Every call
+runs the regular CLI through the same guarded path as a chat (`work`), so
+locks, ownership checks and refusals all apply.
+
+Reservations are bound to a private per-clone key, as a chat's are bound to
+its session ID. `twiggle_acquire` returns a receipt: an HMAC of the private
+lease under that key. The server keeps no state, so a restarted server
+accepts the same receipt. A branch name never confers ownership, and a
+receipt stops working once its reservation is released or the slot reused.
 """
 
 import json
 import os
+import re
 import secrets
 import signal
 import subprocess
 import sys
 import threading
+from collections import deque
 from pathlib import Path
+
+from integration import SESSION_VARS
 
 CLI = Path(__file__).resolve().with_name("twiggle.py")
 VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 PRIVATE = {"lease", "session", "ticket", "chat", "token"}
-OUTPUT_LIMIT = 20000
+OUTPUT_LIMIT = 20000  # Characters kept from the end of each output stream.
+CONTROL_TIMEOUT = 300
+RUN_TIMEOUT = 600
+RECEIPT = {"type": "string", "description": "The receipt twiggle_acquire returned for this task. Keep it private."}
 NEEDS = {"type": "string", "description": "Known dependency roots, e.g. node:apps/web,python:api"}
-REPO = {"type": "string", "description": "Absolute path of the Git checkout. Defaults to the server's project."}
-BRANCH = {"type": "string", "description": "The task branch returned by twiggle_acquire."}
 
 TOOLS = [
     {"name": "twiggle_acquire",
      "description": ("Reserve an isolated Git worktree on a new task branch for one independent coding task. "
                      "Edit, build and test only inside the returned path. Reuses prepared dependencies when "
                      "compatible. Starts from local HEAD; uncommitted files in the main checkout are not copied. "
-                     "Call once per task, then reuse the same branch for follow-ups."),
+                     "Call once per task. Keep the returned receipt for every later call on this task, "
+                     "and keep it out of reports and commits."),
      "inputSchema": {"type": "object", "required": ["branch"], "additionalProperties": False, "properties": {
          "branch": {"type": "string", "description": "New unique task branch, e.g. task/fix-login"},
          "task": {"type": "string", "description": "Short non-sensitive hint used to pick a prepared workspace"},
          "needs": NEEDS,
          "cold": {"type": "boolean", "description": "Plain source edit; prefer a workspace without dependencies"},
-         "base": {"type": "string", "description": "Starting revision (default HEAD)"},
-         "repo": REPO}}},
+         "base": {"type": "string", "description": "Starting revision (default HEAD)"}}}},
     {"name": "twiggle_check",
-     "description": "Verify a workspace reserved by this server: its branch, path, setup and running state.",
-     "inputSchema": {"type": "object", "required": ["branch"], "additionalProperties": False,
-                     "properties": {"branch": BRANCH, "repo": REPO}}},
+     "description": "Verify a reservation by its receipt: branch, path, setup and running state.",
+     "inputSchema": {"type": "object", "required": ["receipt"], "additionalProperties": False,
+                     "properties": {"receipt": RECEIPT}}},
     {"name": "twiggle_run",
      "description": ("Run one foreground command (argv list, no shell) inside a reserved workspace and return "
-                     "its exit code and output. Set prepare after a successful dependency install so later "
-                     "tasks can reuse it."),
-     "inputSchema": {"type": "object", "required": ["branch", "command"], "additionalProperties": False,
+                     "its exit code and the end of its output. Set prepare after a successful dependency "
+                     "install so later tasks can reuse it."),
+     "inputSchema": {"type": "object", "required": ["receipt", "command"], "additionalProperties": False,
                      "properties": {
-                         "branch": BRANCH,
+                         "receipt": RECEIPT,
                          "command": {"type": "array", "items": {"type": "string"}, "minItems": 1,
                                      "description": "Program and arguments, e.g. [\"npm\", \"test\"]"},
                          "prepare": {"type": "boolean", "description": "Record successful dependency setup"},
                          "timeout": {"type": "integer", "minimum": 1, "maximum": 3600,
-                                     "description": "Seconds before the command is stopped (default 600)"},
-                         "repo": REPO}}},
+                                     "description": f"Seconds before the command is stopped (default {RUN_TIMEOUT})"}}}},
     {"name": "twiggle_release",
      "description": ("Return a finished workspace to the pool. The task branch and its commits are kept. "
                      "Refuses while there are uncommitted changes or running processes; never commit or "
                      "discard work just to release. Keep drafts reserved for review instead."),
-     "inputSchema": {"type": "object", "required": ["branch"], "additionalProperties": False,
-                     "properties": {"branch": BRANCH, "repo": REPO}}},
+     "inputSchema": {"type": "object", "required": ["receipt"], "additionalProperties": False,
+                     "properties": {"receipt": RECEIPT}}},
     {"name": "twiggle_list",
-     "description": "List workspaces reserved by this server, plus pool capacity for the repository.",
-     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {"repo": REPO}}},
+     "description": ("List reservations made through MCP in this clone (no receipts), plus pool and live "
+                     "capacity. Listing never grants access: use the receipt from twiggle_acquire."),
+     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {}}},
     {"name": "twiggle_status",
      "description": "Read-only report of every worktree, live process, queue and resource signal in the clone.",
-     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {"repo": REPO}}},
+     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {}}},
     {"name": "twiggle_preflight",
      "description": ("Read-only estimate of workspace reuse, setup and preview blockers for a task, "
                      "without reserving or installing anything."),
      "inputSchema": {"type": "object", "additionalProperties": False, "properties": {
          "task": {"type": "string", "description": "Short task description"},
          "needs": NEEDS,
-         "live": {"type": "boolean", "description": "Also check preview capacity and service isolation"},
-         "repo": REPO}}},
+         "live": {"type": "boolean", "description": "Also check preview capacity and service isolation"}}}},
 ]
 
 
@@ -89,136 +98,182 @@ def scrub(value):
     return value
 
 
-def tail(text):
-    return text if len(text) <= OUTPUT_LIMIT else "…" + text[-OUTPUT_LIMIT:]
+def drain(stream, kept):
+    """Keep only the end of a stream, however much a command prints."""
+    size = 0
+    for chunk in iter(lambda: stream.read(8192), b""):
+        kept.append(chunk)
+        size += len(chunk)
+        while len(kept) > 1 and size - len(kept[0]) >= OUTPUT_LIMIT * 4:
+            size -= len(kept.popleft())
+    stream.close()
+
+
+def text(kept):
+    data = os.fsdecode(b"".join(kept))
+    return data if len(data) <= OUTPUT_LIMIT else "…" + data[-OUTPUT_LIMIT:]
+
+
+def clone_key(common):
+    """Private per-clone key, created once with owner-only access. Same-user
+    processes can read the registry anyway; the key only scopes receipts."""
+    path = Path(common) / "twiggle-mcp.key"
+    if not os.path.lexists(path):
+        temp = path.with_name(f".twiggle-mcp-{secrets.token_hex(8)}")
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "w") as stream:
+                stream.write(secrets.token_hex(32))
+            try:
+                os.link(temp, path)  # Atomic: concurrent servers agree on one key.
+            except FileExistsError:
+                pass
+        finally:
+            temp.unlink(missing_ok=True)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd) as stream:
+        info = os.fstat(stream.fileno())
+        if info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
+            raise ToolError(f"unsafe MCP key file: {path}")
+        key = stream.read().strip()
+    if not re.fullmatch(r"[0-9a-f]{64}", key):
+        raise ToolError(f"invalid MCP key file: {path}")
+    return key
 
 
 class Server:
     def __init__(self, directory):
         self.directory = os.path.abspath(directory)
-        self.owner = f"mcp:{secrets.token_hex(4)}"
-        self.leases = {}  # (root, branch) -> private lease token
-        self.lock = threading.Lock()
         self.output = threading.Lock()
+        self._env = None
 
     # -- CLI plumbing -------------------------------------------------------
 
-    def cli(self, repo, *args, timeout=120, parse=True):
-        env = {k: v for k, v in os.environ.items() if k != "TWIGGLE_SESSION"}
-        proc = subprocess.Popen([sys.executable, "-EBS", str(CLI), "-C", repo, *args], stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=True)
+    def env(self):
+        """Child environment: this server's identity only, never the host chat's."""
+        if self._env is None:
+            result = subprocess.run(["git", "-C", self.directory, "rev-parse", "--path-format=absolute",
+                                     "--git-common-dir"], capture_output=True, check=False)
+            if result.returncode:
+                raise ToolError(f"not a Git checkout: {self.directory}")
+            env = {k: v for k, v in os.environ.items() if k not in SESSION_VARS.values()}
+            env["TWIGGLE_MCP_IDENTITY"] = clone_key(os.fsdecode(result.stdout).strip())
+            self._env = env
+        return self._env
+
+    def spawn(self, args, timeout, *, control):
+        """Run the CLI with bounded output. A control command that overruns is
+        left to finish on its own: interrupting a reservation change could
+        leave its state unknown. A task command is stopped."""
+        proc = subprocess.Popen([sys.executable, "-EBS", str(CLI), "-C", self.directory, *args],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                env=self.env(), start_new_session=True)
+        out, err = deque(), deque()
+        readers = [threading.Thread(target=drain, args=(proc.stdout, out), daemon=True),
+                   threading.Thread(target=drain, args=(proc.stderr, err), daemon=True)]
+        for reader in readers:
+            reader.start()
         try:
-            stdout, stderr = proc.communicate(timeout=timeout)
+            code = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
+            if control:
+                threading.Thread(target=proc.wait, daemon=True).start()
+                raise ToolError(f"twiggle {args[0]} did not finish within {timeout} s and is still running. "
+                                "Its result is not known yet: call twiggle_check with the same receipt "
+                                "before retrying.") from None
             try:
                 os.killpg(proc.pid, signal.SIGTERM)
-                stdout, stderr = proc.communicate(timeout=10)
-            except (subprocess.TimeoutExpired, ProcessLookupError):
+                code = proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
                 os.killpg(proc.pid, signal.SIGKILL)
-                stdout, stderr = proc.communicate()
-            return None, os.fsdecode(stdout), os.fsdecode(stderr) + f"\nstopped after {timeout} s"
-        stdout, stderr = os.fsdecode(stdout), os.fsdecode(stderr)
-        if not parse:
-            return proc.returncode, stdout, stderr
-        if proc.returncode:
-            message = stderr.strip().removeprefix("twiggle: ") or f"twiggle exited {proc.returncode}"
+                code = proc.wait()
+            except ProcessLookupError:
+                code = proc.wait()
+            code = None
+        for reader in readers:
+            reader.join()
+        return code, text(out), text(err)
+
+    def cli(self, *args, timeout=CONTROL_TIMEOUT):
+        code, stdout, stderr = self.spawn(args, timeout, control=True)
+        if code:
+            message = stderr.strip().removeprefix("twiggle: ") or f"twiggle exited {code}"
+            if "expired or different chat handle" in message:
+                message = ("this receipt does not name a current reservation: it was released, recovered "
+                           "or replaced, or it came from another clone")
             raise ToolError(message)
         try:
             return json.loads(stdout)
         except ValueError as error:
             raise ToolError("unexpected output from twiggle") from error
 
-    def root(self, arguments):
-        repo = arguments.get("repo") or self.directory
-        if not os.path.isabs(repo):
-            raise ToolError("repo must be an absolute path")
-        result = subprocess.run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                                capture_output=True, check=False)
-        if result.returncode:
-            raise ToolError("not a Git checkout: " + repo)
-        # Key leases by the shared repository so any worktree of the clone finds them.
-        return repo, os.fsdecode(result.stdout).strip()
-
-    def lease(self, arguments):
-        repo, common = self.root(arguments)
-        branch = arguments["branch"]
-        with self.lock:
-            token = self.leases.get((common, branch))
-        if not token:
-            raise ToolError(f"no workspace for {branch!r} was reserved by this server; "
-                            "use twiggle_list, or ask the user to run `twiggle recover BRANCH` in a terminal")
-        return repo, common, branch, token
+    @staticmethod
+    def receipt(arguments):
+        receipt = arguments["receipt"]
+        if not isinstance(receipt, str) or not re.fullmatch(r"@chat-[0-9a-f]{24}", receipt):
+            raise ToolError("receipt must be the value twiggle_acquire returned")
+        return receipt
 
     # -- tools --------------------------------------------------------------
 
     def twiggle_acquire(self, arguments):
-        repo, common = self.root(arguments)
         branch = arguments["branch"]
-        if branch.startswith("-"):
-            raise ToolError("branch names cannot start with '-'")
-        args = ["acquire", "--owner", self.owner, "--base", arguments.get("base") or "HEAD"]
-        if arguments.get("task"):
-            args += ["--task", arguments["task"]]
-        if arguments.get("needs"):
-            args += [f"--needs={arguments['needs']}"]
-        if arguments.get("cold"):
-            args.append("--cold")
+        if not isinstance(branch, str) or not branch or branch.startswith("-"):
+            raise ToolError("branch must be a name that does not start with '-'")
         if sum(bool(arguments.get(k)) for k in ("task", "needs", "cold")) > 1:
             raise ToolError("choose at most one of task, needs and cold")
-        result = self.cli(repo, *args, "--", branch, timeout=900)
-        with self.lock:
-            self.leases[(common, result["branch"])] = result["lease"]
-        return {"branch": result["branch"], "path": result["path"], "id": result["id"], "base": result["base"],
-                "action": result["action"], "matching_components": result.get("matching_components", []),
-                "preparation_matches": result.get("preparation_matches"),
-                "next": "Edit and test only under path. Use twiggle_run for commands that need the reservation."}
+        args = ["work", "mcp", "--parallel", "--base", arguments.get("base") or "HEAD"]
+        if arguments.get("task"):
+            args.append(f"--task={arguments['task']}")
+        if arguments.get("needs"):
+            args.append(f"--needs={arguments['needs']}")
+        if arguments.get("cold"):
+            args.append("--cold")
+        result = self.cli(*args, "--", branch)
+        return {"receipt": result["lease"], "branch": result["branch"], "path": result["path"],
+                "id": result["id"], "base": result["base"], "action": result["action"],
+                "next": "Edit and test only under path. Pass the receipt to twiggle_check, twiggle_run "
+                        "and twiggle_release. Keep it out of reports and commits."}
 
     def twiggle_check(self, arguments):
-        repo, _, _, token = self.lease(arguments)
-        return scrub(self.cli(repo, "check", token))
+        return scrub(self.cli("check", self.receipt(arguments)))
 
     def twiggle_run(self, arguments):
-        repo, _, _, token = self.lease(arguments)
+        receipt = self.receipt(arguments)
         command = arguments["command"]
-        if not command or not all(isinstance(part, str) for part in command):
+        if not isinstance(command, list) or not command or not all(isinstance(p, str) for p in command):
             raise ToolError("command must be a nonempty list of strings")
+        timeout = arguments.get("timeout") or RUN_TIMEOUT
+        if not isinstance(timeout, int) or not 1 <= timeout <= 3600:
+            raise ToolError("timeout must be from 1 to 3600 seconds")
         flags = ["--prepare"] if arguments.get("prepare") else []
-        timeout = int(arguments.get("timeout") or 600)
-        code, stdout, stderr = self.cli(repo, "run", *flags, token, "--", *command, timeout=timeout, parse=False)
-        return {"exit_code": code, "stdout": tail(stdout), "stderr": tail(stderr)}
+        code, stdout, stderr = self.spawn(["run", *flags, receipt, "--", *command], timeout, control=False)
+        return {"exit_code": code, "timed_out": code is None, "stdout": stdout, "stderr": stderr}
 
     def twiggle_release(self, arguments):
-        repo, common, branch, token = self.lease(arguments)
         try:
-            result = self.cli(repo, "release", token)
+            return scrub(self.cli("release", self.receipt(arguments)))
         except ToolError as error:
-            raise ToolError(f"{error}\nThe workspace is still reserved.") from error
-        with self.lock:
-            self.leases.pop((common, branch), None)
-        return scrub(result)
+            raise ToolError(f"{error}\nUnless the receipt is no longer current, the workspace is still "
+                            "reserved.") from error
 
     def twiggle_list(self, arguments):
-        repo, common = self.root(arguments)
-        report = self.cli(repo, "status", "--json")
-        with self.lock:
-            mine = {branch for (root, branch) in self.leases if root == common}
-        rows = [{k: row.get(k) for k in ("id", "branch", "path", "state")}
-                for row in report["worktrees"] if row.get("kind") == "pool" and row.get("branch") in mine]
-        return {"workspaces": rows, "pool": report["pool"], "pool_limit": report["pool_limit"],
+        report = self.cli("status", "--json")
+        rows = [{k: row.get(k) for k in ("id", "branch", "path", "state")} for row in report["worktrees"]
+                if row.get("kind") == "pool" and str(row.get("owner") or "").startswith("mcp:")]
+        return {"reservations": rows, "pool": report["pool"], "pool_limit": report["pool_limit"],
                 "available": report["available"], "live": report["live"], "live_limit": report["live_limit"]}
 
     def twiggle_status(self, arguments):
-        repo, _ = self.root(arguments)
-        return scrub(self.cli(repo, "status", "--json"))
+        return scrub(self.cli("status", "--json"))
 
     def twiggle_preflight(self, arguments):
-        repo, _ = self.root(arguments)
         args = ["preflight", "--json"]
         if arguments.get("needs"):
-            args += [f"--needs={arguments['needs']}"]
+            args.append(f"--needs={arguments['needs']}")
         if arguments.get("live"):
             args.append("--live")
-        return scrub(self.cli(repo, *args, "--", arguments.get("task") or ""))
+        return scrub(self.cli(*args, "--", arguments.get("task") or ""))
 
     # -- JSON-RPC -----------------------------------------------------------
 
@@ -231,6 +286,8 @@ class Server:
             result = getattr(self, name)(arguments)
         except KeyError as error:
             raise ToolError(f"missing argument {error}") from error
+        except OSError as error:
+            raise ToolError(str(error)) from error
         return {"content": [{"type": "text", "text": json.dumps(result, indent=2)}],
                 "structuredContent": result, "isError": False}
 
@@ -243,7 +300,7 @@ class Server:
                     "capabilities": {"tools": {"listChanged": False}},
                     "serverInfo": {"name": "twiggle", "version": "1"},
                     "instructions": ("Use twiggle_acquire once per independent coding task, then edit and test "
-                                     "only in the returned path. Reuse the branch for follow-ups. Release only "
+                                     "only in the returned path. Keep its receipt for follow-ups. Release only "
                                      "when the work is committed or no longer needed, and the user agrees.")}
         if method == "ping":
             return {}
@@ -261,11 +318,10 @@ class Server:
     def respond(self, message):
         ident = message.get("id")
         try:
-            result = self.handle(message)
-            reply = {"jsonrpc": "2.0", "id": ident, "result": result}
+            reply = {"jsonrpc": "2.0", "id": ident, "result": self.handle(message)}
         except LookupError as error:
             reply = {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": f"unknown method {error}"}}
-        except Exception as error:  # Keep serving: one failed call must not end the session.
+        except Exception as error:  # noqa: BLE001 -- answer every request; one bug must not hang the client.
             reply = {"jsonrpc": "2.0", "id": ident, "error": {"code": -32603, "message": str(error)}}
         if ident is not None:
             self.send(reply)
@@ -290,7 +346,7 @@ class Server:
             if not isinstance(message, dict):
                 self.send({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}})
                 continue
-            if message.get("method") in ("tools/call",):
+            if message.get("method") == "tools/call":
                 # Long commands must not block pings or other workspaces.
                 worker = threading.Thread(target=self.respond, args=(message,), daemon=True)
                 worker.start()

@@ -51,9 +51,10 @@ and exit. For scripts use `status --json` or `doctor --json`.
 
 ## MCP server
 
-`twiggle mcp` (or `twiggle -C "$repo" mcp`) serves Twiggle to any
+`twiggle mcp` (or `twiggle -C "$repo" mcp`) serves one project to any
 [Model Context Protocol](https://modelcontextprotocol.io) client over stdio.
-Register it once per client, from the project or with `-C`:
+Start it in the clone's primary checkout, after `twiggle enable`, and
+register it once per client:
 
 ```sh
 claude mcp add twiggle -- twiggle mcp
@@ -62,20 +63,28 @@ codex mcp add twiggle -- twiggle mcp
 
 | Tool | Behavior |
 | --- | --- |
-| `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`). Starts from local `HEAD` by default. Returns `branch`, `path`, `id`, `base` and setup matches. |
-| `twiggle_check` | Verify a reservation made by this server. |
-| `twiggle_run` | Run one argv command in the workspace (no shell). Returns `exit_code`, `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s. |
-| `twiggle_release` | Return a clean, idle workspace. Refusals leave it reserved. |
-| `twiggle_list` | This server's reservations plus pool and live capacity. |
+| `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`) through the same path as `work`. Starts from local `HEAD` by default. Returns a `receipt`, plus `branch`, `path`, `id` and `base`. |
+| `twiggle_check` | Verify a reservation by `receipt`. |
+| `twiggle_run` | Run one argv command in the workspace (no shell). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command is stopped. |
+| `twiggle_release` | Return a clean, idle workspace by `receipt`. Refusals leave it reserved. |
+| `twiggle_list` | MCP reservations in this clone, without receipts, plus pool and live capacity. |
 | `twiggle_status` / `twiggle_preflight` | Read-only reports, as `status --json` and `preflight --json`. |
 
-Each call runs the regular CLI, so every lock, ownership check and refusal
-still applies. Tools take an optional absolute `repo`; the default is the
-directory the server started in. Private leases never leave the server
-process: tools address a workspace by branch, and only reservations this
-server made can be checked, run or released through it. If the client
-restarts, its drafts stay reserved; release a finished one with
-`twiggle recover BRANCH` in a terminal.
+Every call runs the regular CLI with the chat rules of `work`: the clone
+must be enabled, the server must run in the primary checkout, and it
+refuses inside a Twiggle-launched session. Reservations are bound to a
+private per-clone key (`.git/twiggle-mcp.key`, owner-only) the way a chat's
+are bound to its session ID. The receipt is an HMAC of the private lease
+under that key, so the server keeps no state: after a restart or crash
+the same receipt still works, and once the reservation is released or
+its slot reused, it no longer does. A branch name never grants access.
+Keep receipts out of reports and commits.
+
+If a control command (reserve, check, release) takes longer than five
+minutes, the tool reports that its result is unknown and leaves it
+running rather than interrupt a transition. Check with the same receipt
+before retrying. If the chat that held a receipt is gone, close its
+writers and run `twiggle recover BRANCH` in a terminal.
 
 ## Chat setup
 
@@ -83,8 +92,8 @@ restarts, its drafts stay reserved; release a finished one with
 | --- | --- |
 | `setup` | Link this skill and install a marked, conditional block in [personal instructions](agent-launchers.md#use-an-existing-chat). Updates an intact earlier rule in place. Refuses edited blocks. Safe to repeat. |
 | `setup --check` | Read-only. Prints `Ready`, `Update` (older rule) or `Absent` per destination; exits 1 if incomplete, outdated or conflicting. |
-| `setup --remove` | Unlink matching skill symlinks and remove intact rule blocks. Conflicting links or edited blocks require manual review. Also removes Twiggle's Claude Code allow rules, if present. |
-| `setup --permissions` | Opt in to [Claude Code allow rules](agent-launchers.md#claude-code-permissions) for the read-only check and lease commands, so a chat doesn't stop at each prompt. Other settings are kept. Never allows `run`, `recover`, `gc`, `setup` or `enable`. |
+| `setup --remove` | Unlink matching skill symlinks and remove intact rule blocks. Conflicting links or edited blocks require manual review. Also removes the Claude Code allow rules Twiggle added, keeping any you wrote yourself. |
+| `setup --permissions` | Opt in to [Claude Code allow rules](agent-launchers.md#claude-code-permissions) for the read-only check and lease commands, so a chat doesn't stop at each prompt. Other settings are kept, and the rules it added are recorded under `~/.local/state/twiggle`. Never allows `run`, `recover`, `gc`, `setup` or `enable`. |
 | `enable` / `disable` | Set `twiggle.enabled` in local Git config for this clone and its worktrees. Returns `enabled`, `scope` and `root`. Existing reservations survive. |
 | `align show` / `align set NAME...` / `align remove` | Inspect, replace or remove the clone's [Python alignment](#python-alignment). Independent of chat routing. |
 | `work HOST BRANCH [--parallel] [--compact] [--explain] [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, starting at **local HEAD** by default. `--parallel` permits independent tasks in one identified chat and implies `--compact`. No host launch, fetch or dependency install. |

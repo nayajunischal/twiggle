@@ -72,8 +72,16 @@ def endpoint(hexaddr):
     return ("*" if host in ("0.0.0.0", "::") else host), int(port, 16)
 
 
+GONE = (FileNotFoundError, ProcessLookupError)  # The process or descriptor exited mid-scan.
+
+
 def proc_listeners():
-    """Same result as the lsof scan: this user's TCP listeners and their working directories."""
+    """Same result as the lsof scan: this user's TCP listeners and their working
+    directories. Returns None when the result could clear a checkout wrongly:
+    a listener's directory cannot be read, or one of this user's processes
+    cannot be inspected while some listener has no known owner. A socket
+    whose owner is outside this PID namespace, with every visible process
+    inspected, has no directory for either scanner; like lsof, the scan omits it."""
     uid = os.getuid()
     inodes = {}
     for table in PROC_NET:
@@ -81,8 +89,8 @@ def proc_listeners():
             lines = table.read_text().splitlines()[1:]
         except FileNotFoundError:
             continue
-        except OSError as error:
-            raise Refused("listener table unavailable") from error
+        except OSError:
+            return None
         for line in lines:
             row = line.split()
             if len(row) > 9 and row[3] == "0A" and row[7] == str(uid) and row[9] != "0":
@@ -90,6 +98,7 @@ def proc_listeners():
     sockets, dirs = {}, {}
     if not inodes:
         return sockets, dirs
+    seen, uninspected = set(), False
     for name in os.listdir("/proc"):
         if not name.isdecimal():
             continue
@@ -98,29 +107,46 @@ def proc_listeners():
             if os.stat(base).st_uid != uid:
                 continue
             descriptors = os.listdir(base + "/fd")
+        except GONE:
+            continue
         except OSError:
-            continue  # Exited, or not ours to inspect.
+            uninspected = True
+            continue
         pid = int(name)
         for fd in descriptors:
             try:
                 target = os.readlink(f"{base}/fd/{fd}")
+            except GONE:
+                continue
             except OSError:
+                uninspected = True
                 continue
             if target in inodes:
+                seen.add(target)
                 sockets.setdefault(pid, set()).add(inodes[target])
         if pid in sockets:
             try:
                 cwd = os.readlink(base + "/cwd")
-            except OSError:
+            except GONE:
+                del sockets[pid]  # Exited: its listener closed with it.
                 continue
-            if cwd.startswith("/"):
-                dirs[pid] = Path(cwd)
+            except OSError:
+                return None  # A known listener in an unknown directory.
+            if not cwd.startswith("/"):
+                return None
+            dirs[pid] = Path(cwd)
+    if uninspected and seen != set(inodes):
+        return None  # An unreadable process may own an unattributed listener.
     return sockets, dirs
 
 
 def listeners():
     if proc_available():
-        return proc_listeners()
+        result = proc_listeners()
+        if result is not None:
+            return result
+        if not shutil.which("lsof"):
+            raise Refused("listener scan incomplete; some processes could not be inspected")
     sockets = {}
     raw = probe("lsof", "-nP", "-a", "-u", str(os.getuid()), "-iTCP", "-sTCP:LISTEN", "-F0pn", empty=True)
     for pid, endpoint in fields(raw):

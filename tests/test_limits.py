@@ -1,8 +1,10 @@
 """Clone-local capacity comes from Git config, within safe bounds."""
 
+import fcntl
+import sys
 import unittest
 
-from test_twiggle import RepoCase
+from test_twiggle import CLI, RepoCase
 
 
 class Limits(RepoCase):
@@ -31,6 +33,47 @@ class Limits(RepoCase):
     def test_prewarm_count_follows_the_pool_limit(self):
         self.git("config", "twiggle.poolLimit", "2")
         self.cli("prewarm", "--base", "HEAD", "--count", "3", error="pool limit (2)")
+
+    def test_lowering_the_live_limit_counts_permits_held_above_it(self):
+        task = self.acquire("live", "--cold")
+        self.git("config", "twiggle.liveLimit", "3")
+        quick = ["run", "--live", task["lease"], "--", sys.executable, "-c", "pass"]
+        self.cli(*quick)
+        lock = open(self.repo / ".git/twiggle/live-3.lock", "a")
+        fcntl.flock(lock, fcntl.LOCK_EX)  # Work admitted under the old limit keeps running.
+        try:
+            self.git("config", "twiggle.liveLimit", "1")
+            self.cli(*quick, error="all live slots are busy")
+            self.cli("run", "--live", "--wait", "1", task["lease"], "--", sys.executable, "-c", "pass",
+                     error="timed out waiting for a live permit")
+            self.assertEqual(self.cli("status", "--json")["live_limit"], 1)
+        finally:
+            lock.close()
+        self.cli(*quick)
+        self.cli("run", "--live", "--wait", "5", task["lease"], "--", sys.executable, "-c", "pass")
+
+
+class IdleBudget(unittest.TestCase):
+    def test_pressure_caps_holds_even_when_the_limit_is_already_low(self):
+        sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
+        from unittest.mock import patch
+
+        import services
+        def sweep_limits(memory):
+            calls = []
+            # A configured limit of one already equals the reduced schedule.
+            signals = {"memory": memory, "cpu": False, "disk": False}
+            with patch.object(services, "report", return_value={"pools": {"redis": {
+                        "users": [], "pending": False, "launches": 3, "idle_s": 30}}}), \
+                    patch.object(services, "budget", return_value={"pressure": signals, "scheduled_limit": 1}), \
+                    patch.object(services, "incoming_batch", return_value=False), \
+                    patch.object(services, "Pool") as pool, patch.object(services, "endpoint"):
+                pool.return_value.state = {"launches": 3}
+                pool.return_value.sweep.side_effect = lambda idle_limit: calls.append(idle_limit)
+                services.expire_idle(type("Reg", (), {"root": "."})(), 60)
+            return calls
+        self.assertEqual(sweep_limits(True), [5])
+        self.assertEqual(sweep_limits(False), [])  # 30 s idle is within the 60 s window.
 
 
 if __name__ == "__main__":

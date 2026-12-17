@@ -38,18 +38,24 @@ def queue(reg, prune=False):
 
 
 def permit(reg, limit):
-    # Existing foreground children may occupy any permit, including number three.
+    """Count every held permit, even above a lowered limit, but hand out only
+    permits within the configured range. Running work is never preempted."""
     free = None
     busy = 0
-    for number in range(1, live_limit(reg.root) + 1):
-        lock = reserve(reg.home / f"live-{number}.lock")
+    capacity = live_limit(reg.root)
+    for number in range(1, LIVE_MAX + 1):
+        path = reg.home / f"live-{number}.lock"
+        if number > capacity:
+            busy += reg.held(path) if path.exists() else 0
+            continue
+        lock = reserve(path)
         if not lock:
             busy += 1
         elif free:
             lock.close()
         else:
             free = number, lock
-    if free and busy >= limit:
+    if free and busy >= min(limit, capacity):
         free[1].close()
         return None
     return free
@@ -97,7 +103,7 @@ def admit(reg, stack, key, token, wait, priority):
                         reg.find_lease(token)  # Recheck Git ownership after any wait.
                         return number, lock
                 if not wait:
-                    raise Refused("all three live slots are busy or queued; retry with --wait SECONDS")
+                    raise Refused("all live slots are busy or queued; retry with --wait SECONDS")
             if sample:
                 limit = budget(reg.root)["scheduled_limit"]
                 refresh = time.monotonic() + 2

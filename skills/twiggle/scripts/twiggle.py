@@ -846,7 +846,7 @@ def main():
     recovery = commands.add_parser("recover", help="interactively release a closed chat's lost reservation")
     recovery.add_argument("branch", nargs="?", help="exact task branch; required for multiple reservations")
     work = commands.add_parser("work", help="reserve a workspace for an existing chat in an enabled clone")
-    work.add_argument("host", choices=agents.HOSTS)
+    work.add_argument("host", choices=(*agents.HOSTS, "mcp"))
     work.add_argument("branch", help="new task branch")
     work.add_argument("--base", default="HEAD", help="local starting revision (default: HEAD)")
     work.add_argument("--task", help="short non-sensitive setup hint")

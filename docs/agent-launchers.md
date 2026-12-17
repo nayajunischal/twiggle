@@ -39,8 +39,9 @@ for the `twiggle.enabled` check and `twiggle current`, `work`, `check`,
 `release`, `status`, `doctor`, `preflight` and `help`. Other settings stay
 as they are. It never allows `twiggle run`, `recover`, `gc`, `setup` or
 `enable`, so project commands and tests still need your approval, as does
-the first access to the sibling worktree folder. `twiggle setup --remove`
-takes the rules out again.
+the first access to the sibling worktree folder. Twiggle records which
+rules it added; `twiggle setup --remove` takes out only those and keeps
+any you wrote yourself.
 
 Prefer tools to shell commands? Register the [MCP server](cli.md#mcp-server)
 with `claude mcp add twiggle -- twiggle mcp`. Its tools use Claude Code's

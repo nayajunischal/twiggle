@@ -662,7 +662,11 @@ terminal holds no registry lock while waiting for input.
 After the registry snapshot, [process observation](../skills/twiggle/scripts/processes.py)
 finds current-user TCP listeners and their working directories. Linux reads
 `/proc/net/tcp{,6}` and each process's descriptors directly, about ten times
-faster than `lsof`, which remains the macOS and fallback scanner.
+faster than `lsof`, which remains the macOS and fallback scanner. The
+`/proc` result is used only when it is complete: if a listener's directory
+cannot be read, or an uninspectable process of the same user could own a
+listener with no known owner, the scan falls back to `lsof`, or reports an
+incomplete scan, which blocks the switch, when `lsof` is missing.
 It matches the closest checkout ancestor, including primary and external
 worktrees. `ps` supplies executable names, ancestry, elapsed time, CPU and RSS.
 A supervised group must match a held launch, its leader and guardian parent.

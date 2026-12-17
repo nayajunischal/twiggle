@@ -16,7 +16,10 @@ from discovery import Refused, git
 SKILL = Path(__file__).resolve().parents[1]
 KEY = "twiggle.enabled"
 SESSION_VARS = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID",
-                "codex-app": "CODEX_THREAD_ID", "opencode": "OPENCODE_SESSION_ID"}
+                "codex-app": "CODEX_THREAD_ID", "opencode": "OPENCODE_SESSION_ID",
+                # Set only by `twiggle mcp` for its own child commands: a private per-clone key.
+                "mcp": "TWIGGLE_MCP_IDENTITY"}
+WORK_HOSTS = (*HOSTS, "mcp")
 BEGIN = b"<!-- twiggle:begin -->"
 END = b"<!-- twiggle:end -->"
 # Keep the previous bytes intact: only an unedited block is safe to upgrade.
@@ -87,8 +90,9 @@ def identity(host=None):
     if host and SESSION_VARS[host] != name:
         return None
     value = os.environ[name]
-    pattern = (r"ses_[a-zA-Z0-9_-]{16,128}" if name == "OPENCODE_SESSION_ID" else
-               r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+    pattern = {"OPENCODE_SESSION_ID": r"ses_[a-zA-Z0-9_-]{16,128}",
+               "TWIGGLE_MCP_IDENTITY": r"[0-9a-f]{64}"}.get(
+        name, r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
     if re.fullmatch(pattern, value):
         return f"{name}:{value}".encode()
     return None
@@ -194,7 +198,7 @@ def recover(reg, branch, release):
         # Older work entries have no chat field. Only admit the original work
         # owner format; a matching label alone is never release authorization.
         if (slot.get("source", "work") != "work" or slot.get("agent") or slot.get("borrowed")
-                or host not in HOSTS or not re.fullmatch(r"[0-9a-f]{8}", suffix)):
+                or host not in WORK_HOSTS or not re.fullmatch(r"[0-9a-f]{8}", suffix)):
             raise Refused("recovery is only for chat reservations created by work")
         token = slot["lease"]
         if reg.find_lease(token)[0] != key or reg.host_busy(key) or reg.busy(key):
@@ -260,6 +264,11 @@ def claude_settings():
     return Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json"
 
 
+def permission_state():
+    base = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state")
+    return base / "twiggle" / "claude-permissions.json"
+
+
 def read_settings(path):
     if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_nlink != 1)):
         raise Refused(f"expected a regular Claude Code settings file: {path}")
@@ -268,39 +277,78 @@ def read_settings(path):
         data = json.loads(original) if original.strip() else {}
     except ValueError as error:
         raise Refused(f"Claude Code settings are not valid JSON; fix {path} first") from error
-    allow = data.get("permissions", {}).get("allow", []) if isinstance(data, dict) else None
-    if not isinstance(data.get("permissions", {}) if isinstance(data, dict) else None, dict) or \
-            not isinstance(allow, list):
+    # Validate each level before reading the next one.
+    permissions = data.get("permissions", {}) if isinstance(data, dict) else None
+    allow = permissions.get("allow", []) if isinstance(permissions, dict) else None
+    if not isinstance(allow, list) or not all(isinstance(rule, str) for rule in allow):
         raise Refused(f"unexpected permissions layout in {path}; review it first")
     return original, data
 
 
+def read_state(settings):
+    """Rules Twiggle itself added to this settings file, and nothing else."""
+    path = permission_state()
+    try:
+        state = json.loads(path.read_text())
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as error:
+        raise Refused(f"unreadable Twiggle permission record: {path}") from error
+    if not isinstance(state, dict) or state.get("settings") != str(settings):
+        return []
+    return [rule for rule in state.get("added", []) if rule in CLAUDE_RULES]
+
+
+def write_state(settings, added):
+    path = permission_state()
+    if not added:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as stream:
+        json.dump({"settings": str(settings), "added": added}, stream)
+    os.replace(stream.name, path)
+
+
+def write_settings(path, original, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            stream.write((json.dumps(data, indent=2) + "\n").encode())
+            stream.flush()
+            if read_settings(path)[0] != original:
+                raise Refused(f"settings changed during setup; retry: {path}")
+            temp.chmod(path.stat().st_mode & 0o777 if path.exists() else 0o600)
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
 def permissions(*, check=False, remove=False):
-    """Add or remove only Twiggle's exact allow rules. Other settings are kept as they are."""
+    """Add Twiggle's exact allow rules, or remove only the ones it added.
+    Returns (settings path, complete, opted in)."""
     path = claude_settings()
     original, data = read_settings(path)
     allow = data.get("permissions", {}).get("allow", [])
-    if remove:
-        updated = [rule for rule in allow if rule not in CLAUDE_RULES]
-    else:
-        updated = allow + [rule for rule in CLAUDE_RULES if rule not in allow]
-    if not check and updated != allow:
-        data.setdefault("permissions", {})["allow"] = updated
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-            temp = Path(stream.name)
-            try:
-                stream.write((json.dumps(data, indent=2) + "\n").encode())
-                stream.flush()
-                if read_settings(path)[0] != original:
-                    raise Refused(f"settings changed during setup; retry: {path}")
-                temp.chmod(path.stat().st_mode & 0o777 if path.exists() else 0o600)
-                os.replace(temp, path)
-            finally:
-                temp.unlink(missing_ok=True)
-        allow = updated
-    present = [rule in allow for rule in CLAUDE_RULES]
-    return str(path), all(present), any(present)
+    added = read_state(path)
+    if not check:
+        if remove:
+            updated = [rule for rule in allow if rule not in added]
+            added = []
+        else:
+            new = [rule for rule in CLAUDE_RULES if rule not in allow]
+            added = [rule for rule in CLAUDE_RULES if rule in set(added) | set(new)]
+            updated = allow + new
+            write_state(path, added)  # Record intent first; removal tolerates absent rules.
+        if updated != allow:
+            data.setdefault("permissions", {})["allow"] = updated
+            write_settings(path, original, data)
+            allow = updated
+        if remove:
+            write_state(path, added)
+    opted_in = bool(read_state(path))
+    return str(path), all(rule in allow for rule in CLAUDE_RULES), opted_in
 
 
 def setup(*, check=False, remove=False, allow=False):
@@ -333,12 +381,12 @@ def setup(*, check=False, remove=False, allow=False):
         content = instruction(path)
         result[str(path)] = None if PREVIOUS_RULE in content else RULE in content
     try:
-        settings, complete, partial = permissions(check=check or not (allow or remove), remove=remove)
+        settings, complete, opted_in = permissions(check=check or not (allow or remove), remove=remove)
     except Refused:
         if allow:
             raise
     else:
         # Report Claude Code permissions only once the user has opted in.
-        if allow or partial:
-            result[settings] = None if partial and not complete else complete
+        if allow or opted_in:
+            result[settings] = complete
     return result

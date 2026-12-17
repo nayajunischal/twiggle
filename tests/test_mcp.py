@@ -1,22 +1,30 @@
-"""The MCP server speaks JSON-RPC over stdio and never reveals private leases."""
+"""The MCP server speaks JSON-RPC over stdio, survives restarts through receipts
+bound to a private clone key, and never treats a branch name as ownership."""
 
+import fcntl
 import json
+import os
 import subprocess
+import sys
+import time
 import unittest
 
 from test_twiggle import CLI, RepoCase
 
+sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
+import mcp_server  # noqa: E402
 
-class McpServer(RepoCase):
-    def setUp(self):
-        super().setUp()
-        self.proc = subprocess.Popen([CLI, "-C", self.repo, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     env=self.env, text=True)
-        self.addCleanup(self.close)
+
+class Client:
+    def __init__(self, case, cwd=None, env=None):
+        self.proc = subprocess.Popen([CLI, "mcp"], cwd=cwd or case.repo, stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, env=env or case.env, text=True)
+        self.case = case
         self.next_id = 0
+        case.addCleanup(self.close)
         reply = self.rpc("initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
                                         "clientInfo": {"name": "test", "version": "0"}})
-        self.assertEqual(reply["result"]["protocolVersion"], "2025-03-26")
+        case.assertEqual(reply["result"]["protocolVersion"], "2025-03-26")
         self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     def close(self):
@@ -24,6 +32,10 @@ class McpServer(RepoCase):
             self.proc.stdin.close()
             self.proc.wait(timeout=30)
         self.proc.stdout.close()
+
+    def kill(self):
+        self.proc.kill()
+        self.proc.wait()
 
     def send(self, message):
         self.proc.stdin.write(json.dumps(message) + "\n")
@@ -33,61 +45,195 @@ class McpServer(RepoCase):
         self.next_id += 1
         self.send({"jsonrpc": "2.0", "id": self.next_id, "method": method, "params": params or {}})
         reply = json.loads(self.proc.stdout.readline())
-        self.assertEqual(reply["id"], self.next_id)
+        self.case.assertEqual(reply["id"], self.next_id)
         return reply
 
     def tool(self, name, error=None, **arguments):
         result = self.rpc("tools/call", {"name": name, "arguments": arguments})["result"]
         text = result["content"][0]["text"]
         if error:
-            self.assertTrue(result["isError"], text)
-            self.assertIn(error, text)
+            self.case.assertTrue(result["isError"], text)
+            self.case.assertIn(error, text)
             return None
-        self.assertFalse(result["isError"], text)
+        self.case.assertFalse(result["isError"], text)
         return result["structuredContent"]
 
-    def test_lifecycle_by_branch_without_exposing_the_lease(self):
-        names = [tool["name"] for tool in self.rpc("tools/list")["result"]["tools"]]
-        self.assertIn("twiggle_acquire", names)
-        task = self.tool("twiggle_acquire", branch="task/one", cold=True)
-        self.assertEqual(task["branch"], "task/one")
-        registry = json.loads((self.repo / ".git/twiggle/registry.json").read_text())
-        lease = registry["slots"][task["id"]]["lease"]
-        self.assertNotIn(lease, json.dumps(task))
-        checked = self.tool("twiggle_check", branch="task/one")
-        self.assertEqual(checked["path"], task["path"])
-        self.assertNotIn(lease, json.dumps(checked))
-        self.assertNotIn(lease, json.dumps(self.tool("twiggle_status")))
 
+STALE = "does not name a current reservation"
+
+
+class McpServer(RepoCase):
+    def setUp(self):
+        super().setUp()
+        for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID", "TWIGGLE_SESSION",
+                     "TWIGGLE_MCP_IDENTITY"):
+            self.env.pop(name, None)
+        self.cli("enable")
+
+    def lease_of(self, slot_id):
+        return json.loads((self.repo / ".git/twiggle/registry.json").read_text())["slots"][slot_id]["lease"]
+
+    def test_lifecycle_by_receipt_without_exposing_the_lease(self):
+        client = Client(self)
+        names = [tool["name"] for tool in client.rpc("tools/list")["result"]["tools"]]
+        self.assertIn("twiggle_acquire", names)
+        task = client.tool("twiggle_acquire", branch="task/one", cold=True)
+        receipt = task["receipt"]
+        lease = self.lease_of(task["id"])
+        self.assertRegex(receipt, r"^@chat-[0-9a-f]{24}$")
+        self.assertNotIn(lease, json.dumps(task))
+        self.assertEqual(client.tool("twiggle_check", receipt=receipt)["path"], task["path"])
+        self.assertNotIn(lease, json.dumps(client.tool("twiggle_status")))
+        key = self.repo / ".git/twiggle-mcp.key"
+        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+
+        (self.repo.parent / "outside").write_text("x")
         with open(f"{task['path']}/new.txt", "w") as stream:
             stream.write("draft\n")
-        self.tool("twiggle_release", branch="task/one", error="still reserved")
-        ran = self.tool("twiggle_run", branch="task/one", command=["git", "status", "--porcelain"])
-        self.assertEqual((ran["exit_code"], ran["stdout"]), (0, "?? new.txt\n"))
-        self.tool("twiggle_run", branch="task/one", command=["git", "add", "new.txt"])
-        self.tool("twiggle_run", branch="task/one", command=["git", "commit", "-qm", "draft"])
-        listed = self.tool("twiggle_list")
-        self.assertEqual([row["branch"] for row in listed["workspaces"]], ["task/one"])
-        self.assertEqual(self.tool("twiggle_release", branch="task/one")["action"], "released")
+        client.tool("twiggle_release", receipt=receipt, error="still reserved")
+        ran = client.tool("twiggle_run", receipt=receipt, command=["git", "status", "--porcelain"])
+        self.assertEqual((ran["exit_code"], ran["stdout"], ran["timed_out"]), (0, "?? new.txt\n", False))
+        client.tool("twiggle_run", receipt=receipt, command=["git", "add", "new.txt"])
+        client.tool("twiggle_run", receipt=receipt, command=["git", "commit", "-qm", "draft"])
+        listed = client.tool("twiggle_list")
+        self.assertEqual([row["branch"] for row in listed["reservations"]], ["task/one"])
+        self.assertNotIn(receipt, json.dumps(listed))
+        self.assertEqual(client.tool("twiggle_release", receipt=receipt)["action"], "released")
         self.assertEqual(self.git("show", "task/one:new.txt"), "draft")
-        self.tool("twiggle_check", branch="task/one", error="was reserved by this server")
+        client.tool("twiggle_check", receipt=receipt, error=STALE)
 
-    def test_only_own_reservations_are_actionable(self):
+    def test_restart_and_abrupt_exit_keep_drafts_reachable_by_receipt(self):
+        first = Client(self)
+        task = first.tool("twiggle_acquire", branch="task/draft", cold=True)
+        first.close()
+        second = Client(self)  # Normal restart.
+        self.assertEqual(second.tool("twiggle_check", receipt=task["receipt"])["branch"], "task/draft")
+        with open(f"{task['path']}/draft.txt", "w") as stream:
+            stream.write("keep me\n")
+        second.kill()  # Abrupt exit with a retained draft.
+        third = Client(self)
+        third.tool("twiggle_release", receipt=task["receipt"], error="changes")
+        self.assertEqual(open(f"{task['path']}/draft.txt").read(), "keep me\n")
+        os.remove(f"{task['path']}/draft.txt")
+        self.assertEqual(third.tool("twiggle_release", receipt=task["receipt"])["action"], "released")
+
+    def test_branch_names_and_stale_or_foreign_receipts_confer_nothing(self):
+        client = Client(self)
         other = self.acquire("task/other")
-        self.tool("twiggle_release", branch="task/other", error="was reserved by this server")
-        self.tool("twiggle_run", branch="task/other", command=["true"], error="was reserved by this server")
+        client.tool("twiggle_release", branch="task/other", error="missing argument")
+        for receipt in ("@chat-" + "0" * 24, other["lease"], "task/other"):
+            client.tool("twiggle_release", receipt=receipt, error="receipt")
         self.assertEqual(self.cli("check", other["lease"])["branch"], "task/other")
-        self.tool("twiggle_acquire", branch="--upload-pack=x", error="cannot start with '-'")
-        self.tool("twiggle_acquire", branch="task/x", repo="relative", error="absolute path")
+        self.cli("release", other["lease"])
+        # A chat's own session cannot use an MCP receipt, and vice versa.
+        task = client.tool("twiggle_acquire", branch="task/mine", cold=True)
+        env = dict(self.env, CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555")
+        result = subprocess.run([CLI, "-C", self.repo, "check", task["receipt"]], env=env,
+                                capture_output=True, text=True, check=False)
+        self.assertIn("different chat handle", result.stderr)
+        # Stale after release and reuse of the same slot.
+        client.tool("twiggle_release", receipt=task["receipt"])
+        again = client.tool("twiggle_acquire", branch="task/again", cold=True)
+        self.assertEqual(again["id"], task["id"])
+        client.tool("twiggle_check", receipt=task["receipt"], error=STALE)
+        client.tool("twiggle_acquire", branch="--upload-pack=x", error="start with '-'")
+
+    def test_another_clone_cannot_use_a_receipt(self):
+        task = Client(self).tool("twiggle_acquire", branch="task/here", cold=True)
+        other = self.repo.parent / "other clone"
+        subprocess.run(["git", "clone", "-q", self.repo, other], env=self.env, check=True)
+        subprocess.run([CLI, "-C", other, "enable"], env=self.env, check=True, capture_output=True)
+        Client(self, cwd=other).tool("twiggle_check", receipt=task["receipt"], error=STALE)
+
+    def test_boundaries_match_the_chat_path(self):
+        self.cli("disable")
+        Client(self).tool("twiggle_acquire", branch="task/off", error="off for this clone")
+        self.cli("enable")
+        linked = self.repo.parent / "linked"
+        self.git("worktree", "add", "-q", "-b", "linked", linked)
+        Client(self, cwd=linked).tool("twiggle_acquire", branch="task/linked", error="primary checkout")
+        nested = Client(self, env=dict(self.env, TWIGGLE_SESSION="@0123456789abcdef"))
+        nested.tool("twiggle_acquire", branch="task/nested", error="already launched")
 
     def test_protocol_errors_keep_the_session_alive(self):
-        self.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {}})
-        self.assertEqual(self.rpc("nope")["error"]["code"], -32601)
-        self.proc.stdin.write("not json\n")
-        self.proc.stdin.flush()
-        self.assertEqual(json.loads(self.proc.stdout.readline())["error"]["code"], -32700)
-        self.assertEqual(self.rpc("ping")["result"], {})
-        self.tool("missing_tool", error="unknown tool")
+        client = Client(self)
+        client.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {}})
+        self.assertEqual(client.rpc("nope")["error"]["code"], -32601)
+        client.proc.stdin.write("not json\n")
+        client.proc.stdin.flush()
+        self.assertEqual(json.loads(client.proc.stdout.readline())["error"]["code"], -32700)
+        self.assertEqual(client.rpc("ping")["result"], {})
+        client.tool("missing_tool", error="unknown tool")
+        client.tool("twiggle_check", receipt="../registry", error="receipt must be")
+
+
+class McpInProcess(RepoCase):
+    """Timeouts and output limits, exercised against the real CLI."""
+
+    def setUp(self):
+        super().setUp()
+        for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID", "TWIGGLE_SESSION"):
+            self.env.pop(name, None)
+        self.cli("enable")
+        saved = dict(os.environ)
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(saved)))
+        os.environ.clear()
+        os.environ.update(self.env)
+        self.server = mcp_server.Server(str(self.repo))
+        self.task = self.server.twiggle_acquire({"branch": "task/slow", "cold": True})
+
+    def call(self, name, **arguments):
+        return self.server.call(name, arguments)["structuredContent"]
+
+    def hold_registry(self):
+        stream = open(self.repo / ".git/twiggle/registry.lock", "a")
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        return stream
+
+    def wait_for(self, predicate):
+        deadline = time.monotonic() + 20
+        while not predicate():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.1)
+
+    def test_timeout_before_release_keeps_the_receipt_valid(self):
+        receipt = self.task["receipt"]
+        with open(f"{self.task['path']}/draft.txt", "w") as stream:
+            stream.write("x")
+        lock = self.hold_registry()
+        with self.assertRaisesRegex(mcp_server.ToolError, "did not finish within 1 s"):
+            self.server.cli("release", receipt, timeout=1)
+        lock.close()  # The background release now proceeds and refuses the draft.
+        time.sleep(2)
+        self.assertEqual(self.call("twiggle_check", receipt=receipt)["branch"], "task/slow")
+
+    def test_timeout_after_which_release_completes_is_reported_not_assumed(self):
+        receipt = self.task["receipt"]
+        lock = self.hold_registry()
+        with self.assertRaisesRegex(mcp_server.ToolError, "twiggle_check with the same receipt"):
+            self.server.cli("release", receipt, timeout=1)
+        lock.close()
+
+        def released():
+            try:
+                self.server.cli("check", receipt)
+            except mcp_server.ToolError as error:
+                return STALE in str(error)  # Mid-transition reports are transient.
+            return False
+        self.wait_for(released)
+        self.assertEqual(self.cli("status", "--json")["available"], 1)
+
+    def test_run_timeout_stops_the_command_and_output_is_bounded(self):
+        receipt = self.task["receipt"]
+        noisy = self.call("twiggle_run", receipt=receipt,
+                          command=[sys.executable, "-c", "import sys; sys.stdout.write('x' * 3_000_000 + 'END')"])
+        self.assertEqual(noisy["exit_code"], 0)
+        self.assertTrue(noisy["stdout"].endswith("END"))
+        self.assertLessEqual(len(noisy["stdout"]), mcp_server.OUTPUT_LIMIT + 1)
+        slow = self.call("twiggle_run", receipt=receipt, timeout=1,
+                         command=[sys.executable, "-c", "import time; time.sleep(60)"])
+        self.assertEqual((slow["exit_code"], slow["timed_out"]), (None, True))
+        self.assertEqual(self.call("twiggle_check", receipt=receipt)["running"], False)
 
 
 if __name__ == "__main__":

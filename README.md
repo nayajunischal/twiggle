@@ -70,8 +70,8 @@ Using Claude Code? `twiggle setup --permissions` also approves Twiggle's
 read-only and reservation commands, so chats don't stop at each prompt.
 Project commands still ask. [Details](docs/agent-launchers.md#claude-code-permissions).
 
-**Prefer tools?** Any MCP client can use Twiggle directly. Workspaces are
-addressed by branch and private handles never reach the chat:
+**Prefer tools?** Any MCP client can use Twiggle directly. Each task gets
+a receipt that keeps working after a client restart:
 
 ```sh
 claude mcp add twiggle -- twiggle mcp

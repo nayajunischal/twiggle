@@ -19,9 +19,9 @@ Pass `-C "/absolute/path/to/repo"` **before** the command. Use `status --json`
 for a machine-readable summary and `doctor --json` for prerequisite checks
 with tool paths. Plain `doctor` prints a short human-readable report. `run`
 forwards program output or returns JSON when reusing an existing live preview.
-If `twiggle_*` MCP tools are available, they cover `work`-style reservation,
-`check`, `run` and `release` by branch name and keep leases out of the chat;
-the same rules apply.
+If `twiggle_*` MCP tools are available, they cover `work`, `check`, `run`
+and `release`. Keep each task's receipt private, like a lease; the same
+rules apply.
 To diagnose latency, put `--timings` before the command. Compare the
 `twiggle-timing:` JSON on stderr with wall time. Child events can overlap.
 Keep the full stderr private; it may include a handle or host output.

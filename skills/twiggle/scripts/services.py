@@ -16,7 +16,6 @@ from contextlib import contextmanager
 
 from discovery import Refused
 from orchestration import budget, idle_budget, incoming_batch
-from policy import live_limit
 from registry import reserve, write_json
 
 IMAGES = {"postgres": "postgres:17-bookworm", "redis": "redis:7-alpine"}
@@ -281,7 +280,9 @@ def expire_idle(reg, maximum):
     idle = {kind: row for kind, row in report(reg)["pools"].items() if not row["users"] and not row["pending"]}
     if not idle:
         return
-    constrained = budget(reg.root)["scheduled_limit"] < live_limit(reg.root)
+    # Use the pressure signals themselves: a configured limit of one or two
+    # already equals the reduced schedule and says nothing about the host.
+    constrained = any(flag is not False for flag in budget(reg.root)["pressure"].values())
     # Check this outside the engine lock. New worktrees may be preparing
     # dependencies between waves; keep the existing engine briefly for them.
     incoming = not constrained and incoming_batch(reg, maximum)
