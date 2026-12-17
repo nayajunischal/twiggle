@@ -396,8 +396,11 @@ def _release(reg, token):
         if sensitive_files:
             from sensitive import preserve
 
-            backups = preserve(reg, path, sensitive_files, info["HEAD"])
-            print("twiggle: private backups saved; see twiggle sensitive list", file=sys.stderr)
+            backups = preserve(reg, path, sensitive_files, info["HEAD"],
+                               origin={"branch": slot["branch"], "workspace": key})
+            # Automatic releases return no receipt: this line is the caller's own record.
+            print(f"twiggle: private backups saved for branch {slot['branch']!a}: {', '.join(backups)}; "
+                  "see twiggle sensitive list", file=sys.stderr)
         if outputs:
             from artifacts import archive
 
@@ -589,8 +592,22 @@ def run(reg, args):
                     slot["prepared"] = after["fingerprint"]
                 reg.save()
     if args.release_on_success and not code:
-        release(reg, args.lease)
+        automatic_release(reg, args.lease, "the command succeeded")
     return code
+
+
+def agent_release(reg, token):
+    automatic_release(reg, token, "the agent session ended successfully")
+
+
+def automatic_release(reg, token, outcome):
+    """Release after success; a failure must not read as a failed command."""
+    try:
+        release(reg, token)
+    except (Refused, OSError) as error:
+        raise Refused(f"{outcome}, but releasing the workspace afterwards failed, so it stays reserved. "
+                      "Do not run it again: fix the cause below, then retry only "
+                      f"`twiggle release LEASE`.\n{error}") from error
 
 
 def remove(reg, key, automatic=False):
@@ -1087,13 +1104,13 @@ def main():
         else:
             args.lease = agents.resolve_ticket(reg, args.lease)
     if args.action == "start":
-        result = agents.start(reg, args, acquire, release)
+        result = agents.start(reg, args, acquire, agent_release)
         if isinstance(result, int):
             return result
         print(json.dumps(result, indent=2))
         return 0
     if args.action == "resume":
-        return agents.launch(reg, args.lease, args, release)
+        return agents.launch(reg, args.lease, args, agent_release)
     if args.action == "pause":
         print(json.dumps(agents.pause(reg, args.lease), indent=2))
         return 0

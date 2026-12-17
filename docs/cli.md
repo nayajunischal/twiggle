@@ -656,10 +656,17 @@ For both a root file and a nested one, use `twiggle sensitive set .env app/.env.
 Retry `twiggle release LEASE` in the original chat. No need to open the
 file or change ignore rules. The release receipt includes `sensitive_backups`,
 one ID per file. A separate backup is made even if two tasks share a commit.
+Each backup also records, privately beside it, the branch and workspace ID
+it came from, so `sensitive list` tells same-commit backups apart without
+opening them. Automatic releases (`run --release-on-success`, `start
+--once --release-on-success`) return no receipt, so they print the branch
+and backup IDs on stderr and leave the child's stdout untouched. If such a
+release fails, the message says the command itself succeeded: retry only
+`twiggle release LEASE`, never the command.
 
 | From the primary checkout | Effect |
 | --- | --- |
-| `twiggle sensitive list` | Show IDs, relative paths, timestamps, file bytes and allocated bytes. IDs start with the task commit prefix. Check `review` for incomplete or changed entries excluded from totals. |
+| `twiggle sensitive list` | Show IDs, relative paths, originating branch and workspace, timestamps, file bytes and allocated bytes. IDs start with the task commit prefix. Check `review` for incomplete or changed entries excluded from totals. |
 | `twiggle sensitive restore ID` | Move one backup into a new private recovery folder and print its location. Never overwrite or populate a checkout. |
 | `twiggle sensitive disable` | Stop future moves and retain existing backups. |
 | `twiggle sensitive delete ID --confirm ID` | Permanently delete **one** reviewed backup. Repeat the same full ID. |

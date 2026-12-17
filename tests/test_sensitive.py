@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -67,6 +68,54 @@ class SensitiveRelease(SensitiveCase):
             self.assertEqual(restored.stat().st_ino, inodes[task["branch"]])
             self.assertEqual(restored.read_text(), "fixture-" + task["branch"])
         self.assertEqual(self.cli("sensitive", "list")["backups"], [])
+
+    def test_automatic_releases_at_one_commit_stay_attributable(self):
+        self.cli("sensitive", "set", ".env")
+        tasks = {branch: self.acquire(branch) for branch in ("left", "right")}
+        for branch, task in tasks.items():
+            source = Path(task["path"]) / ".env"
+            source.write_text(f"fixture-{branch}"[:13].ljust(13, "x"))  # Same size.
+            os.utime(source, ns=(1_700_000_000_000_000_000,) * 2)  # Same modification time.
+
+        def run(task):
+            return subprocess.run([CLI, "-C", self.repo, "run", "--release-on-success", task["lease"], "--",
+                                   sys.executable, "-c", "print('child output')"],
+                                  env=self.env, capture_output=True, text=True, timeout=60, check=False)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            runs = dict(zip(tasks, pool.map(run, tasks.values())))
+        for branch, result in runs.items():
+            self.assertEqual((result.returncode, result.stdout), (0, "child output\n"), result.stderr)
+            self.assertIn(f"private backups saved for branch '{branch}'", result.stderr)
+        report = self.cli("sensitive", "list")
+        by_branch = {e["branch"]: e for e in report["backups"]}
+        self.assertEqual(set(by_branch), set(tasks))
+        for branch, entry in by_branch.items():
+            self.assertEqual(entry["workspace"], tasks[branch]["id"])
+            self.assertIn(entry["id"], runs[branch].stderr)
+            self.assertNotIn("fixture", json.dumps(report))
+            restored = self.cli("sensitive", "restore", entry["id"])
+            self.assertEqual(restored["branch"], branch)
+            self.assertEqual(Path(restored["path"]).read_text(), f"fixture-{branch}"[:13].ljust(13, "x"))
+        self.assertEqual(list(self.store.glob("*/*.json")), [])  # Labels leave with their backups.
+        self.assertNotIn(".twiggle-backups", json.dumps(self.cli("status", "--json")))
+
+    def test_a_failed_automatic_release_says_the_command_already_succeeded(self):
+        task = self.acquire("task")
+        (Path(task["path"]) / ".env").write_text("unapproved")
+        result = subprocess.run([CLI, "-C", self.repo, "run", "--release-on-success", task["lease"], "--",
+                                 sys.executable, "-c", "print('wrote result')"],
+                                env=self.env, capture_output=True, text=True, timeout=60, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "wrote result\n")
+        for text in ("the command succeeded", "Do not run it again", "twiggle release LEASE",
+                     "unapproved environment file"):
+            self.assertIn(text, result.stderr)
+        self.cli("sensitive", "set", ".env")
+        backup, = self.cli("release", task["lease"])["sensitive_backups"]
+        self.assertEqual(self.cli("sensitive", "list")["backups"][0]["branch"], "task")
+        self.assertEqual(self.cli("sensitive", "list")["review"], [])
+        self.assertTrue(backup)
 
     def test_only_exact_paths_and_only_after_all_checks(self):
         task = self.acquire("task")

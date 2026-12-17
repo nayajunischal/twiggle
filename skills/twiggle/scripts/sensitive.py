@@ -7,6 +7,7 @@ import re
 import secrets
 import stat
 import tempfile
+import time
 from pathlib import Path
 
 from discovery import CACHES, Refused, valid_scope
@@ -77,6 +78,35 @@ def stamp(relative, info):
     return hashlib.sha256(json.dumps(fields).encode()).hexdigest()[:16]
 
 
+def label_path(folder):
+    return folder.with_name(folder.name + ".json")
+
+
+def write_label(folder, data):
+    """Owner-only record of which task a backup came from, beside it in the vault."""
+    fd = os.open(label_path(folder), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as stream:
+        json.dump(data, stream)
+
+
+def read_label(folder):
+    """{"branch", "workspace", "released"} when recorded, else {} (older backups)."""
+    try:
+        fd = os.open(label_path(folder), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_mode & 0o077 or info.st_size > 4096):
+                return {}
+            data = json.loads(stream.read(4097))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: data[k] for k in ("branch", "workspace", "released")
+            if isinstance(data.get(k), (str, int)) and not isinstance(data.get(k), bool)}
+
+
 def secure(source, info):
     """Make an approved source owner-only before it moves, so a moved backup is
     always one `restore` accepts. Opens without following links and never reads."""
@@ -103,11 +133,13 @@ def unwind(folder, target):
             return
 
 
-def preserve(reg, root, files, head):
+def preserve(reg, root, files, head, origin=None):
     """Recheck approval and all sources before moving any. Never read a payload.
 
     Files move one at a time. If one cannot move, the backups already made are
-    named in the error, and nothing this attempt created stays behind empty."""
+    named in the error, and nothing this attempt created stays behind empty.
+    `origin` ({"branch", "workspace"}) is recorded privately beside each backup,
+    so the owner can tell same-commit backups apart without opening them."""
     with reg.locked():
         name, approved = policy(reg)
         for relative in files:
@@ -134,6 +166,8 @@ def preserve(reg, root, files, head):
             moved = False
             try:
                 folder.mkdir(mode=0o700)
+                if origin:
+                    write_label(folder, {**origin, "released": int(time.time())})
                 target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                 source = root / relative
                 if (source.parent.resolve() != source.parent
@@ -146,6 +180,11 @@ def preserve(reg, root, files, head):
             except (OSError, Refused) as error:
                 if not moved:
                     unwind(folder, target)
+                    if not folder.exists():
+                        try:
+                            label_path(folder).unlink(missing_ok=True)
+                        except OSError:
+                            pass
                 done = saved + ([backup] if moved else [])
                 note = (f"; {len(done)} of {len(sources)} approved files already moved to private "
                         f"backups ({', '.join(done)}). Check twiggle sensitive list before retrying"
@@ -170,7 +209,7 @@ def entry(folder):
     info = regular(path)
     if info.st_mode & 0o077 or not folder.name.endswith("-" + stamp(relative, info)):
         raise Refused("private backup changed; inspect private storage")
-    return {"id": folder.name, "file": relative, "bytes": info.st_size,
+    return {"id": folder.name, "file": relative, **read_label(folder), "bytes": info.st_size,
             "allocated_bytes": info.st_blocks * 512, "modified": int(info.st_mtime)}
 
 
@@ -208,7 +247,9 @@ def manage(reg, args):
         if op == "restore":
             destination = Path(tempfile.mkdtemp(prefix="recovered-", dir=folder.parent.parent)) / "files"
             folder.rename(destination)
-            return {"restored": args.id, "path": str(destination / record["file"])}
+            label_path(folder).unlink(missing_ok=True)  # Restored files leave the inventory.
+            return {"restored": args.id, **{k: record[k] for k in ("branch", "workspace") if k in record},
+                    "path": str(destination / record["file"])}
         if op != "delete" or args.confirm != args.id:
             raise Refused("repeat the exact backup ID after --confirm")
         target = folder / record["file"]
@@ -217,4 +258,5 @@ def manage(reg, args):
             parent.rmdir()
             if parent == folder:
                 break
+        label_path(folder).unlink(missing_ok=True)
         return {"deleted": args.id}
