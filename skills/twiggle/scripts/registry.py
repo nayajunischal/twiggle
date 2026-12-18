@@ -1,6 +1,8 @@
 """A single writer for each Git common directory; long-running tests use separate locks."""
 
 import fcntl
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -52,6 +54,32 @@ def remove(files, cleanup=None):
     if "done" in files:
         cleanup.attempt("done", files["done"].unlink, missing_ok=True)
     return cleanup
+
+
+SEALED = "sha256:"
+
+
+class Sealed(str):
+    """A lease exactly as the registry stores it. Only code that read it from
+    the registry makes one; it is matched as it is, never hashed again. A
+    command-line or MCP argument is always a plain string, so a stored value
+    copied out of the registry file is not a usable lease."""
+
+
+def seal(token):
+    """What the registry keeps instead of a lease: its digest, so reading the
+    registry file never reveals a token that releases or runs in a workspace."""
+    return Sealed(SEALED + hashlib.sha256(token.encode()).hexdigest())
+
+
+def lease_matches(stored, token):
+    if isinstance(token, Sealed):
+        candidate = token
+    elif stored.startswith(SEALED):
+        candidate = seal(token)
+    else:
+        candidate = token  # A raw lease saved by an older version, until it is released.
+    return hmac.compare_digest(stored.encode(), candidate.encode())
 
 
 class Registry:
@@ -221,7 +249,7 @@ class Registry:
 
     def lookup(self, token):
         for key, slot in self.slots.items():
-            if token and slot.get("lease") == token:
+            if token and slot.get("lease") and lease_matches(slot["lease"], token):
                 if slot.get("pending"):
                     raise Refused("interrupted transition; inspect the checkout manually")
                 return key, slot

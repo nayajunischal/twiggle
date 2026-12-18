@@ -54,7 +54,7 @@ from discovery import (
 )
 from orchestration import budget, classify
 from policy import live_limit, pool_limit, predicted, pressure, retirement
-from registry import Registry, reserve, write_json
+from registry import Registry, Sealed, lease_matches, reserve, seal, write_json
 from releasing import (
     agent_release,
     automatic_release,
@@ -134,7 +134,7 @@ def inventory(reg, cleanup=False):
         row["recorded_components"] = sorted(slot.get("components", {}))
         try:
             if slot.get("lease"):
-                reg.find_lease(slot["lease"])
+                reg.find_lease(Sealed(slot["lease"]))
                 row["requested_components"] = slot.get("needs", [])
                 if slot.get("agent"):
                     row["agent"] = agents.public_state(reg, key, slot)
@@ -271,18 +271,18 @@ def acquire(reg, args):
                                   "Only for a new independent task, use work HOST BRANCH --parallel")
             if any(s.get("lease") and s["branch"] == branch for s in reg.slots.values()):
                 raise Refused("task branch is already reserved")
-            if any(s.get("lease") == token for s in reg.slots.values()):
+            if any(s.get("lease") and lease_matches(s["lease"], token) for s in reg.slots.values()):
                 raise Refused("preset lease is already in use")
             unset, child_env = alignment.snapshot(reg)
             key, candidate, action, choice = choose(
                 reg, summary, skipped, env=child_env, handoff=args.handoff, cold=args.cold, fresh=args.fresh,
                 needs=needs, npm=getattr(args, "npm", False), explain=args.explain)
             previous = reg.slots.get(key)
-            slot = dict(candidate, branch=branch, owner=args.owner, lease=token, source=args.action,
+            slot = dict(candidate, branch=branch, owner=args.owner, lease=seal(token), source=args.action,
                           updated=int(time.time()), base=base, setup=fingerprint, cold=args.cold, needs=needs)
             slot.pop("chat", None)
             if args.action == "work" and args.chat_identity:
-                slot["chat"] = binding(token, args.chat_identity)
+                slot["chat"] = binding(slot["lease"], args.chat_identity)
             if args.action == "start":
                 slot["agent"] = args.agent
             pending = reg.begin(key, slot, "acquire")
@@ -418,7 +418,7 @@ def run(reg, args):
                     raise Refused("shared services require a managed pool workspace")
                 if args.orphan_grace and slot.get("borrowed"):
                     raise Refused("automatic retirement requires a managed pool workspace")
-                launch = launch_key(args.lease, args.command, env, args.services)
+                launch = launch_key(slot["lease"], args.command, env, args.services)  # Stored form: stable.
                 if args.mapping:
                     launch = launch_key(launch, args.route_check, args.mapping)
             running = reserve(reg.command_lock(key))

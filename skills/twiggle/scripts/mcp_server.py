@@ -12,11 +12,13 @@ receipt stops working once its reservation is released or the slot reused.
 """
 
 import fcntl
+import hashlib
 import json
 import os
 import re
 import secrets
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -27,6 +29,7 @@ from types import SimpleNamespace
 from drain import FINAL_BUDGET
 from integration import PRIVATE_VARS, SESSION_VARS, handle
 from outcome import Cleanup, quietly
+from registry import seal
 
 CLI = Path(__file__).resolve().with_name("twiggle.py")
 DRAIN = CLI.with_name("drain.py")
@@ -227,33 +230,69 @@ def stop_group(proc, grace):
     return False
 
 
-def clone_key(common, *, create=False):
-    """Private per-clone key, created once with owner-only access, by the first
-    eligible acquisition. Same-user processes can read the registry anyway;
-    the key only scopes receipts. None until it exists."""
-    path = Path(common) / "twiggle-mcp.key"
-    if not os.path.lexists(path):
-        if not create:
-            return None
-        temp = path.with_name(f".twiggle-mcp-{secrets.token_hex(8)}")
-        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        try:
-            with os.fdopen(fd, "w") as stream:
-                stream.write(secrets.token_hex(32))
-            try:
-                os.link(temp, path)  # Atomic: concurrent servers agree on one key.
-            except FileExistsError:
-                pass
-        finally:
-            temp.unlink(missing_ok=True)
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+def key_folder():
+    """Where MCP keys live: outside every project and its .git, so an agent
+    reading files in its checkout or the shared Git folder never sees one."""
+    state = os.getenv("XDG_STATE_HOME")
+    base = Path(state) if state and os.path.isabs(state) else Path.home() / ".local/state"
+    return base / "twiggle" / "mcp-keys"
+
+
+def private_folder(folder):
+    """Create the key folders owner-only; a link or shared folder is refused."""
+    for directory in (folder.parent, folder):
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = directory.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ToolError(f"unsafe MCP key folder: {directory}")
+
+
+def read_key(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd) as stream:
         info = os.fstat(stream.fileno())
-        if info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077
+                or info.st_nlink != 1):
             raise ToolError(f"unsafe MCP key file: {path}")
-        key = stream.read().strip()
+        key = stream.read(128).strip()
     if not re.fullmatch(r"[0-9a-f]{64}", key):
         raise ToolError(f"invalid MCP key file: {path}")
+    return key
+
+
+def write_key(path, key):
+    """Atomic and exclusive: concurrent servers agree on one key."""
+    temp = path.with_name(f".twiggle-mcp-{secrets.token_hex(8)}")
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w") as stream:
+            stream.write(key)
+        try:
+            os.link(temp, path)
+        except FileExistsError:
+            pass
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def clone_key(common, *, create=False):
+    """Private per-clone key, created once with owner-only access by the first
+    eligible acquisition, or carried over once from the older location in
+    the shared Git folder. The key scopes receipts; it is not a boundary
+    against code running as the same user. None until it exists."""
+    legacy = Path(common) / "twiggle-mcp.key"
+    folder = key_folder()
+    path = folder / (hashlib.sha256(os.fsencode(os.path.realpath(common))).hexdigest()[:32] + ".key")
+    if not os.path.lexists(path):
+        if not (create or os.path.lexists(legacy)):
+            return None  # Reading never creates folders or keys.
+        private_folder(folder)
+        # Carried over, existing receipts stay valid.
+        write_key(path, read_key(legacy) if os.path.lexists(legacy) else secrets.token_hex(32))
+    private_folder(folder)
+    key = read_key(path)
+    if os.path.lexists(legacy) and read_key(legacy) == key:
+        legacy.unlink(missing_ok=True)  # Moved: no copy stays where agents can read it.
     return key
 
 
@@ -358,7 +397,7 @@ class Server:
         # reservation completes after this call gives up waiting for it.
         self.eligible()
         lease = secrets.token_hex(16)
-        receipt = handle(lease, b"TWIGGLE_MCP_IDENTITY:" + self.key(create=True).encode())
+        receipt = handle(seal(lease), b"TWIGGLE_MCP_IDENTITY:" + self.key(create=True).encode())
         try:
             result = self.cli(*args, "--", branch, extra={"TWIGGLE_MCP_LEASE": lease})
         except ToolError as error:

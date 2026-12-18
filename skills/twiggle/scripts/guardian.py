@@ -12,14 +12,15 @@ from pathlib import Path
 
 import services
 from discovery import Refused
-from registry import Registry, reserve, write_json
+from registry import Registry, Sealed, reserve, write_json
 from runtime import prepare_live
 
 
 def supervise(reg, args, env, key, launch, number, permit, running):
     """Hand off the locked descriptors, keeping the sole write end of a private pipe."""
     read, write = os.pipe()
-    request = {"root": str(reg.root), "key": key, "lease": args.lease, "command": args.command,
+    request = {"root": str(reg.root), "key": key, "lease": args.lease, "sealed": isinstance(args.lease, Sealed),
+               "command": args.command,
                "launch": launch, "services": args.services, "number": number, "timings": args.timings,
                "routes": args.routes, "mapping": args.mapping, "route_check": args.route_check,
                "route_identity": getattr(args, "route_identity", None),
@@ -73,7 +74,8 @@ def watch(controller, request):
     with ExitStack() as stack:
         permit = stack.enter_context(os.fdopen(request["permit"], "a"))
         with reg.locked(read_only=True):
-            key, slot = reg.find_lease(request["lease"])
+            lease = Sealed(request["lease"]) if request.get("sealed") else request["lease"]
+            key, slot = reg.find_lease(lease)
             if key != request["key"] or slot.get("borrowed"):
                 raise Refused("live reservation changed")
             path = Path(slot["path"])

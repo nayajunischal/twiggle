@@ -13,6 +13,7 @@ from pathlib import Path
 
 from agents import HOSTS
 from discovery import Refused, git
+from registry import Sealed, seal
 
 SKILL = Path(__file__).resolve().parents[1]
 KEY = "twiggle.enabled"
@@ -129,8 +130,9 @@ def identity(host=None):
 
 
 def binding(token, session):
-    # Including the private lease makes this unlinkable across reservations and
-    # invalidates the binding even if an older CLI reuses a slot with stale fields.
+    """`token` is the lease as stored (sealed). Including it makes this
+    unlinkable across reservations and invalidates the binding even if an
+    older CLI reuses a slot with stale fields."""
     return hmac.digest(token.encode(), session, "sha256").hex()
 
 
@@ -148,7 +150,7 @@ def handle(token, session):
 
 
 def verify_binding(reg, key, slot):
-    if reg.find_lease(slot["lease"])[0] != key:
+    if reg.find_lease(Sealed(slot["lease"]))[0] != key:
         raise Refused("chat reservation mismatch")
 
 
@@ -180,7 +182,7 @@ def resolve_chat(reg, name):
         if len(matches) == 1:
             key, slot = matches[0]
             verify_binding(reg, key, slot)
-            return slot["lease"]
+            return Sealed(slot["lease"])
     raise Refused("expired or different chat handle; check twiggle current in the original chat")
 
 
@@ -200,7 +202,7 @@ def work(reg, args, acquire):
     if not (args.compact or args.parallel):
         return result
     token = result["lease"]
-    receipt = {"lease": handle(token, args.chat_identity) if args.chat_identity else token,
+    receipt = {"lease": handle(seal(token), args.chat_identity) if args.chat_identity else token,
                "id": result["id"], "branch": result["branch"], "path": result["path"],
                "base": result["base"], "action": result["action"]}
     if args.explain:
@@ -230,7 +232,7 @@ def recover(reg, branch, release):
         if (slot.get("source", "work") != "work" or slot.get("agent") or slot.get("borrowed")
                 or host not in WORK_HOSTS or not re.fullmatch(r"[0-9a-f]{8}", suffix)):
             raise Refused("recovery is only for chat reservations created by work")
-        token = slot["lease"]
+        token = Sealed(slot["lease"])
         holds = reg.holds(key)
         unresolved = [stem for stem, state in holds.items() if state == "unresolved"]
         if (reg.find_lease(token)[0] != key or reg.host_busy(key) or reg.held(reg.command_lock(key))
