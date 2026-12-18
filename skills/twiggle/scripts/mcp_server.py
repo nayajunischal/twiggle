@@ -305,6 +305,18 @@ def forget_legacy(legacy, key):
         pass
 
 
+HOST_PREFIXES = ("CLAUDE_CODE_", "CODEX_", "OPENCODE_")
+SECRET_WORDS = ("TOKEN", "KEY", "SECRET", "AUTH", "PASSWORD", "CREDENTIAL")
+
+
+def host_secret(name):
+    """Credentials the agent host passed to this server for its own use.
+    Project commands never need them, and an MCP-only agent could otherwise
+    read them with twiggle_run."""
+    upper = name.upper()
+    return upper.startswith(HOST_PREFIXES) and any(word in upper for word in SECRET_WORDS)
+
+
 class Server:
     def __init__(self, directory):
         self.directory = os.path.abspath(directory)
@@ -314,7 +326,9 @@ class Server:
     # -- CLI plumbing -------------------------------------------------------
 
     def git(self, *args):
-        result = subprocess.run(["git", "-C", self.directory, *args], capture_output=True, check=False)
+        # Never let the repository's own config start a filesystem monitor.
+        result = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", self.directory, *args],
+                                capture_output=True, check=False)
         if result.returncode:
             raise ToolError(f"not a Git checkout: {self.directory}")
         return os.fsdecode(result.stdout).strip()
@@ -333,7 +347,7 @@ class Server:
         """Child environment: this server's identity only, never the host chat's.
         Without a key yet, no receipt can exist, and none is needed to read."""
         hidden = {*SESSION_VARS.values(), *PRIVATE_VARS}
-        env = {k: v for k, v in os.environ.items() if k not in hidden}
+        env = {k: v for k, v in os.environ.items() if k not in hidden and not host_secret(k)}
         if self.key():
             env["TWIGGLE_MCP_IDENTITY"] = self.key()
         return env
@@ -466,7 +480,13 @@ class Server:
         if not re.fullmatch(r"[0-9a-f]{16}", key):
             raise ToolError("unexpected slot ID from twiggle")
         root = self.home() / "holds"
-        (root / key).mkdir(mode=0o700, parents=True, exist_ok=True)
+        for folder in (root, root / key):
+            folder.mkdir(mode=0o700, exist_ok=True)
+            # Agents can write in the Git folder: never follow a planted link
+            # out of it with the command's output.
+            info = folder.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+                raise ToolError(f"unsafe hold folder: {folder}")
         stem = f"run-{secrets.token_hex(8)}"
         base = root / key / stem
         return SimpleNamespace(

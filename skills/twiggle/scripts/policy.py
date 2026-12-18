@@ -21,9 +21,9 @@ def limits(root, *, fresh=False):
     key = os.fspath(root)
     if key in _limits and not fresh:
         return _limits[key]
-    from discovery import Refused, git_program
+    from discovery import SAFE_GIT, Refused, git_program
     values = {name: default for name, (default, _, _) in LIMITS.items()}
-    result = subprocess.run([git_program(), "--no-optional-locks", "-C", key, "config", "--null",
+    result = subprocess.run([git_program(), *SAFE_GIT, "-C", key, "config", "--null",
                              "--get-regexp", r"^twiggle\.(pool|live)limit$"], capture_output=True, check=False)
     if result.returncode not in (0, 1):
         raise Refused("could not read twiggle.poolLimit or twiggle.liveLimit")

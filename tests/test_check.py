@@ -97,6 +97,28 @@ class Hook(CheckCase):
         self.assertIn("not ours", self.check(repo, "--install-hook").stderr)
         self.assertEqual(hook.read_text(), "#!/bin/sh\nexit 0\n")
 
+    def test_an_older_hook_is_updated_and_never_runs_check_from_the_root(self):
+        repo = self.repository("upgrade")
+        hook = repo / ".git/hooks/pre-push"
+        hook.parent.mkdir(exist_ok=True)
+        old = ('#!/bin/sh\n# Installed by ./check --install-hook. Remove this file to push without checks.\n'
+               'exec "$(git rev-parse --show-toplevel)/check"\n')
+        hook.write_text(old)
+        hook.chmod(0o755)
+        result = self.check(repo, "--install-hook")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("updated", result.stdout)
+        self.assertNotEqual(hook.read_text(), old)
+        self.assertEqual(hook.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(sorted(p.name for p in hook.parent.glob(".pre-push-*")), [])
+        # Outside any repository the hook stops; it never falls back to /check.
+        outside = self.base / "outside"
+        outside.mkdir()
+        env = dict(self.env, GIT_CEILING_DIRECTORIES=str(self.base))
+        run = subprocess.run([str(hook)], cwd=outside, env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(run.returncode, 1)
+        self.assertNotIn("/check", run.stderr.replace(str(repo), ""))
+
     def test_shared_hook_folders_and_links_are_refused(self):
         shared = self.base / "shared hooks"
         settings = self.base / "gitconfig"

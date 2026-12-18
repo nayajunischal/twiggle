@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from threading import Thread
 
-from discovery import Refused
+from discovery import Refused, say
 
 
 def probe(*command, empty=False, timeout=4):
@@ -396,21 +396,21 @@ def observe(report, root, *, disk=False, port=None):
 
 def display(report):
     usage = report["usage"]
-    print(f"Volume: {usage['disk_used_kib'] / 1024**2:.1f} GiB used, {usage['disk_free_kib'] / 1024**2:.1f} GiB free")
+    say(f"Volume: {usage['disk_used_kib'] / 1024**2:.1f} GiB used, {usage['disk_free_kib'] / 1024**2:.1f} GiB free")
     if usage["scan"] != "ok":
-        print(f"Process inventory incomplete: {usage['scan']}")
+        say(f"Process inventory incomplete: {usage['scan']}")
     if "port" in usage:
         verdict = {None: "unknown", False: "no visible listener", True: "listening"}
-        print(f"TCP {usage['port']['number']}: {verdict[usage['port']['listening']]}")
+        say(f"TCP {usage['port']['number']}: {verdict[usage['port']['listening']]}")
     if usage["processes"]:
         for name in ("managed", "unmanaged"):
             group = usage[name]
-            print(f"{name.capitalize()}: {group['count']} processes, {group['rss_kib'] / 1024:.1f} MiB RSS, "
+            say(f"{name.capitalize()}: {group['count']} processes, {group['rss_kib'] / 1024:.1f} MiB RSS, "
                   f"{group['cpu_pct']:.1f}% CPU")
-        print("PID      PROGRAM          CPU       RSS      ELAPSED      CONTROL     TCP / OWNER / DIRECTORY")
+        say("PID      PROGRAM          CPU       RSS      ELAPSED      CONTROL     TCP / OWNER / DIRECTORY")
     for item in usage["processes"]:
         control = "managed" if item["managed"] else "unmanaged"
         endpoints = ", ".join(f"{s['host']}:{s['port']}" for s in item["listeners"])
-        print(f"{item['pid']:<8} {item['program']:<14} {item['cpu_pct']:>5.1f}% "
+        say(f"{item['pid']:<8} {item['program']:<14} {item['cpu_pct']:>5.1f}% "
               f"{item['rss_kib']/1024:>7.1f} MiB {item['elapsed']:>11}  {control:<10} "
               f"{endpoints or '-'}  {item['owner'] or '-'}  {item['cwd'] or item['path']}")

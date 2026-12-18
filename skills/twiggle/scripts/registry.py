@@ -56,6 +56,8 @@ def remove(files, cleanup=None):
     return cleanup
 
 
+REGISTRY_LIMIT = 16 * 1024 * 1024
+SLOT_ID = re.compile(r"[0-9a-f]{16}")
 SEALED = "sha256:"
 
 
@@ -167,9 +169,19 @@ class Registry:
         self.totals = {}
         self.activity = {}
         if self.file.exists():
-            data = json.loads(self.file.read_text())
-            if data.get("version") != 1 or not isinstance(data.get("slots"), dict):
+            # Agents can write in the Git folder: a huge or odd file is refused,
+            # and slot IDs, which name files, are checked before any use.
+            with self.file.open("rb") as stream:
+                raw = stream.read(REGISTRY_LIMIT + 1)
+            if len(raw) > REGISTRY_LIMIT:
+                raise Refused("registry is too large; inspect .git/twiggle/registry.json")
+            data = json.loads(raw)
+            if (not isinstance(data, dict) or data.get("version") != 1
+                    or not isinstance(data.get("slots"), dict)):
                 raise Refused("unknown registry format")
+            if not all(SLOT_ID.fullmatch(key) and isinstance(slot, dict) and isinstance(slot.get("path"), str)
+                       for key, slot in data["slots"].items()):
+                raise Refused("registry holds an invalid workspace entry; inspect .git/twiggle/registry.json")
             self.slots = data["slots"]
             self.history = data.get("npm_demand", [])
             self.totals = data.get("deps_totals", {})

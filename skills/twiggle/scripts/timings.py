@@ -16,12 +16,18 @@ PREFIX = "twiggle-timing: "
 MAX_EVENTS = 4096
 
 
+# discovery.git's fixed arguments before the folder; kept here so timing
+# needs no other module.
+GIT_PREFIX = ("--no-optional-locks", "-c", "core.fsmonitor=false", "-C")
+
+
 def label(argv):
     if not isinstance(argv, (tuple, list)) or not argv:
         return "program"
     name = os.path.basename(os.fsdecode(argv[0]))
-    if name == "git" and len(argv) > 4 and tuple(argv[1:3]) == ("--no-optional-locks", "-C"):
-        return "git." + argv[4] if argv[4] in GIT else "git"
+    lead = len(GIT_PREFIX)
+    if name == "git" and len(argv) > lead + 2 and tuple(argv[1:lead + 1]) == GIT_PREFIX:
+        return "git." + argv[lead + 2] if argv[lead + 2] in GIT else "git"
     return name if name in TOOLS else "program"
 
 

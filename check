@@ -25,8 +25,15 @@ ROOT = Path(__file__).resolve().parent
 STEPS = ("whitespace", "lint", "tests", "demo", "install")
 HOOK = """#!/bin/sh
 # Installed by ./check --install-hook. Remove this file to push without checks.
-exec "$(git rev-parse --show-toplevel)/check"
+top=$(git rev-parse --show-toplevel) && [ -n "$top" ] || exit 1
+exec "$top/check"
 """
+# Earlier versions of HOOK, replaced in place by --install-hook. The first ran
+# /check when the top level could not be found.
+OLD_HOOKS = ("""#!/bin/sh
+# Installed by ./check --install-hook. Remove this file to push without checks.
+exec "$(git rev-parse --show-toplevel)/check"
+""",)
 
 
 def isolated_environment():
@@ -173,16 +180,29 @@ def install_hook():
                               f"restore it with: chmod +x {shlex.quote(str(hook))}")
             print(f"{hook} is already installed")
             return 0
-        return refuse(f"{hook} already exists and is not ours; leaving it unchanged")
-    try:
-        fd = os.open(hook, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o755)
-    except FileExistsError:
+        if not (hook.is_file() and hook.read_bytes() in {old.encode() for old in OLD_HOOKS}):
+            return refuse(f"{hook} already exists and is not ours; leaving it unchanged")
+        upgrade = hooks / f".pre-push-{os.getpid()}"
+        if not write_hook(upgrade):
+            return refuse(f"{upgrade} already exists; leaving it unchanged")
+        os.replace(upgrade, hook)
+        print(f"updated {hook} to the current version")
+        return 0
+    if not write_hook(hook):
         return refuse(f"{hook} appeared while installing; leaving it unchanged")
+    print(f"installed {hook}: git push now runs ./check first (git push --no-verify skips it)")
+    return 0
+
+
+def write_hook(path):
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o755)
+    except FileExistsError:
+        return False
     with os.fdopen(fd, "w") as stream:
         stream.write(HOOK)
         os.fchmod(stream.fileno(), 0o755)
-    print(f"installed {hook}: git push now runs ./check first (git push --no-verify skips it)")
-    return 0
+    return True
 
 
 def main():

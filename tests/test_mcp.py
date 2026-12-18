@@ -213,6 +213,35 @@ class McpServer(RepoCase):
         nested = Client(self, env=dict(self.env, TWIGGLE_SESSION="@0123456789abcdef"))
         nested.tool("twiggle_acquire", branch="task/nested", error="already launched")
 
+    def test_project_commands_never_see_the_hosts_own_credentials(self):
+        self.env.update(CLAUDE_CODE_OAUTH_TOKEN="host-secret", CODEX_API_KEY="host-secret",
+                        CLAUDE_CODE_ENTRYPOINT="cli", APP_TOKEN="project-value")
+        client = Client(self)
+        task = client.tool("twiggle_acquire", branch="task/creds", cold=True)
+        show = [sys.executable, "-c", "import json, os; print(json.dumps(dict(os.environ)))"]
+        seen = json.loads(client.tool("twiggle_run", receipt=task["receipt"], command=show)["stdout"])
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", seen)
+        self.assertNotIn("CODEX_API_KEY", seen)
+        self.assertNotIn("host-secret", json.dumps(seen))
+        self.assertEqual((seen["APP_TOKEN"], seen["CLAUDE_CODE_ENTRYPOINT"]), ("project-value", "cli"))
+
+    def test_a_planted_hold_folder_link_is_refused(self):
+        client = Client(self)
+        task = client.tool("twiggle_acquire", branch="task/held", cold=True)
+        outside = self.repo.parent / "outside"
+        outside.mkdir()
+        holds = self.repo / ".git/twiggle/holds"
+        shutil.rmtree(holds, ignore_errors=True)
+        holds.symlink_to(outside)
+        client.tool("twiggle_run", receipt=task["receipt"], command=[sys.executable, "-c", "print(1)"],
+                    error="unsafe hold folder")
+        holds.unlink()
+        holds.mkdir()
+        (holds / task["id"]).symlink_to(outside)
+        client.tool("twiggle_run", receipt=task["receipt"], command=[sys.executable, "-c", "print(1)"],
+                    error="unsafe hold folder")
+        self.assertEqual(list(outside.iterdir()), [])
+
     def test_project_commands_and_hooks_never_see_the_private_identity(self):
         seen = self.repo.parent / "hook env"
         hook = self.repo / ".git/hooks/post-checkout"

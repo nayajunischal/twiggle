@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 import safepath
-from discovery import Refused, git_program
+from discovery import SAFE_GIT, Refused, git_program
 
 DEFAULTS = {"build", ".build", "dist", "target", "out", "coverage"}
 
@@ -60,7 +60,7 @@ Retry from the primary checkout
 
 def output_directory(root, relative):
     if relative.name not in DEFAULTS:
-        result = subprocess.run([git_program(), "-C", str(root), "config", "--local", "-z",
+        result = subprocess.run([git_program(), *SAFE_GIT, "-C", str(root), "config", "--local", "-z",
                                  "--get-all", "twiggle.outputDirectory"], capture_output=True, check=False)
         if result.returncode != 0 or os.fsencode(relative) not in result.stdout.split(b"\0"):
             return False
