@@ -34,28 +34,24 @@ def reserve(path):
     return stream
 
 
-def remove(files):
+def remove(files, cleanup=None):
     """Remove a finished task's files: `.hold` before `.done`, and `.done` only
     once the hold is gone, so an interrupted cleanup never turns a confirmed
     finish into an unresolved one. Best effort; a later scan finishes it.
-    Returns the names of the files it could not remove."""
-    failed = []
+    Records what it could not remove in `cleanup` (an outcome.Cleanup)."""
+    from outcome import Cleanup
+
+    cleanup = Cleanup() if cleanup is None else cleanup
     for name, entry in files.items():
         if name not in ("hold", "done"):
-            try:
-                entry.unlink(missing_ok=True)
-            except OSError:
-                failed.append(name)  # Not a file Twiggle wrote, or not removable now.
-    for name in ("hold", "done"):
-        if name in files:
-            try:
-                files[name].unlink(missing_ok=True)
-            except OSError:
-                failed.append(name)
-                if name == "hold":
-                    failed.append("done")  # Kept on purpose: the hold must go first.
-                    break
-    return failed
+            cleanup.attempt(name, entry.unlink, missing_ok=True)
+    if "hold" in files and not cleanup.attempt("hold", files["hold"].unlink, missing_ok=True):
+        if "done" in files:
+            cleanup.keep("done", "kept until the hold is gone")
+        return cleanup
+    if "done" in files:
+        cleanup.attempt("done", files["done"].unlink, missing_ok=True)
+    return cleanup
 
 
 class Registry:
@@ -210,11 +206,17 @@ class Registry:
         """Git runs outside the writer lock. Only undo a journal if Git didn't move."""
         try:
             yield
-        except (Refused, OSError):
+        except (Refused, OSError) as error:
             path = pending["path"]
             after = worktrees(self.root).get(path)
             if before == after and (before or not os.path.lexists(path)):
-                self.finish(key, pending, previous)
+                try:
+                    self.finish(key, pending, previous)
+                except (Refused, OSError) as rollback:
+                    # The journal stays pending; report both failures, not just the rollback.
+                    reason = getattr(rollback, "strerror", None) or rollback
+                    raise Refused(f"{error}; then Twiggle could not clear the transition record "
+                                  f"({reason})") from error
             raise
 
     def lookup(self, token):

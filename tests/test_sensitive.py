@@ -1,11 +1,13 @@
 """Exercise private environment file retention with disposable files and homes."""
 
+import io
 import json
 import os
 import subprocess
 import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -259,7 +261,9 @@ class SensitiveFaults(SensitiveCase):
             self.preserve(task, [".env", "app/.env.local"])
         report = self.cli("sensitive", "list")
         first, = [e["id"] for e in report["backups"]]
-        self.assertIn(f"1 of 2 approved files already moved to private backups ({first})", str(caught.exception))
+        message = str(caught.exception)
+        self.assertTrue(message.startswith(f"Already done: 1 of 2 approved files moved to private backups ({first})"))
+        self.assertIn("\nThen failed: could not back up 'app/.env.local'", message)
         self.assertIn("twiggle sensitive list", str(caught.exception))
         self.assertEqual(report["review"], [])  # The failed destination was removed.
         self.assertFalse((root / ".env").exists())
@@ -271,6 +275,83 @@ class SensitiveFaults(SensitiveCase):
         self.assertEqual(contents, {"root fixture", "nested fixture"})
         self.assertEqual(self.cli("sensitive", "list"), {"backups": [], "review": [], "bytes": 0,
                                                           "allocated_bytes": 0})
+
+    def test_a_failed_rollback_keeps_the_backup_receipt(self):
+        """A disk that stays full from the second backup label onwards: the
+        release cannot even clear its own transition record. The error still
+        names every backup made and never advises a retry that is refused."""
+        import errno
+
+        import registry
+        import releasing
+        import sensitive
+        from outcome import Partial
+
+        self.cli("sensitive", "set", ".env", "app/.env.local")
+        real_label, real_save, real_git = sensitive.write_label, registry.Registry.save, releasing.git
+        state = {}
+
+        def disk_full():
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        def label(folder, data):
+            state["labels"] += 1
+            if state["case"] != "switch" and state["labels"] == 2:
+                state["full"] = True
+            return disk_full() if state["full"] else real_label(folder, data)
+
+        def save(self_):
+            return disk_full() if state["full"] else real_save(self_)
+
+        def git(path, *args):
+            if args[:1] == ("switch",):
+                state["full"] = True
+                raise sensitive.Refused("switch failed")
+            return real_git(path, *args)
+
+        for case in ("manual", "automatic", "switch"):
+            with self.subTest(case):
+                task = self.acquire(f"full-{case}")
+                root = Path(task["path"])
+                (root / "app").mkdir()
+                (root / ".env").write_text("root fixture")
+                (root / "app/.env.local").write_text("nested fixture")
+                state.update(case=case, labels=0, full=False)
+                with ExitStack() as stack:
+                    for context in (patch.object(sensitive, "write_label", label),
+                                    patch.object(registry.Registry, "save", save), patch.object(releasing, "git", git),
+                                    patch.dict(os.environ, {"HOME": str(self.home)}), redirect_stderr(io.StringIO())):
+                        stack.enter_context(context)
+                    caught = stack.enter_context(self.assertRaises(Partial))
+                    reg = registry.Registry(str(self.repo))
+                    if case == "automatic":
+                        releasing.automatic_release(reg, task["lease"], "the command succeeded")
+                    else:
+                        releasing.release(reg, task["lease"])
+                error, message = caught.exception, str(caught.exception)
+                mine = [e for e in self.cli("sensitive", "list")["backups"] if e.get("branch") == task["branch"]]
+                self.assertEqual(len(mine), 2 if case == "switch" else 1)
+                self.assertTrue(message.startswith("Already done: "), message)
+                for entry in mine:
+                    self.assertIn(entry["id"], message.split("\n")[0])
+                self.assertFalse(error.retryable)
+                self.assertIn("Do not retry release yet", message)
+                self.assertNotIn("Retry twiggle release", message)
+                if case == "switch":
+                    self.assertIn("switch failed; then Twiggle could not clear the transition record "
+                                  "(No space left on device)", message)
+                else:
+                    self.assertIn("could not back up 'app/.env.local'", message)
+                    self.assertIn("then Twiggle could not clear the release in progress (No space left on device)",
+                                  message)
+                if case == "automatic":
+                    self.assertIn("the command succeeded; the workspace stays reserved", message)
+                    self.assertIn("Do not run it again.", message)
+                    self.assertNotIn("retry only", message)
+                self.cli("release", task["lease"], error="interrupted transition")  # The advice was right.
+                for entry in mine:  # And every backup it named comes back.
+                    expected = "root fixture" if entry["file"] == ".env" else "nested fixture"
+                    self.assertEqual(Path(self.cli("sensitive", "restore", entry["id"])["path"]).read_text(), expected)
 
     def manage(self, *args, **kwargs):
         import registry
@@ -343,4 +424,360 @@ class SensitiveFaults(SensitiveCase):
         self.assertIn("app (Operation not permitted)", deleted["cleanup_warning"])
         self.assertFalse(list(self.store.glob(f"*/{ids['emptied']}/app/.env")))  # The payload is gone.
         report = self.cli("sensitive", "list")
-        self.assertEqual(report["backups"], [])
+        self.assertEqual((report["backups"], report["review"], report["leftovers"]), ([], [], [ids["emptied"]]))
+        link = next(self.store.glob(f"*/{ids['emptied']}")) / "elsewhere"
+        link.symlink_to(self.home)
+        self.assertEqual(self.cli("sensitive", "list")["review"], [ids["emptied"]])  # A link needs a person.
+        link.unlink()
+        self.cli("sensitive", "set", ".env")
+        task = self.acquire("later")
+        (Path(task["path"]) / ".env").write_text("later")
+        later, = self.cli("release", task["lease"])["sensitive_backups"]
+        self.cli("sensitive", "delete", later, "--confirm", later)
+        self.assertEqual(self.cli("sensitive", "list"),
+                         {"backups": [], "review": [], "bytes": 0, "allocated_bytes": 0})  # Leftovers cleared.
+
+    def release_in_process(self, lease):
+        import registry
+        import releasing
+
+        with patch.dict(os.environ, {"HOME": str(self.home)}), redirect_stderr(io.StringIO()):
+            return releasing.release(registry.Registry(str(self.repo)), lease)
+
+    def backup_key(self, current):
+        """Name a step by what it touches, with random IDs collapsed, or None."""
+        def key(step, target, *args):
+            if current.get("setup"):
+                return None
+            if step == "fchmod":
+                return "approved file"
+            path = Path(target)
+            if path.is_relative_to(self.store):
+                parts = list(path.relative_to(self.store).parts)
+                parts[:2] = ["<vault>", *(["<backup>" + Path(parts[1]).suffix] if len(parts) > 1 else [])]
+                return "store/" + "/".join(parts)
+            if current.get("root") and path.is_relative_to(current["root"]):
+                return "task/" + str(path.relative_to(current["root"]))
+            return None
+        return key
+
+    def test_sweep_every_backup_step_keeps_both_files_recoverable(self):
+        import registry
+        import releasing
+        import sensitive
+        from faults import steps_of, sweep
+        from outcome import Partial
+
+        self.cli("sensitive", "set", ".env", "app/.env.local")
+        current, runs = {}, iter(range(100))
+
+        def action():
+            current.update(setup=True)
+            task = self.acquire(f"sweep-{next(runs)}")
+            root = Path(task["path"])
+            (root / "app").mkdir(exist_ok=True)
+            files = {".env": f"root {task['branch']}", "app/.env.local": f"nested {task['branch']}"}
+            for name, text in files.items():
+                (root / name).write_text(text)
+                (root / name).chmod(0o644)
+            (root / "build").mkdir(exist_ok=True)
+            (root / "build/result").write_text("built")  # Archived on release.
+            current.update(setup=False, root=root, task=task, files=files)
+            return self.release_in_process(task["lease"])
+
+        def check(fault, outcome):
+            current["setup"] = True  # Steps below are the check's own.
+            task, files = current["task"], current["files"]
+            if isinstance(outcome, Exception):
+                self.assertIsInstance(outcome, (sensitive.Refused, OSError), repr(outcome))
+                mine = [e for e in self.cli("sensitive", "list")["backups"] if e.get("branch") == task["branch"]]
+                if mine:  # Something already moved: the error must say so first.
+                    self.assertIsInstance(outcome, Partial)
+                    self.assertTrue(str(outcome).startswith("Already done: "), str(outcome))
+                    for entry in mine:
+                        self.assertIn(entry["id"], str(outcome))
+                    if fault[0] in ("git", "save"):  # After everything was preserved.
+                        self.assertIn("ignored build outputs archived at", str(outcome))
+                if isinstance(outcome, Partial) and not outcome.retryable:
+                    # Git may have moved: say so, and a retry is refused rather than guessed.
+                    self.assertIn("Do not retry release yet", str(outcome))
+                    self.cli("release", task["lease"], error="interrupted transition")
+                    current["inspect"] = current.get("inspect", 0) + 1
+                else:
+                    self.cli("release", task["lease"])  # The fault cleared: a plain retry finishes.
+            else:
+                self.assertEqual(len(outcome["sensitive_backups"]), 2)
+            report = self.cli("sensitive", "list")
+            self.assertEqual(report["review"], [], f"empty or broken entry after {fault}")
+            recovered = {}
+            for entry in report["backups"]:
+                if entry.get("branch") == task["branch"]:
+                    path = Path(self.cli("sensitive", "restore", entry["id"])["path"])
+                    recovered[entry["file"]] = path.read_text()
+            self.assertEqual(recovered, files, f"not every file came back after {fault}")
+
+        backup_key = self.backup_key(current)
+
+        def key(step, target, *args):
+            if current.get("setup"):
+                return None
+            if step == "git":
+                return "switch" if args[:1] == ("switch",) else None
+            return "registry" if step == "save" else backup_key(step, target)
+
+        steps = ["mkdir", "rename", "unlink", "rmdir", "fchmod",
+                 ("git", releasing, "git"), ("save", registry.Registry, "save")]
+        found = sweep(self, steps, key, action, check)
+        self.assertLessEqual({("fchmod", "approved file"), ("rename", "task/.env"),
+                              ("rename", "task/app/.env.local"), ("git", "switch"), ("save", "registry")},
+                             steps_of(found))
+        self.assertEqual(current.get("inspect"), 1)  # The save after Git switched.
+
+    def test_sweep_restore_and_delete_never_hide_what_happened(self):
+        from faults import sweep
+
+        self.cli("sensitive", "set", "app/.env")
+        current, runs = {}, iter(range(100))
+
+        def backup():
+            current.update(setup=True)
+            task = self.acquire(f"kept-{next(runs)}")
+            (Path(task["path"]) / "app").mkdir(exist_ok=True)
+            (Path(task["path"]) / "app/.env").write_text(f"fixture {task['branch']}")
+            backup_id, = self.cli("release", task["lease"])["sensitive_backups"]
+            current.update(setup=False, id=backup_id, text=f"fixture {task['branch']}")
+            return backup_id
+
+        def listed():
+            return {e["id"] for e in self.cli("sensitive", "list")["backups"]}
+
+        for operation in ("restore", "delete"):
+            def action(operation=operation):
+                backup_id = backup()
+                confirm = {"confirm": backup_id} if operation == "delete" else {}
+                return self.manage(operation, backup_id, **confirm)
+
+            def check(fault, outcome, operation=operation):
+                current["setup"] = True
+                backup_id = current["id"]
+                if isinstance(outcome, Exception):
+                    # Not done: the backup is still listed and intact, and a retry does it.
+                    self.assertIn(backup_id, listed(), f"{operation} failed at {fault} but lost the backup")
+                    outcome = self.manage(operation, backup_id,
+                                          **({"confirm": backup_id} if operation == "delete" else {}))
+                self.assertNotIn(backup_id, listed())
+                if operation == "restore":
+                    self.assertEqual(Path(outcome["path"]).read_text(), current["text"])
+                else:
+                    self.assertEqual(outcome["deleted"], backup_id)
+                if fault and fault[0] in ("rmdir", "unlink") and fault[1] != "store/<vault>/<backup>/app/.env":
+                    self.assertIn("cleanup_warning", outcome)
+                self.assertEqual(self.cli("sensitive", "list")["review"], [])
+
+            with self.subTest(operation):
+                found = sweep(self, ["rename", "unlink", "rmdir"], self.backup_key(current), action, check)
+                self.assertTrue(found)
+
+    def snapshot(self):
+        """Every path in private storage, with file contents and link targets."""
+        tree = {}
+        for path in sorted(self.store.rglob("*")):
+            relative = str(path.relative_to(self.store))
+            tree[relative] = (os.readlink(path) if path.is_symlink()
+                              else path.read_bytes() if path.is_file() else "dir")
+        return tree
+
+    def released(self, name, relative=".env"):
+        task = self.acquire(name)
+        source = Path(task["path"]) / relative
+        source.parent.mkdir(exist_ok=True)
+        source.write_text(f"fixture {name}")
+        backup, = self.cli("release", task["lease"])["sensitive_backups"]
+        return backup
+
+    def test_a_folder_that_cannot_be_read_stays_in_review(self):
+        self.cli("sensitive", "set", "app/.env")
+        backup = self.released("kept", "app/.env")
+        hidden = next(self.store.glob(f"*/{backup}/app"))
+        real_scandir, real_listdir = os.scandir, os.listdir
+
+        def deny(path="."):
+            if Path(os.fsdecode(path)) == hidden:
+                raise PermissionError(13, "Permission denied", str(path))
+
+        real_iterdir = Path.iterdir  # Bound to os.listdir at import on Python 3.9, so deny it directly too.
+        with patch.object(os, "scandir", lambda path=".": deny(path) or real_scandir(path)), \
+                patch.object(os, "listdir", lambda path=".": deny(path) or real_listdir(path)), \
+                patch.object(Path, "iterdir", lambda self_: deny(self_) or real_iterdir(self_)):
+            report = self.manage("list", None)
+        self.assertEqual((report["backups"], report["review"], report.get("leftovers")), ([], [backup], None))
+        self.assertEqual(report["bytes"], 0)
+        self.assertEqual([e["id"] for e in self.cli("sensitive", "list")["backups"]], [backup])  # Readable again.
+
+    def test_a_linked_backup_folder_is_never_followed(self):
+        self.cli("sensitive", "set", ".env")
+        self.released("first")
+        outside = self.base_outside = self.repo.parent / "outside"
+        (outside / "child").mkdir(parents=True)
+        vault = next(p for p in self.store.iterdir() if not p.name.startswith("recovered-"))
+        linked = vault / "0123456789ab-0123456789abcdef-0123456789abcdef"
+        linked.symlink_to(outside)
+        scanned, real_scandir = [], os.scandir
+
+        def record(path="."):
+            scanned.append(Path(os.fsdecode(path)).resolve())
+            return real_scandir(path)
+
+        with patch.object(os, "scandir", record):
+            report = self.manage("list", None)
+        self.assertIn(linked.name, report["review"])
+        self.assertNotIn(outside.resolve(), scanned)
+        self.assertNotIn((outside / "child").resolve(), scanned)
+
+    def test_a_rejected_delete_changes_nothing_and_unknown_files_stay(self):
+        self.cli("sensitive", "set", ".env")
+        first, second = self.released("first"), self.released("second")
+        self.cli("sensitive", "restore", first)
+        vault = next(self.store.glob(f"*/{second}")).parent
+        stranger = vault / f"{first}.json"
+        stranger.write_text("not a label")  # Named like an orphan label, but not one.
+        stranger.chmod(0o600)
+        before = self.snapshot()
+        self.cli("sensitive", "delete", second, "--confirm", "incorrect", error="repeat")
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.cli("sensitive", "delete", second, "--confirm", second)["deleted"], second)
+        self.assertEqual(stranger.read_text(), "not a label")  # Never removed by name alone.
+        self.assertEqual(self.cli("sensitive", "list")["review"], [stranger.name])
+
+    def test_only_a_complete_label_is_ever_removed(self):
+        self.cli("sensitive", "set", ".env")
+        real, other = self.released("real"), self.released("other")
+        vault = next(self.store.glob(f"*/{real}")).parent
+        genuine = json.loads((vault / f"{real}.json").read_text())
+        self.assertEqual(set(genuine), {"branch", "workspace", "released"})
+        variants = [
+            '{"branch": "keep my note"}',
+            '{"released": 0}',
+            '{"branch": 42, "workspace": 9, "released": "unknown"}',
+            json.dumps({**genuine, "branch": "keep my note"}),
+            json.dumps({**genuine, "workspace": "not a workspace"}),
+            json.dumps({**genuine, "released": True}),
+            json.dumps({**genuine, "released": -1}),
+            json.dumps({**genuine, "note": "mine"}),
+            json.dumps(genuine)[:-1] + f', "branch": {json.dumps(genuine["branch"])}}}',  # A duplicate key.
+            *(json.dumps({**genuine, "branch": branch})  # Branch names Git refuses, so Twiggle never wrote.
+              for branch in ("task/..", "task//broken", "task/.hidden", "task/foo.lock", "task/ends.",
+                             "task/@{old}", "HEAD", "-task")),
+        ]
+        strangers = {}
+        for number, text in enumerate(variants):
+            path = vault / f"{'a' * 12}-{number:016x}-{'b' * 16}.json"  # Named like an orphan label.
+            path.write_text(text)
+            path.chmod(0o600)
+            strangers[path] = text
+        linked = vault / f"{'c' * 12}-{0:016x}-{'d' * 16}.json"
+        os.link(vault / f"{real}.json", linked)  # Genuine content, but a second name for another file.
+        orphan = vault / f"{'e' * 12}-{0:016x}-{'f' * 16}.json"
+        orphan.write_text(json.dumps(genuine))
+        orphan.chmod(0o600)
+        report = self.cli("sensitive", "list")
+        self.assertEqual(report["leftovers"], [orphan.name])
+        self.assertEqual(set(report["review"]), {*(p.name for p in strangers), linked.name, f"{real}.json"})
+        restored = self.cli("sensitive", "restore", other)
+        self.assertEqual(Path(restored["path"]).read_text(), "fixture other")
+        self.assertEqual({p: p.read_text() for p in strangers}, strangers)  # Never removed.
+        self.assertTrue(linked.exists())
+        self.assertFalse(orphan.exists())  # Only the complete label went.
+        self.assertNotIn("leftovers", self.cli("sensitive", "list"))
+
+    def test_an_attached_label_twiggle_did_not_write_is_neither_trusted_nor_removed(self):
+        self.cli("sensitive", "set", ".env")
+        for name, change in (("partial", lambda genuine: {"branch": "keep my note"}),
+                             ("structure", lambda genuine: {**genuine, "branch": "task//broken"})):
+            with self.subTest(name):
+                backup = self.released(name)
+                label = next(self.store.glob(f"*/{backup}.json"))
+                text = json.dumps(change(json.loads(label.read_text())))
+                label.write_text(text)  # Only the content changes: still the owner's 0600 file.
+                self.assertEqual(label.stat().st_mode & 0o777, 0o600)
+                report = self.cli("sensitive", "list")
+                entry, = [e for e in report["backups"] if e["id"] == backup]
+                self.assertNotIn("branch", entry)
+                self.assertIn(label.name, report["review"])
+                restored = self.cli("sensitive", "restore", backup)
+                self.assertEqual(Path(restored["path"]).read_text(), f"fixture {name}")
+                self.assertNotIn("branch", restored)
+                self.assertIn(f"{label.name} (not a label Twiggle wrote; kept for review)",
+                              restored["cleanup_warning"])
+                self.assertEqual(label.read_text(), text)
+                self.assertIn(label.name, self.cli("sensitive", "list")["review"])
+
+    def test_a_long_branch_git_accepts_keeps_its_label(self):
+        self.cli("sensitive", "set", ".env")
+        branch = "task/" + "x" * 130 + "/" + "y" * 130  # Longer than 255 in all; each part is not.
+        task = self.acquire(branch)
+        (Path(task["path"]) / ".env").write_text("long fixture")
+        backup, = self.cli("release", task["lease"])["sensitive_backups"]
+        report = self.cli("sensitive", "list")
+        self.assertEqual((report["backups"][0]["branch"], report["review"]), (branch, []))
+        restored = self.cli("sensitive", "restore", backup)
+        self.assertEqual((restored["branch"], Path(restored["path"]).read_text()), (branch, "long fixture"))
+        self.assertNotIn("cleanup_warning", restored)
+        self.assertEqual(list(self.store.glob("*/*.json")), [])  # Its own label went with it.
+
+    def test_label_branches_follow_git_branch_rules(self):
+        """valid_branch must agree with `git check-ref-format --branch`, which
+        acquisition uses, on every name: generated ones and the reviewed cases."""
+        import random
+
+        from sensitive import valid_branch
+
+        atoms = ["a", "x", "é", ".", "..", "/", "//", "-", "@", "{", "}", "@{", ".lock", "lock", "~", "^", " ",
+                 "\\", "*", "?", "[", ":", "\t", "\x7f", "_"]
+        names = {"@", "-a", "a/b", "task//broken", "task/..", "task/.hidden", "task/foo.lock", "task/ends.",
+                 "task/@{old}", "task/" + "x" * 130 + "/" + "y" * 130, "a.lock/b", "x@", "{a}", "/a", "a/"}
+        rng = random.Random(4)
+        while len(names) < 400:
+            names.add("".join(rng.choice(atoms) for _ in range(rng.randint(1, 6))))
+        for name in sorted(names):
+            result = subprocess.run(["git", "check-ref-format", "--branch", name], cwd=self.repo,
+                                    capture_output=True, text=True, check=False)
+            git_accepts = result.returncode == 0 and result.stdout.rstrip("\n") == name
+            self.assertEqual(valid_branch(name), git_accepts, repr(name))
+        self.assertFalse(valid_branch("HEAD"))  # Older Git allowed it; never trusted here.
+
+    def test_restore_succeeds_when_other_leftovers_cannot_be_listed(self):
+        self.cli("sensitive", "set", ".env")
+        backup = self.released("kept")
+        vault = next(self.store.glob(f"*/{backup}")).parent
+        real_iterdir = Path.iterdir
+
+        def deny(self_):
+            if self_ == vault:
+                raise PermissionError(13, "Permission denied", str(self_))
+            return real_iterdir(self_)
+
+        with patch.object(Path, "iterdir", deny):
+            result = self.manage("restore", backup)
+        self.assertEqual(Path(result["path"]).read_text(), "fixture kept")
+        self.assertIn("other leftovers (could not list private storage", result["cleanup_warning"])
+
+    def test_an_orphan_label_that_cannot_be_removed_is_listed(self):
+        self.cli("sensitive", "set", ".env")
+        backup = self.released("kept")
+        real_unlink = Path.unlink
+
+        def stuck(self_, *args, **kwargs):
+            if self_.name == f"{backup}.json":
+                raise PermissionError(1, "Operation not permitted", str(self_))
+            return real_unlink(self_, *args, **kwargs)
+
+        with patch.object(Path, "unlink", stuck):
+            result = self.manage("restore", backup)
+        self.assertIn(f"{backup}.json (Operation not permitted)", result["cleanup_warning"])
+        self.assertIn("sensitive list shows them under leftovers or review", result["cleanup_warning"])
+        self.assertEqual(self.cli("sensitive", "list")["leftovers"], [f"{backup}.json"])
+        self.released("later")
+        later = self.cli("sensitive", "list")["backups"][0]["id"]
+        self.cli("sensitive", "delete", later, "--confirm", later)
+        self.assertNotIn("leftovers", self.cli("sensitive", "list"))  # Cleared by the next delete.

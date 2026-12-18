@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Run every check this repository relies on, locally (it has no hosted CI).
+
+    ./check                      whitespace, lint, unit tests, offline demo, install rehearsal
+    ./check --python python3.9   also run the unit tests under another interpreter (repeatable)
+    ./check --skip tests,demo    skip named steps
+    ./check --install-hook       run ./check before every git push
+
+Exits non-zero if any step fails. Lint is skipped with a note when Ruff is not
+installed, unless --strict is given.
+"""
+
+import argparse
+import os
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+STEPS = ("whitespace", "lint", "tests", "demo", "install")
+HOOK = """#!/bin/sh
+# Installed by ./check --install-hook. Remove this file to push without checks.
+exec "$(git rev-parse --show-toplevel)/check"
+"""
+
+
+def isolated_environment():
+    """This process's environment without the variables that point Git at one
+    repository. A pre-push hook in a linked worktree exports GIT_DIR; tests
+    that inherited it would commit their fixtures onto the branch being
+    pushed. ROOT is already resolved from this file, so nothing needs them."""
+    local = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_IMPLICIT_WORK_TREE"}
+    clean = {k: v for k, v in os.environ.items() if k not in local}
+    listed = subprocess.run(["git", "rev-parse", "--local-env-vars"], cwd=ROOT, env=clean,
+                            capture_output=True, text=True, check=False).stdout.split()
+    return {k: v for k, v in clean.items() if k not in listed}
+
+
+ENV = isolated_environment()
+
+
+def run(command, env=None, **kwargs):
+    print("$", " ".join(str(part) for part in command), flush=True)
+    return subprocess.run(command, cwd=ROOT, env=ENV if env is None else env, check=False,
+                          **kwargs).returncode == 0
+
+
+def git_output(*args, text=True):
+    return subprocess.run(["git", *args], cwd=ROOT, env=ENV, capture_output=True, text=text,
+                          check=False).stdout
+
+
+def scan_whitespace(path, name):
+    """Report lines of one regular file that end in a space, tab or CR, reading
+    it in blocks. Never follows a link or waits on a FIFO; skips binary files."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_NOCTTY", 0))
+    except OSError:
+        return True  # Gone, or a link.
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return True
+        ok, number, last, first = True, 1, b"", True
+        while True:
+            block = stream.read(1 << 16)
+            if not block:
+                break
+            if first and b"\0" in block:
+                return True  # Binary, as git diff --check decides.
+            first, start = False, 0
+            while True:
+                end = block.find(b"\n", start)
+                if end < 0:
+                    break
+                if (block[end - 1:end] if end > start else last) in (b" ", b"\t", b"\r"):
+                    print(f"{name}:{number}: trailing whitespace.")
+                    ok = False
+                number, start, last = number + 1, end + 1, b""
+            if start < len(block):
+                last = block[-1:]
+        if last in (b" ", b"\t", b"\r"):
+            print(f"{name}:{number}: trailing whitespace.")
+            ok = False
+    return ok
+
+
+def untracked_whitespace():
+    """git diff --check skips new files that are not added yet: scan those too,
+    but only regular files."""
+    ok = True
+    for raw in filter(None, git_output("ls-files", "-z", "--others", "--exclude-standard",
+                                       text=False).split(b"\0")):
+        name = os.fsdecode(raw)
+        path = ROOT / name
+        try:
+            if not stat.S_ISREG(path.lstat().st_mode):
+                continue  # Links, FIFOs, sockets and devices are not source files.
+        except OSError:
+            continue
+        ok = scan_whitespace(path, name) and ok
+    return ok
+
+
+def whitespace():
+    ok = run(["git", "diff", "--check", "HEAD"])  # Uncommitted changes to tracked files.
+    ok = untracked_whitespace() and ok
+    base = git_output("merge-base", "HEAD", "origin/main").strip()
+    if base:
+        ok = run(["git", "diff", "--check", f"{base}..HEAD"]) and ok  # Commits not on main yet.
+    return ok
+
+
+def lint(strict):
+    ruff = shutil.which("ruff")
+    if not ruff:
+        print("ruff is not installed: pip install ruff" + ("" if strict else " (skipped)"))
+        return None if not strict else False
+    return run([ruff, "check", "skills", "tests", "benchmarks"])
+
+
+def tests(pythons):
+    ok = True
+    for python in pythons:
+        ok = run([python, "-m", "unittest", "discover", "-s", "tests"]) and ok
+    return ok
+
+
+def demo():
+    with tempfile.TemporaryDirectory() as home:
+        return run([str(ROOT / "twiggle"), "demo"], env={**ENV, "HOME": home},
+                   stdout=subprocess.DEVNULL)
+
+
+def install():
+    return run([sys.executable, "-EBS", "benchmarks/install.py"])
+
+
+def refuse(message):
+    print(f"check: {message}", file=sys.stderr)
+    return 1
+
+
+def install_hook():
+    """Install the pre-push hook in this repository only. Refuses shared or
+    custom hook folders and links, and never overwrites a hook it did not write."""
+    shared = git_output("config", "--get", "core.hooksPath").strip()
+    if shared:
+        return refuse(f"core.hooksPath is set ({shared}), so hooks there may run for other repositories. "
+                      f"Call {ROOT / 'check'} from your own pre-push hook instead.")
+    common = git_output("rev-parse", "--git-common-dir").strip()
+    if not common:
+        return refuse("not inside a Git repository")
+    hooks = (ROOT / common if not Path(common).is_absolute() else Path(common)) / "hooks"
+    if hooks.is_symlink() or (hooks.exists() and not hooks.is_dir()):
+        return refuse(f"{hooks} is a link or not a folder; leaving it unchanged")
+    hooks.mkdir(mode=0o755, exist_ok=True)
+    hook = hooks / "pre-push"
+    if hook.is_symlink():  # Also a dangling link: never create or change its target.
+        return refuse(f"{hook} is a link; leaving it unchanged")
+    if hook.exists():
+        if hook.is_file() and hook.read_bytes() == HOOK.encode():
+            if not os.access(hook, os.X_OK):  # Git silently skips a hook it cannot run.
+                return refuse(f"{hook} is installed but not executable, so git push skips it; "
+                              f"restore it with: chmod +x {shlex.quote(str(hook))}")
+            print(f"{hook} is already installed")
+            return 0
+        return refuse(f"{hook} already exists and is not ours; leaving it unchanged")
+    try:
+        fd = os.open(hook, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o755)
+    except FileExistsError:
+        return refuse(f"{hook} appeared while installing; leaving it unchanged")
+    with os.fdopen(fd, "w") as stream:
+        stream.write(HOOK)
+        os.fchmod(stream.fileno(), 0o755)
+    print(f"installed {hook}: git push now runs ./check first (git push --no-verify skips it)")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--python", action="append", default=[], metavar="PY",
+                        help="also run the unit tests with this interpreter")
+    parser.add_argument("--skip", default="", metavar="STEPS", help=f"comma-separated, from: {', '.join(STEPS)}")
+    parser.add_argument("--strict", action="store_true", help="fail instead of skipping lint without Ruff")
+    parser.add_argument("--install-hook", action="store_true", help="run ./check before every git push")
+    args = parser.parse_args()
+    if args.install_hook:
+        return install_hook()
+    skip = {name for name in args.skip.split(",") if name}
+    if skip - set(STEPS):
+        parser.error(f"unknown step: {', '.join(sorted(skip - set(STEPS)))}")
+    actions = {"whitespace": whitespace, "lint": lambda: lint(args.strict),
+               "tests": lambda: tests([sys.executable, *args.python]), "demo": demo, "install": install}
+    results = []
+    for name in STEPS:
+        if name in skip:
+            results.append((name, "skipped", 0.0))
+            continue
+        print(f"\n== {name}", flush=True)
+        started = time.monotonic()
+        ok = actions[name]()
+        results.append((name, {True: "passed", False: "FAILED", None: "skipped"}[ok], time.monotonic() - started))
+    print("\n" + "\n".join(f"{name:<11} {state:<8} {seconds:6.1f}s" for name, state, seconds in results))
+    return 1 if any(state == "FAILED" for _, state, _ in results) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

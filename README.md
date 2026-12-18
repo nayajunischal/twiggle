@@ -215,6 +215,7 @@ responded after every round.
 - [Recover a workspace after losing a chat](docs/use-cases.md#lost-chat-receipt)
 - [Try two tasks in a sample project](docs/use-cases.md#tutorial-two-tasks-one-prepared-workspace)
 - [CLI reference](docs/cli.md) · [Benchmarks](benchmarks/README.md) · [All guides](docs/README.md)
+- [Contributing: run `./check` before you push](CONTRIBUTING.md)
 
 ## License
 
