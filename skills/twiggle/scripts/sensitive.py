@@ -92,7 +92,19 @@ def write_label(folder, data):
 
 LABEL_FIELDS = {"branch", "workspace", "released"}
 WORKSPACE = re.compile(r"[0-9a-f]{16}")
-BRANCH = re.compile(r"(?!-)[^\x00-\x20\x7f~^:?*\[\\]{1,255}")  # A Git branch name's characters.
+LABEL_LIMIT = 65536  # Room for any branch Git accepts, JSON-escaped.
+FORBIDDEN = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{")
+
+
+def valid_branch(name):
+    """True only for a literal branch name that `git check-ref-format --branch`
+    returns unchanged, as acquisition requires: the same characters and
+    component rules, and no length limit Git does not have. HEAD, which older
+    Git versions allowed, counts as invalid: unverifiable means untrusted."""
+    if (not isinstance(name, str) or name in ("", "HEAD") or name.startswith("-")
+            or FORBIDDEN.search(name) or name.endswith(".")):
+        return False
+    return all(part and not part.startswith(".") and not part.endswith(".lock") for part in name.split("/"))
 
 
 def unique_keys(pairs):
@@ -112,16 +124,15 @@ def parse_label(path):
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(fd)
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
-                    or info.st_mode & 0o077 or info.st_size > 4096):
+                    or info.st_mode & 0o077 or info.st_size > LABEL_LIMIT):
                 return None
-            data = json.loads(stream.read(4097), object_pairs_hook=unique_keys)
+            data = json.loads(stream.read(LABEL_LIMIT + 1), object_pairs_hook=unique_keys)
     except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict) or set(data) != LABEL_FIELDS:
         return None
     branch, workspace, released = data["branch"], data["workspace"], data["released"]
-    if (not isinstance(branch, str) or not BRANCH.fullmatch(branch)
-            or not isinstance(workspace, str) or not WORKSPACE.fullmatch(workspace)
+    if (not valid_branch(branch) or not isinstance(workspace, str) or not WORKSPACE.fullmatch(workspace)
             or isinstance(released, bool) or not isinstance(released, int) or released < 0):
         return None
     return data

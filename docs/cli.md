@@ -684,7 +684,8 @@ empty folders or its label, the result also names them in
 `cleanup_warning`, and `sensitive list` shows them under `leftovers` until
 the next `restore` or `delete` removes them. Only folders proven empty and
 labels exactly as Twiggle writes them count as leftovers. A label must be a
-single-link, owner-only file holding exactly `branch` (a branch name),
+single-link, owner-only file holding exactly `branch` (a name that
+`git check-ref-format --branch` accepts unchanged, as `acquire` requires),
 `workspace` (a 16-hex workspace ID) and `released` (a non-negative integer)
 with no duplicate keys. Anything else stays under `review`: a folder Twiggle
 cannot read, a link, or any other file, including a label it did not write.

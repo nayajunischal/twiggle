@@ -665,6 +665,9 @@ class SensitiveFaults(SensitiveCase):
             json.dumps({**genuine, "released": -1}),
             json.dumps({**genuine, "note": "mine"}),
             json.dumps(genuine)[:-1] + f', "branch": {json.dumps(genuine["branch"])}}}',  # A duplicate key.
+            *(json.dumps({**genuine, "branch": branch})  # Branch names Git refuses, so Twiggle never wrote.
+              for branch in ("task/..", "task//broken", "task/.hidden", "task/foo.lock", "task/ends.",
+                             "task/@{old}", "HEAD", "-task")),
         ]
         strangers = {}
         for number, text in enumerate(variants):
@@ -689,20 +692,59 @@ class SensitiveFaults(SensitiveCase):
 
     def test_an_attached_label_twiggle_did_not_write_is_neither_trusted_nor_removed(self):
         self.cli("sensitive", "set", ".env")
-        backup = self.released("task")
-        label = next(self.store.glob(f"*/{backup}.json"))
-        label.write_text('{"branch": "keep my note"}')
-        self.assertEqual(label.stat().st_mode & 0o777, 0o600)
+        for name, change in (("partial", lambda genuine: {"branch": "keep my note"}),
+                             ("structure", lambda genuine: {**genuine, "branch": "task//broken"})):
+            with self.subTest(name):
+                backup = self.released(name)
+                label = next(self.store.glob(f"*/{backup}.json"))
+                text = json.dumps(change(json.loads(label.read_text())))
+                label.write_text(text)  # Only the content changes: still the owner's 0600 file.
+                self.assertEqual(label.stat().st_mode & 0o777, 0o600)
+                report = self.cli("sensitive", "list")
+                entry, = [e for e in report["backups"] if e["id"] == backup]
+                self.assertNotIn("branch", entry)
+                self.assertIn(label.name, report["review"])
+                restored = self.cli("sensitive", "restore", backup)
+                self.assertEqual(Path(restored["path"]).read_text(), f"fixture {name}")
+                self.assertNotIn("branch", restored)
+                self.assertIn(f"{label.name} (not a label Twiggle wrote; kept for review)",
+                              restored["cleanup_warning"])
+                self.assertEqual(label.read_text(), text)
+                self.assertIn(label.name, self.cli("sensitive", "list")["review"])
+
+    def test_a_long_branch_git_accepts_keeps_its_label(self):
+        self.cli("sensitive", "set", ".env")
+        branch = "task/" + "x" * 130 + "/" + "y" * 130  # Longer than 255 in all; each part is not.
+        task = self.acquire(branch)
+        (Path(task["path"]) / ".env").write_text("long fixture")
+        backup, = self.cli("release", task["lease"])["sensitive_backups"]
         report = self.cli("sensitive", "list")
-        entry, = report["backups"]
-        self.assertNotIn("branch", entry)
-        self.assertEqual(report["review"], [label.name])
+        self.assertEqual((report["backups"][0]["branch"], report["review"]), (branch, []))
         restored = self.cli("sensitive", "restore", backup)
-        self.assertEqual(Path(restored["path"]).read_text(), "fixture task")
-        self.assertNotIn("keep my note", json.dumps(restored))
-        self.assertIn(f"{label.name} (not a label Twiggle wrote; kept for review)", restored["cleanup_warning"])
-        self.assertEqual(label.read_text(), '{"branch": "keep my note"}')
-        self.assertEqual(self.cli("sensitive", "list")["review"], [label.name])
+        self.assertEqual((restored["branch"], Path(restored["path"]).read_text()), (branch, "long fixture"))
+        self.assertNotIn("cleanup_warning", restored)
+        self.assertEqual(list(self.store.glob("*/*.json")), [])  # Its own label went with it.
+
+    def test_label_branches_follow_git_branch_rules(self):
+        """valid_branch must agree with `git check-ref-format --branch`, which
+        acquisition uses, on every name: generated ones and the reviewed cases."""
+        import random
+
+        from sensitive import valid_branch
+
+        atoms = ["a", "x", "é", ".", "..", "/", "//", "-", "@", "{", "}", "@{", ".lock", "lock", "~", "^", " ",
+                 "\\", "*", "?", "[", ":", "\t", "\x7f", "_"]
+        names = {"@", "-a", "a/b", "task//broken", "task/..", "task/.hidden", "task/foo.lock", "task/ends.",
+                 "task/@{old}", "task/" + "x" * 130 + "/" + "y" * 130, "a.lock/b", "x@", "{a}", "/a", "a/"}
+        rng = random.Random(4)
+        while len(names) < 400:
+            names.add("".join(rng.choice(atoms) for _ in range(rng.randint(1, 6))))
+        for name in sorted(names):
+            result = subprocess.run(["git", "check-ref-format", "--branch", name], cwd=self.repo,
+                                    capture_output=True, text=True, check=False)
+            git_accepts = result.returncode == 0 and result.stdout.rstrip("\n") == name
+            self.assertEqual(valid_branch(name), git_accepts, repr(name))
+        self.assertFalse(valid_branch("HEAD"))  # Older Git allowed it; never trusted here.
 
     def test_restore_succeeds_when_other_leftovers_cannot_be_listed(self):
         self.cli("sensitive", "set", ".env")
