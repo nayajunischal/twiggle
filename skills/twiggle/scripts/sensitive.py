@@ -91,29 +91,45 @@ def write_label(folder, data):
 
 
 LABEL_FIELDS = {"branch", "workspace", "released"}
+WORKSPACE = re.compile(r"[0-9a-f]{16}")
+BRANCH = re.compile(r"(?!-)[^\x00-\x20\x7f~^:?*\[\\]{1,255}")  # A Git branch name's characters.
+
+
+def unique_keys(pairs):
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError("duplicate key")
+    return data
 
 
 def parse_label(path):
-    """A label's fields, or None unless it is exactly a label Twiggle writes:
-    a small owner-only regular file holding only the known fields."""
+    """A label's fields, or None unless it is exactly what write_label writes:
+    a small, single-link, owner-only regular file holding every field, each
+    of its type and form, with no duplicate keys. Only such a file is ever
+    removed or trusted for attribution; anything else stays for review."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(fd)
-            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
                     or info.st_mode & 0o077 or info.st_size > 4096):
                 return None
-            data = json.loads(stream.read(4097))
+            data = json.loads(stream.read(4097), object_pairs_hook=unique_keys)
     except (OSError, ValueError, RecursionError):
         return None
-    if (not isinstance(data, dict) or not data or set(data) - LABEL_FIELDS
-            or any(isinstance(v, bool) or not isinstance(v, (str, int)) for v in data.values())):
+    if not isinstance(data, dict) or set(data) != LABEL_FIELDS:
+        return None
+    branch, workspace, released = data["branch"], data["workspace"], data["released"]
+    if (not isinstance(branch, str) or not BRANCH.fullmatch(branch)
+            or not isinstance(workspace, str) or not WORKSPACE.fullmatch(workspace)
+            or isinstance(released, bool) or not isinstance(released, int) or released < 0):
         return None
     return data
 
 
 def read_label(folder):
-    """{"branch", "workspace", "released"} when recorded, else {} (older backups)."""
+    """{"branch", "workspace", "released"} when a valid label is recorded, else {}
+    (older backups, or a label kept for review)."""
     return parse_label(label_path(folder)) or {}
 
 
@@ -249,6 +265,9 @@ def manage(reg, args):
                         entries.append(entry(folder))
                     except (OSError, Refused):
                         (leftovers if holds_nothing(folder) else review).append(folder.name)
+                    label = label_path(folder)
+                    if os.path.lexists(label) and parse_label(label) is None:
+                        review.append(label.name)  # Not a label Twiggle wrote: never trusted or removed.
                 elif orphan_label(folder):
                     (leftovers if parse_label(folder) is not None else review).append(folder.name)
             report = {"backups": entries, "review": review, "bytes": sum(e["bytes"] for e in entries),

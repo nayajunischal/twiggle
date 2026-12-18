@@ -206,11 +206,17 @@ class Registry:
         """Git runs outside the writer lock. Only undo a journal if Git didn't move."""
         try:
             yield
-        except (Refused, OSError):
+        except (Refused, OSError) as error:
             path = pending["path"]
             after = worktrees(self.root).get(path)
             if before == after and (before or not os.path.lexists(path)):
-                self.finish(key, pending, previous)
+                try:
+                    self.finish(key, pending, previous)
+                except (Refused, OSError) as rollback:
+                    # The journal stays pending; report both failures, not just the rollback.
+                    reason = getattr(rollback, "strerror", None) or rollback
+                    raise Refused(f"{error}; then Twiggle could not clear the transition record "
+                                  f"({reason})") from error
             raise
 
     def lookup(self, token):

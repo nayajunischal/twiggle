@@ -86,6 +86,13 @@ class Hook(CheckCase):
         result = self.check(repo, "--install-hook")
         self.assertEqual((result.returncode, hook.stat().st_mtime_ns), (0, written.st_mtime_ns))
         self.assertIn("already installed", result.stdout)
+        hook.chmod(0o644)  # Identical, but Git would skip it.
+        result = self.check(repo, "--install-hook")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not executable", result.stderr)
+        self.assertIn("chmod +x", result.stderr)
+        self.assertEqual(hook.stat().st_mode & 0o777, 0o644)  # Reported, never changed behind the owner's back.
+        hook.chmod(0o755)
         hook.write_text("#!/bin/sh\nexit 0\n")
         self.assertIn("not ours", self.check(repo, "--install-hook").stderr)
         self.assertEqual(hook.read_text(), "#!/bin/sh\nexit 0\n")

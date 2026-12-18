@@ -12,6 +12,7 @@ installed, unless --strict is given.
 
 import argparse
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -164,6 +165,9 @@ def install_hook():
         return refuse(f"{hook} is a link; leaving it unchanged")
     if hook.exists():
         if hook.is_file() and hook.read_bytes() == HOOK.encode():
+            if not os.access(hook, os.X_OK):  # Git silently skips a hook it cannot run.
+                return refuse(f"{hook} is installed but not executable, so git push skips it; "
+                              f"restore it with: chmod +x {shlex.quote(str(hook))}")
             print(f"{hook} is already installed")
             return 0
         return refuse(f"{hook} already exists and is not ours; leaving it unchanged")

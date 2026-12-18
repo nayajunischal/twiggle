@@ -683,14 +683,21 @@ including the recovery path. If Twiggle then cannot remove the backup's
 empty folders or its label, the result also names them in
 `cleanup_warning`, and `sensitive list` shows them under `leftovers` until
 the next `restore` or `delete` removes them. Only folders proven empty and
-labels exactly as Twiggle writes them count as leftovers; anything Twiggle
-cannot read, a link, or a file it did not write stays under `review` and is
-never removed automatically.
+labels exactly as Twiggle writes them count as leftovers. A label must be a
+single-link, owner-only file holding exactly `branch` (a branch name),
+`workspace` (a 16-hex workspace ID) and `released` (a non-negative integer)
+with no duplicate keys. Anything else stays under `review`: a folder Twiggle
+cannot read, a link, or any other file, including a label it did not write.
+Such a file is never removed automatically, and a label in it is never used
+to attribute a backup or a restore to a branch.
 
 If a release fails after it moved approved files or archived build
-outputs, its error starts with `Already done:` and names them. If Git may
-already have switched the checkout, the error says not to retry yet: the
-workspace stays marked as in transition until a person inspects it.
+outputs, its error starts with `Already done:` and names them. If Twiggle
+then cannot clear the release in progress (for example, the disk stays
+full), the error names that failure too. If Git may already have switched
+the checkout, or the release record could not be cleared, the error says not
+to retry yet: the workspace stays marked as in transition until a person
+inspects it.
 
 Only individually Git-ignored regular files named `.env` or `.env.*`
 at approved paths are eligible. Links, foreign-owned files and

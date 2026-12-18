@@ -7,7 +7,7 @@ import subprocess
 import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stderr
+from contextlib import ExitStack, redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -275,6 +275,83 @@ class SensitiveFaults(SensitiveCase):
         self.assertEqual(contents, {"root fixture", "nested fixture"})
         self.assertEqual(self.cli("sensitive", "list"), {"backups": [], "review": [], "bytes": 0,
                                                           "allocated_bytes": 0})
+
+    def test_a_failed_rollback_keeps_the_backup_receipt(self):
+        """A disk that stays full from the second backup label onwards: the
+        release cannot even clear its own transition record. The error still
+        names every backup made and never advises a retry that is refused."""
+        import errno
+
+        import registry
+        import releasing
+        import sensitive
+        from outcome import Partial
+
+        self.cli("sensitive", "set", ".env", "app/.env.local")
+        real_label, real_save, real_git = sensitive.write_label, registry.Registry.save, releasing.git
+        state = {}
+
+        def disk_full():
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        def label(folder, data):
+            state["labels"] += 1
+            if state["case"] != "switch" and state["labels"] == 2:
+                state["full"] = True
+            return disk_full() if state["full"] else real_label(folder, data)
+
+        def save(self_):
+            return disk_full() if state["full"] else real_save(self_)
+
+        def git(path, *args):
+            if args[:1] == ("switch",):
+                state["full"] = True
+                raise sensitive.Refused("switch failed")
+            return real_git(path, *args)
+
+        for case in ("manual", "automatic", "switch"):
+            with self.subTest(case):
+                task = self.acquire(f"full-{case}")
+                root = Path(task["path"])
+                (root / "app").mkdir()
+                (root / ".env").write_text("root fixture")
+                (root / "app/.env.local").write_text("nested fixture")
+                state.update(case=case, labels=0, full=False)
+                with ExitStack() as stack:
+                    for context in (patch.object(sensitive, "write_label", label),
+                                    patch.object(registry.Registry, "save", save), patch.object(releasing, "git", git),
+                                    patch.dict(os.environ, {"HOME": str(self.home)}), redirect_stderr(io.StringIO())):
+                        stack.enter_context(context)
+                    caught = stack.enter_context(self.assertRaises(Partial))
+                    reg = registry.Registry(str(self.repo))
+                    if case == "automatic":
+                        releasing.automatic_release(reg, task["lease"], "the command succeeded")
+                    else:
+                        releasing.release(reg, task["lease"])
+                error, message = caught.exception, str(caught.exception)
+                mine = [e for e in self.cli("sensitive", "list")["backups"] if e.get("branch") == task["branch"]]
+                self.assertEqual(len(mine), 2 if case == "switch" else 1)
+                self.assertTrue(message.startswith("Already done: "), message)
+                for entry in mine:
+                    self.assertIn(entry["id"], message.split("\n")[0])
+                self.assertFalse(error.retryable)
+                self.assertIn("Do not retry release yet", message)
+                self.assertNotIn("Retry twiggle release", message)
+                if case == "switch":
+                    self.assertIn("switch failed; then Twiggle could not clear the transition record "
+                                  "(No space left on device)", message)
+                else:
+                    self.assertIn("could not back up 'app/.env.local'", message)
+                    self.assertIn("then Twiggle could not clear the release in progress (No space left on device)",
+                                  message)
+                if case == "automatic":
+                    self.assertIn("the command succeeded; the workspace stays reserved", message)
+                    self.assertIn("Do not run it again.", message)
+                    self.assertNotIn("retry only", message)
+                self.cli("release", task["lease"], error="interrupted transition")  # The advice was right.
+                for entry in mine:  # And every backup it named comes back.
+                    expected = "root fixture" if entry["file"] == ".env" else "nested fixture"
+                    self.assertEqual(Path(self.cli("sensitive", "restore", entry["id"])["path"]).read_text(), expected)
 
     def manage(self, *args, **kwargs):
         import registry
@@ -571,6 +648,61 @@ class SensitiveFaults(SensitiveCase):
         self.assertEqual(self.cli("sensitive", "delete", second, "--confirm", second)["deleted"], second)
         self.assertEqual(stranger.read_text(), "not a label")  # Never removed by name alone.
         self.assertEqual(self.cli("sensitive", "list")["review"], [stranger.name])
+
+    def test_only_a_complete_label_is_ever_removed(self):
+        self.cli("sensitive", "set", ".env")
+        real, other = self.released("real"), self.released("other")
+        vault = next(self.store.glob(f"*/{real}")).parent
+        genuine = json.loads((vault / f"{real}.json").read_text())
+        self.assertEqual(set(genuine), {"branch", "workspace", "released"})
+        variants = [
+            '{"branch": "keep my note"}',
+            '{"released": 0}',
+            '{"branch": 42, "workspace": 9, "released": "unknown"}',
+            json.dumps({**genuine, "branch": "keep my note"}),
+            json.dumps({**genuine, "workspace": "not a workspace"}),
+            json.dumps({**genuine, "released": True}),
+            json.dumps({**genuine, "released": -1}),
+            json.dumps({**genuine, "note": "mine"}),
+            json.dumps(genuine)[:-1] + f', "branch": {json.dumps(genuine["branch"])}}}',  # A duplicate key.
+        ]
+        strangers = {}
+        for number, text in enumerate(variants):
+            path = vault / f"{'a' * 12}-{number:016x}-{'b' * 16}.json"  # Named like an orphan label.
+            path.write_text(text)
+            path.chmod(0o600)
+            strangers[path] = text
+        linked = vault / f"{'c' * 12}-{0:016x}-{'d' * 16}.json"
+        os.link(vault / f"{real}.json", linked)  # Genuine content, but a second name for another file.
+        orphan = vault / f"{'e' * 12}-{0:016x}-{'f' * 16}.json"
+        orphan.write_text(json.dumps(genuine))
+        orphan.chmod(0o600)
+        report = self.cli("sensitive", "list")
+        self.assertEqual(report["leftovers"], [orphan.name])
+        self.assertEqual(set(report["review"]), {*(p.name for p in strangers), linked.name, f"{real}.json"})
+        restored = self.cli("sensitive", "restore", other)
+        self.assertEqual(Path(restored["path"]).read_text(), "fixture other")
+        self.assertEqual({p: p.read_text() for p in strangers}, strangers)  # Never removed.
+        self.assertTrue(linked.exists())
+        self.assertFalse(orphan.exists())  # Only the complete label went.
+        self.assertNotIn("leftovers", self.cli("sensitive", "list"))
+
+    def test_an_attached_label_twiggle_did_not_write_is_neither_trusted_nor_removed(self):
+        self.cli("sensitive", "set", ".env")
+        backup = self.released("task")
+        label = next(self.store.glob(f"*/{backup}.json"))
+        label.write_text('{"branch": "keep my note"}')
+        self.assertEqual(label.stat().st_mode & 0o777, 0o600)
+        report = self.cli("sensitive", "list")
+        entry, = report["backups"]
+        self.assertNotIn("branch", entry)
+        self.assertEqual(report["review"], [label.name])
+        restored = self.cli("sensitive", "restore", backup)
+        self.assertEqual(Path(restored["path"]).read_text(), "fixture task")
+        self.assertNotIn("keep my note", json.dumps(restored))
+        self.assertIn(f"{label.name} (not a label Twiggle wrote; kept for review)", restored["cleanup_warning"])
+        self.assertEqual(label.read_text(), '{"branch": "keep my note"}')
+        self.assertEqual(self.cli("sensitive", "list")["review"], [label.name])
 
     def test_restore_succeeds_when_other_leftovers_cannot_be_listed(self):
         self.cli("sensitive", "set", ".env")

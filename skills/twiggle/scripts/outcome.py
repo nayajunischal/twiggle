@@ -62,9 +62,11 @@ class Partial(Refused):
     to do. Wrapping a Partial merges the two, so the first line still lists
     everything already done."""
 
-    def __init__(self, error, done, advice="", *, retryable=True):
+    def __init__(self, error, done, advice="", *, retryable=True, then=None):
         """`retryable=False` means a plain retry would be refused or unsafe: a
-        person has to look first. It sticks when wrapped."""
+        person has to look first. It sticks when wrapped. `then` names a
+        second failure, such as a rollback that failed while handling the
+        first, so neither hides the other."""
         if isinstance(error, Partial):
             self.done = [done, *error.done] if done else list(error.done)
             self.cause = error.cause
@@ -75,6 +77,8 @@ class Partial(Refused):
             self.cause = str(error)
             self.advice = [advice] if advice else []
             self.retryable = retryable
+        if then:
+            self.cause = f"{self.cause}; then {then}"
         super().__init__(str(self))
 
     def __str__(self):

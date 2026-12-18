@@ -57,13 +57,29 @@ INSPECT_FIRST = ("Do not retry release yet: Git may already have switched this c
                  "twiggle status) before changing anything.")
 
 
+STILL_PENDING = ("Do not retry release yet: Twiggle could not clear the release in progress, so the "
+                 "workspace stays marked as in transition and a retry is refused. Git has not switched "
+                 "this checkout. Check twiggle sensitive list, then inspect the checkout (git status in "
+                 "it, and twiggle status) before changing anything.")
+
+
+def reason(error):
+    return getattr(error, "strerror", None) or str(error)
+
+
 def _release(reg, token):
     key, slot, pending = begin_release(reg, token)
     kept = {"backups": [], "archived": None}
     try:
         info = check_and_preserve(reg, key, slot, kept)
     except (Refused, OSError) as error:
-        reg.finish(key, pending, slot)
+        try:
+            reg.finish(key, pending, slot)
+        except (Refused, OSError) as rollback:
+            # Keep the first failure and everything already preserved: a
+            # failed rollback must never be the only thing reported.
+            raise Partial(error, preserved(kept), STILL_PENDING, retryable=False,
+                          then=f"Twiggle could not clear the release in progress ({reason(rollback)})") from error
         if preserved(kept):
             raise Partial(error, preserved(kept), "Check twiggle sensitive list before retrying.") from error
         raise

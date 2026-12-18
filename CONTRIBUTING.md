@@ -23,7 +23,9 @@ process, lock or file handling.
 anything, and the shared test fixture clears them too, so a test can never
 commit into the repository being checked. `--install-hook` writes only to
 this repository's own hooks folder: it refuses when `core.hooksPath` is set,
-refuses links, and never replaces a hook it did not write.
+refuses links, and never replaces a hook it did not write. If its own hook is
+there but not executable, which makes Git skip it, it says so and shows the
+`chmod +x` that restores it.
 
 ## Report the outcome before cleanup
 
