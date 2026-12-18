@@ -12,7 +12,6 @@ receipt stops working once its reservation is released or the slot reused.
 """
 
 import fcntl
-import hashlib
 import json
 import os
 import re
@@ -26,6 +25,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import private_state
 from drain import FINAL_BUDGET
 from integration import PRIVATE_VARS, SESSION_VARS, handle
 from outcome import Cleanup, quietly
@@ -233,18 +233,15 @@ def stop_group(proc, grace):
 def key_folder():
     """Where MCP keys live: outside every project and its .git, so an agent
     reading files in its checkout or the shared Git folder never sees one."""
-    state = os.getenv("XDG_STATE_HOME")
-    base = Path(state) if state and os.path.isabs(state) else Path.home() / ".local/state"
-    return base / "twiggle" / "mcp-keys"
+    return private_state.state_home() / "mcp-keys"
 
 
 def private_folder(folder):
     """Create the key folders owner-only; a link or shared folder is refused."""
-    for directory in (folder.parent, folder):
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        info = directory.lstat()
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise ToolError(f"unsafe MCP key folder: {directory}")
+    try:
+        private_state.private_folder(folder)
+    except private_state.UnsafeFolder as error:
+        raise ToolError(f"unsafe MCP key folder: {error}") from error
 
 
 def read_key(path):
@@ -282,7 +279,7 @@ def clone_key(common, *, create=False):
     against code running as the same user. None until it exists."""
     legacy = Path(common) / "twiggle-mcp.key"
     folder = key_folder()
-    path = folder / (hashlib.sha256(os.fsencode(os.path.realpath(common))).hexdigest()[:32] + ".key")
+    path = folder / (private_state.clone_id(common) + ".key")
     if not os.path.lexists(path):
         if not (create or os.path.lexists(legacy)):
             return None  # Reading never creates folders or keys.

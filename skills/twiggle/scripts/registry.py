@@ -13,7 +13,7 @@ from pathlib import Path
 
 from discovery import Refused, digest, git, overlaps, preserved, profile, worktrees
 
-NPM_FIELDS = ("npm_key", "npm_inode", "npm_stamp", "npm_fingerprint", "npm_context", "npm_used")
+NPM_FIELDS = ("npm_key", "npm_inode", "npm_stamp", "npm_reuse_stamp", "npm_fingerprint", "npm_context", "npm_used")
 SETUP_FIELDS = ("prepared", "components", *NPM_FIELDS)
 
 

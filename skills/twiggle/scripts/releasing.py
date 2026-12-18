@@ -5,6 +5,7 @@ preserve what may be kept (approved environment files, build outputs),
 switch back, and only then free the slot. A failure after something was
 preserved raises outcome.Partial, naming it first."""
 
+import os
 import shutil
 import subprocess
 import sys
@@ -30,7 +31,8 @@ def idle(reg, key, slot, removing=False):
     if reg.busy(key) or reg.host_busy(key):
         raise Refused("a managed command is still running")
     managed = False
-    if removing and slot.get("npm_stamp"):
+    if removing and slot.get("npm_stamp") and os.path.lexists(path / "node_modules"):
+        # Nothing to verify once the user has deleted the directory themselves.
         from snapshots import directory_stamp
 
         modules = path / "node_modules"

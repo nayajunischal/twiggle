@@ -118,11 +118,21 @@ def environment(reg, root, clean_base=None, *, head=None):
 
 def reusable(reg, key, slot, cold):
     path = idle(reg, key, slot)
-    if not cold and slot.get("npm_key"):
-        modules = path / "node_modules"
+    modules = path / "node_modules"
+    if slot.get("npm_key") and (not cold or os.path.lexists(modules)):
+        # Even a cold task can run what it finds, so check before handing over
+        # dependencies Twiggle installed: an earlier lease must not leave changes.
+        from snapshots import directory_stamps
+
         if (modules.is_symlink() or not modules.is_dir()
                 or modules.stat().st_ino != slot.get("npm_inode")):
             raise Refused("dependency directory replaced")
+        full, reuse = directory_stamps(modules)
+        # Slots recorded before the reuse stamp existed are held to the strict one.
+        expected, actual = ((slot["npm_reuse_stamp"], reuse) if slot.get("npm_reuse_stamp")
+                            else (slot.get("npm_stamp"), full))
+        if actual != expected:
+            raise Refused("managed dependencies changed since Twiggle installed them")
     return path
 
 

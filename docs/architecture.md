@@ -164,6 +164,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [twiggle.py](../skills/twiggle/scripts/twiggle.py) | Command dispatch, base resolution, allocation, inspection, reporting, prewarm and command execution |
 | [cli_args.py](../skills/twiggle/scripts/cli_args.py) | Every command, option and help text of the command line |
 | [releasing.py](../skills/twiggle/scripts/releasing.py) | Release in steps (check and preserve, switch back, free the slot), automatic release, retirement and removal |
+| [private_state.py](../skills/twiggle/scripts/private_state.py) | Owner-only per-clone folders outside the checkout and `.git` for the MCP key and the npm snapshot |
 | [safepath.py](../skills/twiggle/scripts/safepath.py) | Reaching files below a checkout through folder descriptors that refuse links, so an action happens in the folder that was checked: used to move `.env` backups and output archives and to copy dependency snapshots |
 | [outcome.py](../skills/twiggle/scripts/outcome.py) | The shared rule that a completed effect is reported before cleanup: `Cleanup` and `cleanup_warning`, and `Partial` errors that say what is already done |
 | [mcp_server.py](../skills/twiggle/scripts/mcp_server.py) | MCP stdio server: receipts, tool schemas, and holding, running and collecting chat commands |
@@ -223,8 +224,6 @@ records its starting branch and commit, and restores them on release.
     python-unset.json              optional list of approved inherited names to omit
     scan-<uid>-<tool>.join          transient join point, unlinked before probing
     prewarm.lock                   one prewarming coordinator at a time
-    npm-snapshot.lock              exclusive publisher or concurrent readers
-    npm-snapshot/                  compatibility marker and node_modules/
     live-1.lock .. live-3.lock     live permits and discovery records
     wait-<slot-id>.json            locked priority and monotonic arrival record
     service-<kind>.lock, .json     service lock and private creation/user journal
@@ -234,6 +233,20 @@ records its starting branch and commit, and restores them on release.
       process.json                 public launch PIDs, state and grace period
       stop                         optional request scoped to this launch
 ```
+
+Private per-clone state stays outside the checkout and its Git folder,
+where agents write, in owner-only folders:
+
+```text
+$XDG_STATE_HOME/twiggle/          default ~/.local/state/twiggle, mode 0700
+  mcp-keys/<clone-id>.key           MCP receipt key, mode 0600
+  npm-snapshots/<clone-id>/
+    npm-snapshot.lock              exclusive publisher or concurrent readers
+    npm-snapshot/                  compatibility marker and node_modules/
+```
+
+`<clone-id>` is the first 32 hex digits of the SHA-256 of the clone's real
+Git folder path.
 
 Earlier clones with `patch-env/` continue to use that name for the registry,
 pool and markers. Finding both registries stops execution. The CLI refuses

@@ -787,6 +787,25 @@ reports `installed`, `restored` or `reused`, and `cloned`/`copied` regular
 file counts. Installs also report `published` and `reason`. npm logs go to
 stderr. The request counters exclude prewarming.
 
+The shared snapshot lives outside the project and its `.git` folder, in
+`$XDG_STATE_HOME/twiggle/npm-snapshots/` (by default `~/.local/state`), in
+owner-only folders that Twiggle refuses if they are links or others can open
+them. Agents can write to the shared Git folder, so a copy there is never
+restored from: a snapshot left in `.git/twiggle/npm-snapshot` by an older
+version can be deleted. Restores copy or clone from the snapshot, so keep the
+state folder on the same file system as the pool for copy-on-write clones.
+
+Before an idle workspace with a `node_modules` that `deps` installed is
+handed to another task, Twiggle checks that nothing in it changed since the
+install: names, inodes, sizes and change times, which cannot be set back.
+Only the build tools' own caches directly in it (`.cache`, `.vite`) may
+change. A workspace whose dependencies changed during a lease is skipped as
+`checkout needs review`; delete its `node_modules` and run
+`twiggle gc --remove ID` to retire it. This covers only what `deps`
+installed. Other directories kept between tasks (`.venv`, setup recorded by
+`run --prepare`) are whatever the previous task left: Twiggle records that
+the setup command succeeded, not what is in them now.
+
 `prewarm` targets **idle** slots. The default is the last day's peak overlap
 for the setup fingerprint among the last 64 successful `deps` requests,
 clamped to 1–4. `--count` accepts 1–8. The result reports `base`, `target`,
