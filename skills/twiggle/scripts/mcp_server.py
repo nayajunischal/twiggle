@@ -284,13 +284,24 @@ def clone_key(common, *, create=False):
         if not (create or os.path.lexists(legacy)):
             return None  # Reading never creates folders or keys.
         private_folder(folder)
-        # Carried over, existing receipts stay valid.
+        # Migration: the only time the old file is trusted. Carried over,
+        # existing receipts stay valid.
         write_key(path, read_key(legacy) if os.path.lexists(legacy) else secrets.token_hex(32))
     private_folder(folder)
-    key = read_key(path)
-    if os.path.lexists(legacy) and read_key(legacy) == key:
-        legacy.unlink(missing_ok=True)  # Moved: no copy stays where agents can read it.
+    key = read_key(path)  # Authoritative once installed.
+    forget_legacy(legacy, key)
     return key
+
+
+def forget_legacy(legacy, key):
+    """Remove the moved key from the shared Git folder, so no copy stays where
+    agents can read it. Retried on every start until it succeeds; a file that
+    is unreadable or holds another value is left alone and never blocks."""
+    try:
+        if os.path.lexists(legacy) and read_key(legacy) == key:
+            legacy.unlink()
+    except (OSError, ToolError):
+        pass
 
 
 class Server:

@@ -268,6 +268,51 @@ class McpServer(RepoCase):
         self.assertFalse(legacy.exists())
         self.assertEqual(Client(self).tool("twiggle_check", receipt=task["receipt"])["branch"], "task/moved")
 
+    def test_the_registry_supplies_no_usable_mcp_receipt(self):
+        owner = Client(self)
+        task = owner.tool("twiggle_acquire", branch="task/victim", cold=True)
+        slots = json.loads((self.repo / ".git/twiggle/registry.json").read_text())["slots"]
+        stored = slots[task["id"]]
+        # Every MCP client of this clone shares one identity: only the receipt separates them.
+        other = Client(self)
+        digest = stored["chat"].removeprefix("v2:")
+        for guess in {"@chat-" + digest[:24], "@chat-" + digest[-24:],
+                      "@chat-" + stored["lease"].removeprefix("sha256:")[:24]}:
+            other.tool("twiggle_check", receipt=guess, error=STALE)
+            other.tool("twiggle_release", receipt=guess, error=STALE)
+        self.assertRegex(stored["chat"], r"^v2:[0-9a-f]{64}$")
+        self.assertNotIn(task["receipt"].removeprefix("@chat-"), json.dumps(slots))
+        self.assertEqual(owner.tool("twiggle_check", receipt=task["receipt"])["branch"], "task/victim")
+
+    def test_a_reservation_made_before_verifier_v2_keeps_its_receipt(self):
+        import integration
+
+        client = Client(self)
+        task = client.tool("twiggle_acquire", branch="task/older", cold=True)
+        identity = b"TWIGGLE_MCP_IDENTITY:" + key_file(self).read_bytes()
+        file = self.repo / ".git/twiggle/registry.json"
+        data = json.loads(file.read_text())
+        slot = data["slots"][task["id"]]
+        slot["chat"] = integration.legacy_binding(slot["lease"], identity)
+        file.write_text(json.dumps(data))
+        older = integration.handle(slot["lease"], identity, legacy=True)
+        self.assertEqual(client.tool("twiggle_check", receipt=older)["branch"], "task/older")
+        client.tool("twiggle_check", receipt=task["receipt"], error=STALE)
+        self.assertEqual(client.tool("twiggle_release", receipt=older)["action"], "released")
+
+    def test_a_stale_legacy_key_never_blocks_the_private_key(self):
+        client = Client(self)
+        task = client.tool("twiggle_acquire", branch="task/kept", cold=True)
+        legacy = self.repo / ".git/twiggle-mcp.key"
+        for content in ("", "not a key", "cd" * 32):
+            legacy.write_text(content)
+            legacy.chmod(0o600)
+            self.assertEqual(Client(self).tool("twiggle_check", receipt=task["receipt"])["branch"], "task/kept")
+            self.assertEqual(legacy.read_text(), content)  # Not the moved key: left alone.
+        legacy.unlink()
+        legacy.symlink_to(key_file(self))
+        self.assertEqual(Client(self).tool("twiggle_check", receipt=task["receipt"])["branch"], "task/kept")
+
     def test_a_shared_or_linked_key_folder_is_refused(self):
         folder = key_file(self).parent
         folder.mkdir(parents=True, mode=0o700)
@@ -338,6 +383,30 @@ class McpInProcess(RepoCase):
         while not predicate():
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.1)
+
+
+    def test_key_migration_cleanup_is_retried_after_a_failed_removal(self):
+        common = self.repo / ".git"
+        key_file(self).unlink()  # As before the move: only the old copy exists.
+        legacy = common / "twiggle-mcp.key"
+        legacy.write_text("ef" * 32)
+        legacy.chmod(0o600)
+        unlink = Path.unlink
+
+        def refuse_legacy(path, missing_ok=False):
+            if path == legacy:
+                raise PermissionError("read-only")
+            return unlink(path, missing_ok=missing_ok)
+
+        with patch.object(Path, "unlink", refuse_legacy):
+            self.assertEqual(mcp_server.clone_key(str(common)), "ef" * 32)
+        self.assertTrue(legacy.exists())
+        self.assertEqual(key_file(self).read_text(), "ef" * 32)
+        legacy.write_text("")  # Damaged in between: the private key still wins.
+        self.assertEqual(mcp_server.clone_key(str(common)), "ef" * 32)
+        legacy.write_text("ef" * 32)
+        self.assertEqual(mcp_server.clone_key(str(common)), "ef" * 32)
+        self.assertFalse(legacy.exists())
 
     def test_timeout_before_release_keeps_the_receipt_valid(self):
         receipt = self.task["receipt"]

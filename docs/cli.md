@@ -86,7 +86,10 @@ folder, in `$XDG_STATE_HOME/twiggle/mcp-keys/` (by default
 `~/.local/state`), in owner-only folders that Twiggle refuses if they are
 shared or linked. The first acquisition creates it; a key left in
 `.git/twiggle-mcp.key` by an older version is moved there once, so its
-receipts keep working. The receipt is an HMAC of the reservation's sealed
+receipts keep working. Once the private key exists it is the only one
+used: an old copy that is damaged or differs is left alone and never
+blocks the server, and removing the moved copy is retried at each start
+until it succeeds. The receipt is an HMAC of the reservation's sealed
 lease under that key, so the server keeps no state: after a restart or
 crash the same receipt still works, and once the reservation is released
 or its slot reused, it no longer does. A branch name never grants access.
@@ -182,6 +185,14 @@ lease's digest, so reading `.git/twiggle/registry.json` gives another chat
 nothing it can release, check or run with. A reservation made by an
 older version, whose raw lease is still stored, keeps working until it is
 released.
+
+Nor does the registry hold a chat handle. For each chat reservation it
+stores a `v2:` verifier, and the handle is a separate HMAC: both are keyed
+by the chat's private identity and the sealed lease, in different domains,
+so the stored value says nothing about the handle. This matters most for
+MCP, where every client of a clone shares one identity and only the receipt
+tells reservations apart. A reservation made before `v2:` verifiers stored
+the handle's own digest; it keeps its handle until it is released.
 
 For [parallel tasks](agent-launchers.md#parallel-tasks-in-one-chat), use
 `current --all` to reconcile the batch. Plain `current` returns `lease: null`
