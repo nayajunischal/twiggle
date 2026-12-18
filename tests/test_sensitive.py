@@ -7,6 +7,7 @@ import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from test_twiggle import CLI, RepoCase
@@ -214,7 +215,8 @@ class SensitiveFaults(SensitiveCase):
         root = Path(task["path"])
         head = self.git("rev-parse", "HEAD", cwd=root)
         with patch.dict(os.environ, {"HOME": str(self.home)}):
-            return sensitive.preserve(registry.Registry(str(self.repo)), root, [Path(f) for f in files], head)
+            return sensitive.preserve(registry.Registry(str(self.repo)), root, [Path(f) for f in files], head,
+                                      origin={"branch": task["branch"], "workspace": task["id"]})
 
     def test_a_failed_permission_change_leaves_the_file_where_release_can_retry(self):
         import sensitive
@@ -269,3 +271,76 @@ class SensitiveFaults(SensitiveCase):
         self.assertEqual(contents, {"root fixture", "nested fixture"})
         self.assertEqual(self.cli("sensitive", "list"), {"backups": [], "review": [], "bytes": 0,
                                                           "allocated_bytes": 0})
+
+    def manage(self, *args, **kwargs):
+        import registry
+        import sensitive
+
+        operation, backup = args
+        namespace = SimpleNamespace(operation=operation, id=backup, confirm=kwargs.get("confirm"), paths=None)
+        with patch.dict(os.environ, {"HOME": str(self.home)}):
+            return sensitive.manage(registry.Registry(str(self.repo)), namespace)
+
+    def test_a_failed_label_write_leaves_no_empty_entry(self):
+        import sensitive
+
+        self.cli("sensitive", "set", ".env", "app/.env.local")
+        task = self.acquire("task")
+        root = Path(task["path"])
+        (root / "app").mkdir()
+        (root / ".env").write_text("root fixture")
+        (root / "app/.env.local").write_text("nested fixture")
+        real_label, calls = sensitive.write_label, []
+
+        def full_on_second(folder, data):
+            calls.append(folder)
+            if len(calls) == 2:  # app/.env.local: its app/ folder is not created yet.
+                raise OSError(28, "No space left on device")
+            return real_label(folder, data)
+
+        with patch.object(sensitive, "write_label", full_on_second), self.assertRaises(sensitive.Refused):
+            self.preserve(task, [".env", "app/.env.local"])
+        self.assertFalse(calls[1].exists())
+        self.assertEqual(self.cli("sensitive", "list")["review"], [])
+        self.assertEqual((root / "app/.env.local").read_text(), "nested fixture")
+        self.cli("release", task["lease"])
+        report = self.cli("sensitive", "list")
+        self.assertEqual((len(report["backups"]), report["review"]), (2, []))
+        self.assertEqual(len(list(self.store.glob("*/*.json"))), 2)  # One label per backup, no orphan.
+
+    def test_restore_and_delete_report_what_happened_when_tidying_fails(self):
+        self.cli("sensitive", "set", "app/.env")
+        ids = {}
+        for name in ("kept", "removed", "emptied"):
+            task = self.acquire(name)
+            (Path(task["path"]) / "app").mkdir(exist_ok=True)
+            (Path(task["path"]) / "app/.env").write_text(f"fixture {name}")
+            ids[name], = self.cli("release", task["lease"])["sensitive_backups"]
+        real_unlink, real_rmdir = Path.unlink, Path.rmdir
+
+        def no_label(self_, *args, **kwargs):
+            if self_.suffix == ".json":
+                raise PermissionError(1, "Operation not permitted")
+            return real_unlink(self_, *args, **kwargs)
+
+        def no_rmdir(self_):
+            if self_.name == "app":
+                raise PermissionError(1, "Operation not permitted")
+            return real_rmdir(self_)
+
+        with patch.object(Path, "unlink", no_label):
+            restored = self.manage("restore", ids["kept"])
+        self.assertEqual(Path(restored["path"]).read_text(), "fixture kept")
+        self.assertEqual(restored["branch"], "kept")
+        self.assertIn(f"{ids['kept']}.json", restored["cleanup_warning"])
+        with patch.object(Path, "unlink", no_label):
+            deleted = self.manage("delete", ids["removed"], confirm=ids["removed"])
+        self.assertEqual(deleted["deleted"], ids["removed"])
+        self.assertIn(f"{ids['removed']}.json", deleted["cleanup_warning"])
+        with patch.object(Path, "rmdir", no_rmdir):
+            deleted = self.manage("delete", ids["emptied"], confirm=ids["emptied"])
+        self.assertEqual(deleted["deleted"], ids["emptied"])
+        self.assertIn("app (Operation not permitted)", deleted["cleanup_warning"])
+        self.assertFalse(list(self.store.glob(f"*/{ids['emptied']}/app/.env")))  # The payload is gone.
+        report = self.cli("sensitive", "list")
+        self.assertEqual(report["backups"], [])

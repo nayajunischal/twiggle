@@ -675,6 +675,10 @@ Twiggle renames files under `~/.twiggle-backups/` into owner-only storage
 outside the project's worktrees. It uses file metadata, not contents.
 The files have mode `0600`; this is local storage, not encryption. `gc`
 doesn't remove backups. Restored files leave the managed inventory.
+Once a `restore` or `delete` has moved or removed the file, it reports
+that outcome, including the recovery path. If Twiggle then cannot remove
+the backup's empty folders or its label, the result also names them in
+`cleanup_warning`; they hold no file contents.
 
 Only individually Git-ignored regular files named `.env` or `.env.*`
 at approved paths are eligible. Links, foreign-owned files and

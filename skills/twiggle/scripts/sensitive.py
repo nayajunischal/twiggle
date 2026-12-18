@@ -127,8 +127,10 @@ def unwind(folder, target):
     for parent in target.parents:
         try:
             parent.rmdir()
+        except FileNotFoundError:
+            pass  # Not created yet: keep going up to the backup's own folder.
         except OSError:
-            return
+            return  # Not empty, or not ours to remove.
         if parent == folder:
             return
 
@@ -247,16 +249,36 @@ def manage(reg, args):
         if op == "restore":
             destination = Path(tempfile.mkdtemp(prefix="recovered-", dir=folder.parent.parent)) / "files"
             folder.rename(destination)
-            label_path(folder).unlink(missing_ok=True)  # Restored files leave the inventory.
-            return {"restored": args.id, **{k: record[k] for k in ("branch", "workspace") if k in record},
-                    "path": str(destination / record["file"])}
+            # Restored: from here on, report that, whatever the tidying below meets.
+            result = {"restored": args.id, **{k: record[k] for k in ("branch", "workspace") if k in record},
+                      "path": str(destination / record["file"])}
+            return tidy(result, labels=[label_path(folder)])
         if op != "delete" or args.confirm != args.id:
             raise Refused("repeat the exact backup ID after --confirm")
         target = folder / record["file"]
         target.unlink()
+        # Deleted: from here on, report that, whatever the tidying below meets.
+        folders = []
         for parent in target.parents:
-            parent.rmdir()
+            folders.append(parent)
             if parent == folder:
                 break
-        label_path(folder).unlink(missing_ok=True)
-        return {"deleted": args.id}
+        return tidy({"deleted": args.id}, folders=folders, labels=[label_path(folder)])
+
+
+def tidy(result, folders=(), labels=()):
+    """Remove a finished backup's empty folders and label. Failures never hide
+    the completed restore or deletion: they are named in cleanup_warning."""
+    failed = []
+    for path, remove in [*((f, Path.rmdir) for f in folders), *((f, Path.unlink) for f in labels)]:
+        try:
+            remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            failed.append(f"{path.name} ({error.strerror or error})")
+    if failed:
+        result["cleanup_warning"] = ("done, but Twiggle could not remove " + ", ".join(failed)
+                                     + " from private storage; it holds no file contents and can be "
+                                     "removed by hand")
+    return result
