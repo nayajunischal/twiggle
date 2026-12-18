@@ -74,8 +74,8 @@ class RepoCase(unittest.TestCase):
         if result.stdout:
             return json.loads(result.stdout)
 
-    def acquire(self, name, *args):
-        return self.cli("acquire", name, "--owner", f"tool:{name}", *args)
+    def acquire(self, name, *args, error=None):
+        return self.cli("acquire", name, "--owner", f"tool:{name}", *args, error=error)
 
     def snapshot_folder(self):
         clone = hashlib.sha256(os.fsencode(os.path.realpath(self.repo / ".git"))).hexdigest()[:32]
@@ -548,6 +548,11 @@ exec "$REAL_GIT" "$@"
         tiny.write_text("#!/usr/bin/env node\nconsole.log('poisoned')\n")
         os.utime(tiny, ns=(info.st_atime_ns, info.st_mtime_ns))
         self.cli("release", again["lease"])
+        # With the changed workspace the only one, neither kind of task may take it.
+        self.git("config", "twiggle.poolLimit", "1")
+        for cold in ((), ("--cold",)):
+            self.acquire("blocked" + "".join(cold), *cold, error="pool full")
+        self.git("config", "--unset", "twiggle.poolLimit")
         for cold in ((), ("--cold",)):
             later = self.acquire("later" + "".join(cold), *cold)
             self.assertNotEqual(later["id"], first["id"])
