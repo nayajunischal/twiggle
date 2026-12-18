@@ -20,6 +20,25 @@ from pathlib import Path
 CLI = Path(__file__).resolve().parents[1] / "twiggle"
 
 
+def local_git_variables():
+    """Variables that point Git at one repository. A hook in a linked worktree
+    exports GIT_DIR: a fixture that inherited it would commit into the real
+    repository instead of its own temporary one."""
+    known = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_IMPLICIT_WORK_TREE"}
+    try:
+        listed = subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True,
+                                env={k: v for k, v in os.environ.items() if k not in known},
+                                cwd=tempfile.gettempdir(), check=True, timeout=30).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        listed = []
+    return known | set(listed)
+
+
+for _name in local_git_variables():
+    os.environ.pop(_name, None)  # Before any test copies the environment.
+
+
 class RepoCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

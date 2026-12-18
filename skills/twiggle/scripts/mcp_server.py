@@ -172,17 +172,29 @@ def tail(path, confirmed=False):
     return "…" + text[-OUTPUT_LIMIT:] if cut else text
 
 
+DONE_RECORD = re.compile(rb"(stdout|stderr) (saved|lost)")
+
+
 def read_done(path):
     """The relay's record of which streams it saved: ({stream: "saved"|"lost"}, None),
     (None, None) while it has not finished, or (None, error) when it exists but
-    cannot be read, so completion stays unconfirmed."""
+    cannot be read or is not exactly one record per stream: completion then
+    stays unconfirmed, and the known exit code is still returned."""
     try:
-        text = Path(path).read_text()
+        data = Path(path).read_bytes()
     except FileNotFoundError:
         return None, None
     except OSError as error:
         return None, error
-    return dict(line.split() for line in text.splitlines() if line.count(" ") == 1), None
+    records = {}
+    for line in data.removesuffix(b"\n").split(b"\n"):
+        match = DONE_RECORD.fullmatch(line)
+        if not match or match[1].decode() in records:
+            return None, ValueError("the record is damaged")
+        records[match[1].decode()] = match[2].decode()
+    if set(records) != {"stdout", "stderr"}:
+        return None, ValueError("the record is incomplete")
+    return records, None
 
 
 def group_alive(proc):
@@ -514,7 +526,7 @@ class Server:
             remove({"out": task.out, "err": task.err, "hold": task.hold, "done": task.done}, cleanup)
         elif group_gone and unreadable is not None and relay.poll() == 0:
             notes.insert(0, f"The command finished, but Twiggle could not read its output relay's "
-                            f"completion record ({unreadable.strerror or unreadable}), so it cannot "
+                            f"completion record ({getattr(unreadable, 'strerror', None) or unreadable}), so it cannot "
                             "confirm all output was captured. The record is kept; a later check or "
                             "status resolves it.")
         else:

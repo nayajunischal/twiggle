@@ -125,8 +125,10 @@ a later `check` or `status` removes it once nothing is running. A saved
 stream that cannot be read, or that the relay confirmed saving but is
 missing or damaged, is returned empty and named in `output_unavailable`,
 with the other stream intact. If the `done` file
-cannot be read, completion is unconfirmed: the call reports
-`output_incomplete` and keeps the files for a later `check` or `status`.
+cannot be read, or is not exactly one `saved`/`lost` record per stream,
+completion is unconfirmed: the call still returns the exit code and the
+readable output, reports `output_incomplete`, and keeps the files for a
+later `check` or `status`.
 If the relay cannot write the file by
 then, it exits without it. If it stops without
 that confirmation, Twiggle cannot rule out a surviving writer, and the workspace stays busy until a person confirms with
@@ -675,10 +677,20 @@ Twiggle renames files under `~/.twiggle-backups/` into owner-only storage
 outside the project's worktrees. It uses file metadata, not contents.
 The files have mode `0600`; this is local storage, not encryption. `gc`
 doesn't remove backups. Restored files leave the managed inventory.
-Once a `restore` or `delete` has moved or removed the file, it reports
-that outcome, including the recovery path. If Twiggle then cannot remove
-the backup's empty folders or its label, the result also names them in
-`cleanup_warning`; they hold no file contents.
+`delete` checks `--confirm` before it changes anything. Once a `restore`
+or `delete` has moved or removed the file, it reports that outcome,
+including the recovery path. If Twiggle then cannot remove the backup's
+empty folders or its label, the result also names them in
+`cleanup_warning`, and `sensitive list` shows them under `leftovers` until
+the next `restore` or `delete` removes them. Only folders proven empty and
+labels exactly as Twiggle writes them count as leftovers; anything Twiggle
+cannot read, a link, or a file it did not write stays under `review` and is
+never removed automatically.
+
+If a release fails after it moved approved files or archived build
+outputs, its error starts with `Already done:` and names them. If Git may
+already have switched the checkout, the error says not to retry yet: the
+workspace stays marked as in transition until a person inspects it.
 
 Only individually Git-ignored regular files named `.env` or `.env.*`
 at approved paths are eligible. Links, foreign-owned files and

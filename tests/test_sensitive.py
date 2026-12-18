@@ -369,7 +369,7 @@ class SensitiveFaults(SensitiveCase):
 
     def backup_key(self, current):
         """Name a step by what it touches, with random IDs collapsed, or None."""
-        def key(step, target):
+        def key(step, target, *args):
             if current.get("setup"):
                 return None
             if step == "fchmod":
@@ -385,8 +385,10 @@ class SensitiveFaults(SensitiveCase):
         return key
 
     def test_sweep_every_backup_step_keeps_both_files_recoverable(self):
+        import registry
+        import releasing
         import sensitive
-        from faults import sweep
+        from faults import steps_of, sweep
         from outcome import Partial
 
         self.cli("sensitive", "set", ".env", "app/.env.local")
@@ -401,6 +403,8 @@ class SensitiveFaults(SensitiveCase):
             for name, text in files.items():
                 (root / name).write_text(text)
                 (root / name).chmod(0o644)
+            (root / "build").mkdir(exist_ok=True)
+            (root / "build/result").write_text("built")  # Archived on release.
             current.update(setup=False, root=root, task=task, files=files)
             return self.release_in_process(task["lease"])
 
@@ -415,7 +419,15 @@ class SensitiveFaults(SensitiveCase):
                     self.assertTrue(str(outcome).startswith("Already done: "), str(outcome))
                     for entry in mine:
                         self.assertIn(entry["id"], str(outcome))
-                self.cli("release", task["lease"])  # The fault cleared: a plain retry finishes.
+                    if fault[0] in ("git", "save"):  # After everything was preserved.
+                        self.assertIn("ignored build outputs archived at", str(outcome))
+                if isinstance(outcome, Partial) and not outcome.retryable:
+                    # Git may have moved: say so, and a retry is refused rather than guessed.
+                    self.assertIn("Do not retry release yet", str(outcome))
+                    self.cli("release", task["lease"], error="interrupted transition")
+                    current["inspect"] = current.get("inspect", 0) + 1
+                else:
+                    self.cli("release", task["lease"])  # The fault cleared: a plain retry finishes.
             else:
                 self.assertEqual(len(outcome["sensitive_backups"]), 2)
             report = self.cli("sensitive", "list")
@@ -427,10 +439,22 @@ class SensitiveFaults(SensitiveCase):
                     recovered[entry["file"]] = path.read_text()
             self.assertEqual(recovered, files, f"not every file came back after {fault}")
 
-        found = sweep(self, ["mkdir", "rename", "unlink", "rmdir", "fchmod"], self.backup_key(current),
-                      action, check)
+        backup_key = self.backup_key(current)
+
+        def key(step, target, *args):
+            if current.get("setup"):
+                return None
+            if step == "git":
+                return "switch" if args[:1] == ("switch",) else None
+            return "registry" if step == "save" else backup_key(step, target)
+
+        steps = ["mkdir", "rename", "unlink", "rmdir", "fchmod",
+                 ("git", releasing, "git"), ("save", registry.Registry, "save")]
+        found = sweep(self, steps, key, action, check)
         self.assertLessEqual({("fchmod", "approved file"), ("rename", "task/.env"),
-                              ("rename", "task/app/.env.local")}, set(found))
+                              ("rename", "task/app/.env.local"), ("git", "switch"), ("save", "registry")},
+                             steps_of(found))
+        self.assertEqual(current.get("inspect"), 1)  # The save after Git switched.
 
     def test_sweep_restore_and_delete_never_hide_what_happened(self):
         from faults import sweep
@@ -476,3 +500,110 @@ class SensitiveFaults(SensitiveCase):
             with self.subTest(operation):
                 found = sweep(self, ["rename", "unlink", "rmdir"], self.backup_key(current), action, check)
                 self.assertTrue(found)
+
+    def snapshot(self):
+        """Every path in private storage, with file contents and link targets."""
+        tree = {}
+        for path in sorted(self.store.rglob("*")):
+            relative = str(path.relative_to(self.store))
+            tree[relative] = (os.readlink(path) if path.is_symlink()
+                              else path.read_bytes() if path.is_file() else "dir")
+        return tree
+
+    def released(self, name, relative=".env"):
+        task = self.acquire(name)
+        source = Path(task["path"]) / relative
+        source.parent.mkdir(exist_ok=True)
+        source.write_text(f"fixture {name}")
+        backup, = self.cli("release", task["lease"])["sensitive_backups"]
+        return backup
+
+    def test_a_folder_that_cannot_be_read_stays_in_review(self):
+        self.cli("sensitive", "set", "app/.env")
+        backup = self.released("kept", "app/.env")
+        hidden = next(self.store.glob(f"*/{backup}/app"))
+        real_scandir, real_listdir = os.scandir, os.listdir
+
+        def deny(path="."):
+            if Path(os.fsdecode(path)) == hidden:
+                raise PermissionError(13, "Permission denied", str(path))
+
+        real_iterdir = Path.iterdir  # Bound to os.listdir at import on Python 3.9, so deny it directly too.
+        with patch.object(os, "scandir", lambda path=".": deny(path) or real_scandir(path)), \
+                patch.object(os, "listdir", lambda path=".": deny(path) or real_listdir(path)), \
+                patch.object(Path, "iterdir", lambda self_: deny(self_) or real_iterdir(self_)):
+            report = self.manage("list", None)
+        self.assertEqual((report["backups"], report["review"], report.get("leftovers")), ([], [backup], None))
+        self.assertEqual(report["bytes"], 0)
+        self.assertEqual([e["id"] for e in self.cli("sensitive", "list")["backups"]], [backup])  # Readable again.
+
+    def test_a_linked_backup_folder_is_never_followed(self):
+        self.cli("sensitive", "set", ".env")
+        self.released("first")
+        outside = self.base_outside = self.repo.parent / "outside"
+        (outside / "child").mkdir(parents=True)
+        vault = next(p for p in self.store.iterdir() if not p.name.startswith("recovered-"))
+        linked = vault / "0123456789ab-0123456789abcdef-0123456789abcdef"
+        linked.symlink_to(outside)
+        scanned, real_scandir = [], os.scandir
+
+        def record(path="."):
+            scanned.append(Path(os.fsdecode(path)).resolve())
+            return real_scandir(path)
+
+        with patch.object(os, "scandir", record):
+            report = self.manage("list", None)
+        self.assertIn(linked.name, report["review"])
+        self.assertNotIn(outside.resolve(), scanned)
+        self.assertNotIn((outside / "child").resolve(), scanned)
+
+    def test_a_rejected_delete_changes_nothing_and_unknown_files_stay(self):
+        self.cli("sensitive", "set", ".env")
+        first, second = self.released("first"), self.released("second")
+        self.cli("sensitive", "restore", first)
+        vault = next(self.store.glob(f"*/{second}")).parent
+        stranger = vault / f"{first}.json"
+        stranger.write_text("not a label")  # Named like an orphan label, but not one.
+        stranger.chmod(0o600)
+        before = self.snapshot()
+        self.cli("sensitive", "delete", second, "--confirm", "incorrect", error="repeat")
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.cli("sensitive", "delete", second, "--confirm", second)["deleted"], second)
+        self.assertEqual(stranger.read_text(), "not a label")  # Never removed by name alone.
+        self.assertEqual(self.cli("sensitive", "list")["review"], [stranger.name])
+
+    def test_restore_succeeds_when_other_leftovers_cannot_be_listed(self):
+        self.cli("sensitive", "set", ".env")
+        backup = self.released("kept")
+        vault = next(self.store.glob(f"*/{backup}")).parent
+        real_iterdir = Path.iterdir
+
+        def deny(self_):
+            if self_ == vault:
+                raise PermissionError(13, "Permission denied", str(self_))
+            return real_iterdir(self_)
+
+        with patch.object(Path, "iterdir", deny):
+            result = self.manage("restore", backup)
+        self.assertEqual(Path(result["path"]).read_text(), "fixture kept")
+        self.assertIn("other leftovers (could not list private storage", result["cleanup_warning"])
+
+    def test_an_orphan_label_that_cannot_be_removed_is_listed(self):
+        self.cli("sensitive", "set", ".env")
+        backup = self.released("kept")
+        real_unlink = Path.unlink
+
+        def stuck(self_, *args, **kwargs):
+            if self_.name == f"{backup}.json":
+                raise PermissionError(1, "Operation not permitted", str(self_))
+            return real_unlink(self_, *args, **kwargs)
+
+        with patch.object(Path, "unlink", stuck):
+            result = self.manage("restore", backup)
+        self.assertIn(f"{backup}.json (Operation not permitted)", result["cleanup_warning"])
+        self.assertIn("sensitive list shows them under leftovers or review", result["cleanup_warning"])
+        self.assertEqual(self.cli("sensitive", "list")["leftovers"], [f"{backup}.json"])
+        self.released("later")
+        later = self.cli("sensitive", "list")["backups"][0]["id"]
+        self.cli("sensitive", "delete", later, "--confirm", later)
+        self.assertNotIn("leftovers", self.cli("sensitive", "list"))  # Cleared by the next delete.

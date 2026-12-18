@@ -614,13 +614,13 @@ class McpInProcess(RepoCase):
         self.assertTrue(started.exists())
 
     def test_sweep_every_step_after_a_command_runs_keeps_its_outcome(self):
-        from faults import sweep
+        from faults import steps_of, sweep
 
         receipt = self.task["receipt"]
         holds = self.repo / ".git/twiggle/holds" / self.task["id"]
         command = [sys.executable, "-c", "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"]
 
-        def key(step, target):
+        def key(step, target, *args):
             path = Path(target)
             return path.suffix if path.parent == holds else None
 
@@ -630,7 +630,7 @@ class McpInProcess(RepoCase):
             result = response["structuredContent"]
             self.assertEqual((result["exit_code"], result["timed_out"]), (3, False))
             unreadable = {name for name, suffix in (("stdout", ".out"), ("stderr", ".err"))
-                          if fault == ("read_bytes", suffix)}
+                          if fault and fault[:2] == ("read_bytes", suffix)}
             for name, text in (("stdout", "out"), ("stderr", "err")):
                 self.assertEqual(result[name].strip(), "" if name in unreadable else text)
             if fault is None:
@@ -644,10 +644,36 @@ class McpInProcess(RepoCase):
                 "twiggle_check", {"receipt": receipt})["structuredContent"]["running"])
             self.assertEqual(list(holds.iterdir()), [])
 
-        found = sweep(self, ["unlink", "read_text", "read_bytes"], key,
+        found = sweep(self, ["unlink", "read_bytes"], key,
                       lambda: self.server.call("twiggle_run", {"receipt": receipt, "command": command}), check)
         self.assertLessEqual({("unlink", s) for s in (".pgid", ".out", ".err", ".hold", ".done")}
-                             | {("read_text", ".done"), ("read_bytes", ".out"), ("read_bytes", ".err")}, set(found))
+                             | {("read_bytes", ".done"), ("read_bytes", ".out"), ("read_bytes", ".err")}, steps_of(found))
+
+    def test_a_damaged_completion_record_keeps_the_exit_code_and_output(self):
+        receipt = self.task["receipt"]
+        holds = self.repo / ".git/twiggle/holds" / self.task["id"]
+        sentinel = self.repo.parent / "ran"
+        script = (f"import sys; open({str(sentinel)!r}, 'a').write('x'); "
+                  "print('out'); print('err', file=sys.stderr); sys.exit(3)")
+        command = [sys.executable, "-c", script]
+        real_read = Path.read_bytes
+        for damage in (b"stdout \nstderr saved\n", b"\xff\xfe\n", b"stdout saved\n",
+                       b"stdout saved\nstdout saved\n"):
+            def damaged(self_, damage=damage):
+                return damage if self_.suffix == ".done" and self_.parent == holds else real_read(self_)
+
+            with self.subTest(damage=damage):
+                with patch.object(Path, "read_bytes", damaged):
+                    response = self.server.call("twiggle_run", {"receipt": receipt, "command": command})
+                self.assertFalse(response.get("isError"), response)
+                result = response["structuredContent"]
+                self.assertEqual((result["exit_code"], result["stdout"].strip(), result["stderr"].strip()),
+                                 (3, "out", "err"))
+                self.assertTrue(result["output_incomplete"])
+                self.assertIn("completion record", result["warning"])
+                self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
+                self.assertEqual(list(holds.iterdir()), [])
+        self.assertEqual(sentinel.read_text(), "xxxx")  # Each command ran exactly once.
 
     def test_cleanup_trouble_after_a_finished_command_keeps_its_result(self):
         receipt = self.task["receipt"]
@@ -704,7 +730,7 @@ class McpInProcess(RepoCase):
     def test_a_marker_left_behind_is_reported_even_when_completion_is_unconfirmed(self):
         receipt = self.task["receipt"]
         holds = self.repo / ".git/twiggle/holds" / self.task["id"]
-        real_unlink, real_read = Path.unlink, Path.read_text
+        real_unlink, real_read = Path.unlink, Path.read_bytes
 
         def no_marker(self_, *args, **kwargs):
             if self_.suffix == ".pgid" and self_.parent == holds:
@@ -717,7 +743,7 @@ class McpInProcess(RepoCase):
             return real_read(self_, *args, **kwargs)
 
         command = [sys.executable, "-c", "print('ran')"]
-        with patch.object(Path, "unlink", no_marker), patch.object(Path, "read_text", no_done):
+        with patch.object(Path, "unlink", no_marker), patch.object(Path, "read_bytes", no_done):
             result = self.call("twiggle_run", receipt=receipt, command=command)
         self.assertEqual((result["exit_code"], result["stdout"].strip()), (0, "ran"))
         self.assertTrue(result["output_incomplete"])
@@ -731,7 +757,7 @@ class McpInProcess(RepoCase):
         command = [sys.executable, "-c",
                    "import sys; print('out-text'); print('err-text', file=sys.stderr); sys.exit(3)"]
         real = {"read_text": Path.read_text, "read_bytes": Path.read_bytes}
-        for suffix, method in ((".done", "read_text"), (".out", "read_bytes"), (".err", "read_bytes")):
+        for suffix, method in ((".done", "read_bytes"), (".out", "read_bytes"), (".err", "read_bytes")):
             failed = []
 
             def once(self_, *args, suffix=suffix, method=method, failed=failed, **kwargs):

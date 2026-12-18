@@ -18,6 +18,13 @@ with `pip install ruff`; without it, lint is skipped with a note (or fails
 with `--strict`). Run the suite on macOS too before merging changes to
 process, lock or file handling.
 
+`./check` clears the variables that point Git at one repository (such as
+`GIT_DIR`, which Git exports to hooks in linked worktrees) before running
+anything, and the shared test fixture clears them too, so a test can never
+commit into the repository being checked. `--install-hook` writes only to
+this repository's own hooks folder: it refuses when `core.hooksPath` is set,
+refuses links, and never replaces a hook it did not write.
+
 ## Report the outcome before cleanup
 
 The most common bug class in this codebase: a step fails after the real work
@@ -42,14 +49,18 @@ covered without new tests. See the sweeps in
 [test_mcp.py](tests/test_mcp.py) and [test_sensitive.py](tests/test_sensitive.py):
 
 ```python
-from faults import sweep
+from faults import steps_of, sweep
 
-found = sweep(self, ["unlink", "read_text"], key, action, check)
+steps = ["unlink", "read_bytes", ("git", releasing, "git"), ("save", registry.Registry, "save")]
+found = sweep(self, steps, key, action, check)
 ```
 
-`key(step, target)` names a step by what it touches (return `None` to ignore
-it), with random IDs collapsed so runs compare. `check(fault, outcome)` gets
-the failed step, or `None` for the clean run, and the action's result or
+A step is a name from `faults.STEPS` (Path methods and `os.fchmod`) or a
+`(name, owner, attribute)` triple for any other call. `key(step, target,
+*args)` names a call by what it touches (return `None` to ignore it), with
+random IDs collapsed so runs compare. Repeated calls are counted, so the
+second registry save fails on its own run. `check(fault, outcome)` gets
+`(step, key, n)`, or `None` for the clean run, and the action's result or
 exception. Sweeps patch in-process calls only, so call the code under test
 in-process rather than through the CLI.
 

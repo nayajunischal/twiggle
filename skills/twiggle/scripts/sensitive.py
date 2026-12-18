@@ -90,22 +90,31 @@ def write_label(folder, data):
         json.dump(data, stream)
 
 
-def read_label(folder):
-    """{"branch", "workspace", "released"} when recorded, else {} (older backups)."""
+LABEL_FIELDS = {"branch", "workspace", "released"}
+
+
+def parse_label(path):
+    """A label's fields, or None unless it is exactly a label Twiggle writes:
+    a small owner-only regular file holding only the known fields."""
     try:
-        fd = os.open(label_path(folder), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(fd)
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
                     or info.st_mode & 0o077 or info.st_size > 4096):
-                return {}
+                return None
             data = json.loads(stream.read(4097))
     except (OSError, ValueError, RecursionError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    return {k: data[k] for k in ("branch", "workspace", "released")
-            if isinstance(data.get(k), (str, int)) and not isinstance(data.get(k), bool)}
+        return None
+    if (not isinstance(data, dict) or not data or set(data) - LABEL_FIELDS
+            or any(isinstance(v, bool) or not isinstance(v, (str, int)) for v in data.values())):
+        return None
+    return data
+
+
+def read_label(folder):
+    """{"branch", "workspace", "released"} when recorded, else {} (older backups)."""
+    return parse_label(label_path(folder)) or {}
 
 
 def secure(source, info):
@@ -240,25 +249,26 @@ def manage(reg, args):
                         entries.append(entry(folder))
                     except (OSError, Refused):
                         (leftovers if holds_nothing(folder) else review).append(folder.name)
+                elif orphan_label(folder):
+                    (leftovers if parse_label(folder) is not None else review).append(folder.name)
             report = {"backups": entries, "review": review, "bytes": sum(e["bytes"] for e in entries),
                       "allocated_bytes": sum(e["allocated_bytes"] for e in entries)}
             if leftovers:
-                report["leftovers"] = leftovers  # Empty folders; the next restore or delete removes them.
+                report["leftovers"] = leftovers  # Empty folders and orphan labels; removed on the next restore or delete.
             return report
         if not name or not BACKUP.fullmatch(args.id):
             raise Refused("use an exact ID from twiggle sensitive list")
+        if op == "delete" and args.confirm != args.id:
+            raise Refused("repeat the exact backup ID after --confirm")  # Before anything changes.
         folder = vault(reg, name) / args.id
         record = entry(folder)
-        clear_leftovers(folder.parent, keep=folder.name)
         if op == "restore":
             destination = Path(tempfile.mkdtemp(prefix="recovered-", dir=folder.parent.parent)) / "files"
             folder.rename(destination)
             # Restored: from here on, report that, whatever the tidying below meets.
             result = {"restored": args.id, **{k: record[k] for k in ("branch", "workspace") if k in record},
                       "path": str(destination / record["file"])}
-            return tidy(result, labels=[label_path(folder)])
-        if op != "delete" or args.confirm != args.id:
-            raise Refused("repeat the exact backup ID after --confirm")
+            return tidy(result, folder, labels=[label_path(folder)])
         target = folder / record["file"]
         target.unlink()
         # Deleted: from here on, report that, whatever the tidying below meets.
@@ -267,42 +277,72 @@ def manage(reg, args):
             folders.append(parent)
             if parent == folder:
                 break
-        return tidy({"deleted": args.id}, folders=folders, labels=[label_path(folder)])
+        return tidy({"deleted": args.id}, folder, folders=folders, labels=[label_path(folder)])
 
 
 def holds_nothing(folder):
-    """True for a backup folder with no files at all, only empty folders: what
-    an interrupted cleanup leaves after its file was restored or deleted."""
+    """True only for a backup folder proven to hold nothing but empty folders:
+    what an interrupted cleanup leaves after its file was restored or deleted.
+    The folder itself is checked before it is read, and anything uncertain
+    (a link, a foreign owner, a folder that cannot be read) counts as not
+    empty, so it stays in review."""
     try:
-        for parent, folders, files in os.walk(folder, followlinks=False):
-            if files or any(os.path.islink(os.path.join(parent, name)) for name in folders):
-                return False  # A file or a link is never a leftover: it needs review.
-        return private(folder) is not None
+        private(folder)  # A real owner-only folder, not a link: checked without following it.
     except (OSError, Refused):
         return False
 
+    def fail(error):
+        raise error
 
-def clear_leftovers(store, keep):
-    """Best effort: remove empty backup folders and labels without a backup."""
-    for path in store.iterdir():
-        if path.name == keep or path.name == keep + ".json":
+    try:
+        for parent, folders, files in os.walk(folder, onerror=fail, followlinks=False):
+            if files:
+                return False
+            for name in folders:
+                info = os.lstat(os.path.join(parent, name))
+                if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+                    return False
+    except OSError:
+        return False
+    return True
+
+
+def orphan_label(path):
+    """A label whose backup folder is gone."""
+    return path.suffix == ".json" and bool(BACKUP.fullmatch(path.stem)) and not os.path.lexists(path.with_suffix(""))
+
+
+def clear_leftovers(store, keep, cleanup):
+    """Remove other backups' proven-empty folders and orphan labels Twiggle
+    wrote. Anything else stays for review; failures go to `cleanup`."""
+    try:
+        paths = list(store.iterdir())
+    except OSError as error:
+        cleanup.keep("other leftovers", f"could not list private storage: {error.strerror or error}")
+        return
+    for path in paths:
+        if path.name in (keep, keep + ".json"):
             continue
         if BACKUP.fullmatch(path.name) and holds_nothing(path):
             for parent, _, _ in sorted(os.walk(path, followlinks=False), key=lambda w: -len(w[0])):
-                quietly(os.rmdir, parent)
-            if not path.exists():
-                quietly(label_path(path).unlink, missing_ok=True)
-        elif path.suffix == ".json" and BACKUP.fullmatch(path.stem) and not path.with_suffix("").exists():
-            quietly(path.unlink)
+                cleanup.attempt(os.path.relpath(parent, store), os.rmdir, parent)  # Only ever empty.
+            path = label_path(path)
+        if orphan_label(path) and parse_label(path) is not None:
+            cleanup.attempt(path.name, path.unlink, missing_ok=True)
 
 
-def tidy(result, folders=(), labels=()):
-    """Remove a finished backup's empty folders and label. Failures never hide
-    the completed restore or deletion: they are named in cleanup_warning."""
+def tidy(result, folder, folders=(), labels=()):
+    """After a restore or delete: remove the backup's empty folders and label,
+    then other backups' leftovers. Failures never hide the completed restore
+    or deletion: they are named in cleanup_warning."""
     cleanup = Cleanup()
-    for folder in folders:
-        cleanup.attempt(folder.name, folder.rmdir)
+    for path in folders:
+        cleanup.attempt(path.name, path.rmdir)
     for label in labels:
-        cleanup.attempt(label.name, label.unlink, missing_ok=True)
-    return cleanup.report(result, "They hold no file contents; the next sensitive restore or delete "
-                                  "removes them, and sensitive list shows them as leftovers until then.")
+        if parse_label(label) is None and os.path.lexists(label):
+            cleanup.keep(label.name, "not a label Twiggle wrote; kept for review")
+        else:
+            cleanup.attempt(label.name, label.unlink, missing_ok=True)
+    clear_leftovers(folder.parent, folder.name, cleanup)
+    return cleanup.report(result, "None of them is a backup file. The next sensitive restore or delete "
+                                  "tries again; until then sensitive list shows them under leftovers or review.")

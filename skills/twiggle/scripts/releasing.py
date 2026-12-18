@@ -52,6 +52,11 @@ def release(reg, token):
         raise Refused(f"{error}\nRelease troubleshooting: twiggle release --help") from error
 
 
+INSPECT_FIRST = ("Do not retry release yet: Git may already have switched this checkout, so Twiggle keeps "
+                 "the workspace marked as in transition. Inspect the checkout (git status in it, and "
+                 "twiggle status) before changing anything.")
+
+
 def _release(reg, token):
     key, slot, pending = begin_release(reg, token)
     kept = {"backups": [], "archived": None}
@@ -59,13 +64,38 @@ def _release(reg, token):
         info = check_and_preserve(reg, key, slot, kept)
     except (Refused, OSError) as error:
         reg.finish(key, pending, slot)
-        if kept["backups"]:
-            raise Partial(error, "approved environment files moved to private backups "
-                                 f"({', '.join(kept['backups'])})",
-                          "Check twiggle sensitive list before retrying.") from error
+        if preserved(kept):
+            raise Partial(error, preserved(kept), "Check twiggle sensitive list before retrying.") from error
         raise
-    switch_back(reg, key, pending, slot, info)
-    return finish_release(reg, key, pending, slot, info, kept)
+    try:
+        switch_back(reg, key, pending, slot, info)
+        return finish_release(reg, key, pending, slot, info, kept)
+    except (Refused, OSError) as error:
+        if in_transition(reg, key, pending):
+            raise Partial(error, preserved(kept), INSPECT_FIRST, retryable=False) from error
+        if preserved(kept):
+            raise Partial(error, preserved(kept), "Retry twiggle release LEASE once the cause is fixed.") from error
+        raise
+
+
+def preserved(kept):
+    """What this release already kept, for an error that must say it first."""
+    parts = []
+    if kept["backups"]:
+        parts.append(f"approved environment files moved to private backups ({', '.join(kept['backups'])})")
+    if kept["archived"]:
+        parts.append(f"ignored build outputs archived at {str(kept['archived'])!a}")
+    return "; ".join(parts) or None
+
+
+def in_transition(reg, key, pending):
+    """True if the saved registry still marks this release as in progress (Git
+    may have moved), so a retry would be refused. Unknown counts as true."""
+    try:
+        with reg.locked(read_only=True):
+            return reg.slots.get(key) == pending
+    except (OSError, Refused, ValueError):
+        return True
 
 
 def begin_release(reg, token):
@@ -163,8 +193,11 @@ def automatic_release(reg, token, outcome):
     try:
         release(reg, token)
     except (Refused, OSError) as error:
-        raise Partial(error, f"{outcome}; the workspace stays reserved",
-                      "Do not run it again: fix the cause, then retry only `twiggle release LEASE`.") from error
+        retryable = getattr(error, "retryable", True)
+        advice = ("Do not run it again: fix the cause, then retry only `twiggle release LEASE`." if retryable
+                  else "Do not run it again.")
+        raise Partial(error, f"{outcome}; the workspace stays reserved", advice,
+                      retryable=retryable) from error
 
 
 def agent_release(reg, token):

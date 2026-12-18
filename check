@@ -13,6 +13,7 @@ installed, unless --strict is given.
 import argparse
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -27,32 +28,88 @@ exec "$(git rev-parse --show-toplevel)/check"
 """
 
 
-def run(command, **kwargs):
+def isolated_environment():
+    """This process's environment without the variables that point Git at one
+    repository. A pre-push hook in a linked worktree exports GIT_DIR; tests
+    that inherited it would commit their fixtures onto the branch being
+    pushed. ROOT is already resolved from this file, so nothing needs them."""
+    local = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_IMPLICIT_WORK_TREE"}
+    clean = {k: v for k, v in os.environ.items() if k not in local}
+    listed = subprocess.run(["git", "rev-parse", "--local-env-vars"], cwd=ROOT, env=clean,
+                            capture_output=True, text=True, check=False).stdout.split()
+    return {k: v for k, v in clean.items() if k not in listed}
+
+
+ENV = isolated_environment()
+
+
+def run(command, env=None, **kwargs):
     print("$", " ".join(str(part) for part in command), flush=True)
-    return subprocess.run(command, cwd=ROOT, check=False, **kwargs).returncode == 0
+    return subprocess.run(command, cwd=ROOT, env=ENV if env is None else env, check=False,
+                          **kwargs).returncode == 0
+
+
+def git_output(*args, text=True):
+    return subprocess.run(["git", *args], cwd=ROOT, env=ENV, capture_output=True, text=text,
+                          check=False).stdout
+
+
+def scan_whitespace(path, name):
+    """Report lines of one regular file that end in a space, tab or CR, reading
+    it in blocks. Never follows a link or waits on a FIFO; skips binary files."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_NOCTTY", 0))
+    except OSError:
+        return True  # Gone, or a link.
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return True
+        ok, number, last, first = True, 1, b"", True
+        while True:
+            block = stream.read(1 << 16)
+            if not block:
+                break
+            if first and b"\0" in block:
+                return True  # Binary, as git diff --check decides.
+            first, start = False, 0
+            while True:
+                end = block.find(b"\n", start)
+                if end < 0:
+                    break
+                if (block[end - 1:end] if end > start else last) in (b" ", b"\t", b"\r"):
+                    print(f"{name}:{number}: trailing whitespace.")
+                    ok = False
+                number, start, last = number + 1, end + 1, b""
+            if start < len(block):
+                last = block[-1:]
+        if last in (b" ", b"\t", b"\r"):
+            print(f"{name}:{number}: trailing whitespace.")
+            ok = False
+    return ok
 
 
 def untracked_whitespace():
-    """git diff --check skips new files that are not added yet: scan those too."""
-    listed = subprocess.run(["git", "ls-files", "-z", "--others", "--exclude-standard"], cwd=ROOT,
-                            capture_output=True, check=True).stdout.split(b"\0")
+    """git diff --check skips new files that are not added yet: scan those too,
+    but only regular files."""
     ok = True
-    for name in filter(None, listed):
-        data = (ROOT / os.fsdecode(name)).read_bytes()
-        if b"\0" in data:
-            continue  # Binary.
-        for number, line in enumerate(data.splitlines(), 1):
-            if line.rstrip(b"\r") != line.rstrip(b" \t\r") or line.endswith(b"\r"):
-                print(f"{os.fsdecode(name)}:{number}: trailing whitespace.")
-                ok = False
+    for raw in filter(None, git_output("ls-files", "-z", "--others", "--exclude-standard",
+                                       text=False).split(b"\0")):
+        name = os.fsdecode(raw)
+        path = ROOT / name
+        try:
+            if not stat.S_ISREG(path.lstat().st_mode):
+                continue  # Links, FIFOs, sockets and devices are not source files.
+        except OSError:
+            continue
+        ok = scan_whitespace(path, name) and ok
     return ok
 
 
 def whitespace():
     ok = run(["git", "diff", "--check", "HEAD"])  # Uncommitted changes to tracked files.
     ok = untracked_whitespace() and ok
-    base = subprocess.run(["git", "merge-base", "HEAD", "origin/main"], cwd=ROOT, capture_output=True,
-                          text=True, check=False).stdout.strip()
+    base = git_output("merge-base", "HEAD", "origin/main").strip()
     if base:
         ok = run(["git", "diff", "--check", f"{base}..HEAD"]) and ok  # Commits not on main yet.
     return ok
@@ -75,7 +132,7 @@ def tests(pythons):
 
 def demo():
     with tempfile.TemporaryDirectory() as home:
-        return run([str(ROOT / "twiggle"), "demo"], env={**os.environ, "HOME": home},
+        return run([str(ROOT / "twiggle"), "demo"], env={**ENV, "HOME": home},
                    stdout=subprocess.DEVNULL)
 
 
@@ -83,16 +140,40 @@ def install():
     return run([sys.executable, "-EBS", "benchmarks/install.py"])
 
 
+def refuse(message):
+    print(f"check: {message}", file=sys.stderr)
+    return 1
+
+
 def install_hook():
-    hooks = Path(subprocess.run(["git", "rev-parse", "--git-path", "hooks"], cwd=ROOT, capture_output=True,
-                                text=True, check=True).stdout.strip())
-    hook = (ROOT / hooks if not hooks.is_absolute() else hooks) / "pre-push"
-    if hook.exists() and hook.read_text() != HOOK:
-        print(f"{hook} already exists and is not ours; leaving it unchanged", file=sys.stderr)
-        return 1
-    hook.parent.mkdir(parents=True, exist_ok=True)
-    hook.write_text(HOOK)
-    hook.chmod(0o755)
+    """Install the pre-push hook in this repository only. Refuses shared or
+    custom hook folders and links, and never overwrites a hook it did not write."""
+    shared = git_output("config", "--get", "core.hooksPath").strip()
+    if shared:
+        return refuse(f"core.hooksPath is set ({shared}), so hooks there may run for other repositories. "
+                      f"Call {ROOT / 'check'} from your own pre-push hook instead.")
+    common = git_output("rev-parse", "--git-common-dir").strip()
+    if not common:
+        return refuse("not inside a Git repository")
+    hooks = (ROOT / common if not Path(common).is_absolute() else Path(common)) / "hooks"
+    if hooks.is_symlink() or (hooks.exists() and not hooks.is_dir()):
+        return refuse(f"{hooks} is a link or not a folder; leaving it unchanged")
+    hooks.mkdir(mode=0o755, exist_ok=True)
+    hook = hooks / "pre-push"
+    if hook.is_symlink():  # Also a dangling link: never create or change its target.
+        return refuse(f"{hook} is a link; leaving it unchanged")
+    if hook.exists():
+        if hook.is_file() and hook.read_bytes() == HOOK.encode():
+            print(f"{hook} is already installed")
+            return 0
+        return refuse(f"{hook} already exists and is not ours; leaving it unchanged")
+    try:
+        fd = os.open(hook, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o755)
+    except FileExistsError:
+        return refuse(f"{hook} appeared while installing; leaving it unchanged")
+    with os.fdopen(fd, "w") as stream:
+        stream.write(HOOK)
+        os.fchmod(stream.fileno(), 0o755)
     print(f"installed {hook}: git push now runs ./check first (git push --no-verify skips it)")
     return 0
 
