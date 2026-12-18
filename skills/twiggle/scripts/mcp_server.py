@@ -246,15 +246,16 @@ def private_folder(folder):
 
 def read_key(path):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd) as stream:
+    with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077
                 or info.st_nlink != 1):
             raise ToolError(f"unsafe MCP key file: {path}")
         key = stream.read(128).strip()
-    if not re.fullmatch(r"[0-9a-f]{64}", key):
+    # Checked as bytes, so no content can raise anything but ToolError.
+    if not re.fullmatch(rb"[0-9a-f]{64}", key):
         raise ToolError(f"invalid MCP key file: {path}")
-    return key
+    return key.decode("ascii")
 
 
 def write_key(path, key):

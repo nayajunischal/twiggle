@@ -304,13 +304,22 @@ class McpServer(RepoCase):
         client = Client(self)
         task = client.tool("twiggle_acquire", branch="task/kept", cold=True)
         legacy = self.repo / ".git/twiggle-mcp.key"
-        for content in ("", "not a key", "cd" * 32):
-            legacy.write_text(content)
+        for content in (b"", b"not a key", b"\xff\xfe" * 40, ("cd" * 32).encode()):
+            legacy.write_bytes(content)
             legacy.chmod(0o600)
             self.assertEqual(Client(self).tool("twiggle_check", receipt=task["receipt"])["branch"], "task/kept")
-            self.assertEqual(legacy.read_text(), content)  # Not the moved key: left alone.
+            self.assertEqual(legacy.read_bytes(), content)  # Not the moved key: left alone.
         legacy.unlink()
         legacy.symlink_to(key_file(self))
+        self.assertEqual(Client(self).tool("twiggle_check", receipt=task["receipt"])["branch"], "task/kept")
+        # The authoritative key itself is still refused when it is not a key.
+        legacy.unlink()
+        private = key_file(self)
+        good = private.read_bytes()
+        for content in (b"\xff\xfe" * 40, b"not a key"):
+            private.write_bytes(content)
+            Client(self).tool("twiggle_check", receipt=task["receipt"], error="invalid MCP key file")
+        private.write_bytes(good)
         self.assertEqual(Client(self).tool("twiggle_check", receipt=task["receipt"])["branch"], "task/kept")
 
     def test_a_shared_or_linked_key_folder_is_refused(self):
