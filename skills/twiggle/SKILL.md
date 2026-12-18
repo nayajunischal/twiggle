@@ -198,6 +198,16 @@ files or unsafe entries. For a confirmed custom output, propose the exact
 clone-local setting and ask once for approval. Retry the same lease after
 the blocker is resolved. Don't broadly whitelist ignored files.
 
+For an ignored `.env` file, never read, print, source or delete it. Check
+`twiggle sensitive show` in the primary checkout. With explicit approval
+for future releases in this clone, use `twiggle sensitive set .env` for
+the root file, including any other approved paths in the same command
+because `set` replaces the list. Never add globs or use build output rules.
+Retry release on each original verified lease. Confirm `sensitive_backups`
+against `twiggle sensitive list` locally and report the backup count. Keep
+IDs private. Never restore backups into another task or delete backups
+without an explicit request for that backup. On refusal retain the lease.
+
 When the coordinator knows a check or one-shot terminal turn is the last
 step, `run --release-on-success LEASE -- PROGRAM ARGS...` or
 `resume LEASE --once --prompt TEXT --release-on-success` attempts a normal

@@ -171,6 +171,7 @@ Run `twiggle` in your project to open the command picker.
 | Watch agents work | `twiggle ui`, then press **w** |
 | Check my installation | `twiggle doctor` |
 | Understand why a workspace won't release | `twiggle help release` |
+| [Keep ignored `.env` files out of the next task](docs/cli.md#private-environment-file-backups) | `twiggle help sensitive` |
 | Allow more workspaces or previews | `git config twiggle.poolLimit 12` ([capacity](docs/cli.md#capacity)) |
 | Turn off Twiggle for this clone | `twiggle disable` |
 
