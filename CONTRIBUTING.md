@@ -27,6 +27,16 @@ refuses links, and never replaces a hook it did not write. If its own hook is
 there but not executable, which makes Git skip it, it says so and shows the
 `chmod +x` that restores it.
 
+## Act on what was checked
+
+A checkout is writable by the task in it, so any folder can become a link
+between a check by path and an action by path. Code that moves, copies,
+chmods or reads files in a checkout reaches them through `safepath`
+(folder descriptors that refuse links) and acts through those descriptors,
+never through a path checked earlier. Tests for such code swap a folder for
+a link between the check and the action, and must fail on a path-based
+version.
+
 ## Report the outcome before cleanup
 
 The most common bug class in this codebase: a step fails after the real work

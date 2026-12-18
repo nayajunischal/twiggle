@@ -744,7 +744,15 @@ unknown ignored files and dirty checkouts still block release.
 
 `output_archive` gives the local recovery directory; files retain their
 relative paths. The CLI also reports it on stderr for implicit release.
-Moves are same-filesystem renames, one tree at a time. If interrupted,
+Moves are same-filesystem renames, one tree at a time. Each tree is
+reached from the checkout without following links, so a folder swapped for
+a link after release checked it is refused, never archived from outside the
+checkout. The moved trees are checked again in the archive. If something
+added after the first check (a link, nested `.git` or special file) moved
+with them, or the check cannot finish (for example, a folder it cannot read),
+the release still succeeds and `output_archive_warning` says so. Only a
+failed move fails the release; its error names the partial archive.
+Review such an archive before using it, and never run Git inside it. If interrupted,
 inspect both the checkout and `outputs-<commit-prefix>-*` in the registry.
 Archives are outside the pool's disk totals and **not pruned by `gc`**.
 Review them locally before removing any you no longer need.

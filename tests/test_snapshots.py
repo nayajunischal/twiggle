@@ -1,9 +1,11 @@
 """Exercise the non-reflink path even on filesystems that support cloning."""
 
 import errno
+import os
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
@@ -20,12 +22,81 @@ class SnapshotCopies(unittest.TestCase):
             (source / "tool").write_bytes(b"original")
             (source / "tool").chmod(0o755)
             with patch.object(snapshots, "clone_directory", return_value=False), \
-                    patch.object(snapshots, "clone_file", side_effect=OSError(errno.ENOTSUP, "unsupported")):
+                    patch.object(snapshots, "clone_from", side_effect=OSError(errno.ENOTSUP, "unsupported")):
                 output = snapshots.copy_modules(source, target)
             self.assertEqual(output, {"cloned": 0, "copied": 1})
             self.assertTrue((target / "tool").stat().st_mode & 0o100)
             (target / "tool").write_bytes(b"edited")
             self.assertEqual((source / "tool").read_bytes(), b"original")
+
+    def swapped(self, root, change):
+        """A node_modules whose entries change right after the folder is listed:
+        the gap in which a task can swap a listed file or folder for a link."""
+        source = root / "node_modules"
+        (source / "pkg/lib").mkdir(parents=True)
+        (source / "pkg/index.js").write_text("module code")
+        (source / "pkg/lib/util.js").write_text("module code")
+        secret = root / "secret.txt"
+        secret.write_text("TOPSECRET")
+        secret.chmod(0o600)
+        (root / "elsewhere").mkdir()
+        (root / "elsewhere/util.js").write_text("TOPSECRET")
+        real_scandir = os.scandir
+
+        class Listed(list):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def scandir(target=None):
+            with real_scandir(target) as listing:
+                entries = list(listing)  # File types are cached as listed.
+            for entry in entries:
+                change(entry.name, source, root)
+            return Listed(entries)
+
+        return source, scandir
+
+    def test_entries_swapped_for_links_are_refused_not_followed(self):
+        def to_link(name, source, root):
+            if name == "index.js":
+                (source / "pkg/index.js").unlink()
+                (source / "pkg/index.js").symlink_to(root / "secret.txt")
+            if name == "lib":
+                (source / "pkg/lib").rename(root / "lib-real")
+                (source / "pkg/lib").symlink_to(root / "elsewhere")
+
+        for clone in (True, False):
+            with self.subTest(clone=clone), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp).resolve()
+                source, scandir = self.swapped(root, to_link)
+                target = root / "copy"
+                with ExitStack() as stack:
+                    stack.enter_context(patch.object(snapshots, "clone_directory", return_value=False))
+                    stack.enter_context(patch.object(snapshots.os, "scandir", scandir))
+                    if not clone:
+                        stack.enter_context(patch.object(snapshots, "clone_from",
+                                                         side_effect=OSError(errno.ENOTSUP, "unsupported")))
+                    with self.assertRaises(snapshots.Refused):
+                        snapshots.copy_modules(source, target)
+                copied = [p.read_bytes() for p in target.rglob("*") if p.is_file() and not p.is_symlink()]
+                self.assertNotIn(b"TOPSECRET", copied)
+
+    def test_a_fifo_swapped_in_is_refused_without_waiting(self):
+        def to_fifo(name, source, root):
+            if name == "index.js":
+                (source / "pkg/index.js").unlink()
+                os.mkfifo(source / "pkg/index.js")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            source, scandir = self.swapped(root, to_fifo)
+            with patch.object(snapshots, "clone_directory", return_value=False), \
+                    patch.object(snapshots.os, "scandir", scandir), self.assertRaises(snapshots.Refused) as caught:
+                snapshots.copy_modules(source, root / "copy")
+            self.assertIn("expected a regular dependency file", str(caught.exception))
 
     def test_failed_refresh_preserves_last_good_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import safepath
 from discovery import Refused, git_program
 
 DEFAULTS = {"build", ".build", "dist", "target", "out", "coverage"}
@@ -66,38 +67,68 @@ def output_directory(root, relative):
     directory = root / relative
     if relative.is_absolute() or ".." in relative.parts or directory.is_symlink() or directory.resolve() != directory:
         return False
-    # Reject nested repositories, mounts, links and special files. Don't read contents.
-    device = root.stat().st_dev
+    return unsafe_contents(directory, root.stat().st_dev) is None
+
+
+def unsafe_contents(directory, device):
+    """Why a tree can't be treated as plain generated output, or None.
+    Rejects nested repositories, mounts, links and special files. Doesn't read contents."""
     pending = [directory]
     while pending:
         current = pending.pop()
         info = current.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_dev != device:
-            return False
+            return "a link, mount or special file"
         with os.scandir(current) as entries:
             for entry in entries:
                 name = entry.name.casefold()
                 if name in (".git", ".env") or name.startswith(".env."):
-                    return False
+                    return "a nested repository or environment file"
                 info = entry.stat(follow_symlinks=False)
                 if stat.S_ISDIR(info.st_mode):
                     pending.append(Path(entry.path))
                 elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                    return False
-    return True
+                    return "a link, mount or special file"
+    return None
 
 
 def archive(home, root, outputs, head):
-    """Only rename into a new private directory; no copy/delete fallback."""
+    """Only rename into a new private directory; no copy/delete fallback.
+
+    Each output is reached from the checkout one folder at a time without
+    following links and renamed through those folders' descriptors, so a
+    folder swapped for a link after release checked it can't pull in a tree
+    from outside the checkout. Only a failed move raises. Returns (archive,
+    warning): the warning names anything added after the checks that makes
+    the archive unsafe to use, or says the archive could not be verified."""
     destination = Path(tempfile.mkdtemp(prefix=f"outputs-{head[:12]}-", dir=home))
     for relative in outputs:
-        source = root / relative
         target = destination / relative
         try:
-            if source.resolve() != source or not source.is_dir():
-                raise OSError("output directory changed")
             target.parent.mkdir(parents=True, exist_ok=True)
-            source.rename(target)
-        except OSError as error:
+            with safepath.parent(root, relative, what="output directory parent") as (source, name), \
+                    safepath.directory(target.parent, what="archive folder") as folder:
+                if not stat.S_ISDIR(safepath.lstat_at(source, name).st_mode):
+                    raise OSError("output directory changed")
+                safepath.rename_at(source, name, folder, target.name)
+        except (OSError, Refused) as error:
             raise Refused(f"could not move {str(relative)!a}; check partial archive {destination}") from error
-    return destination
+    # Everything has moved: from here on, the archive is the outcome and is
+    # always returned. Checking it again where it now is catches what changed
+    # after release's checks; a check that cannot finish says so instead.
+    return destination, recheck(destination, outputs)
+
+
+def recheck(destination, outputs):
+    """A warning about the moved trees, or None when they are still plain output."""
+    review = "Review the archive before using anything in it; never run git inside it."
+    try:
+        device = destination.stat().st_dev
+        unsafe = {str(relative): unsafe_contents(destination / relative, device) for relative in outputs}
+    except OSError as error:
+        return f"could not be verified after the move ({error.strerror or error}). {review}"
+    unsafe = {name: reason for name, reason in unsafe.items() if reason}
+    if not unsafe:
+        return None
+    return ("changed after release checked it and now holds "
+            + "; ".join(f"{name!a}: {reason}" for name, reason in sorted(unsafe.items())) + f". {review}")

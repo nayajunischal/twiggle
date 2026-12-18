@@ -100,7 +100,8 @@ def preserved(kept):
     if kept["backups"]:
         parts.append(f"approved environment files moved to private backups ({', '.join(kept['backups'])})")
     if kept["archived"]:
-        parts.append(f"ignored build outputs archived at {str(kept['archived'])!a}")
+        parts.append(f"ignored build outputs archived at {str(kept['archived'])!a}"
+                     + (f" (it {kept['archive_warning']})" if kept.get("archive_warning") else ""))
     return "; ".join(parts) or None
 
 
@@ -149,9 +150,11 @@ def check_and_preserve(reg, key, slot, kept):
     if outputs:
         from artifacts import archive
 
-        kept["archived"] = archive(reg.home, path, outputs, info["HEAD"])
+        kept["archived"], kept["archive_warning"] = archive(reg.home, path, outputs, info["HEAD"])
         # Also visible for implicit releases and a subsequent failed Git switch.
         print(f"twiggle: preserved ignored outputs at {str(kept['archived'])!a}", file=sys.stderr)
+        if kept["archive_warning"]:
+            print(f"twiggle: warning: the output archive {kept['archive_warning']}", file=sys.stderr)
     if outputs or sensitive_files:
         validate_checkout(path, info, pooled=True, verified_gitdir=slot["gitdir"], explain_ignored=True)
     return info
@@ -186,6 +189,8 @@ def finish_release(reg, key, pending, slot, info, kept):
               "branch": slot["branch"], "commit": info["HEAD"]}
     if kept["archived"]:
         result["output_archive"] = str(kept["archived"])
+    if kept.get("archive_warning"):
+        result["output_archive_warning"] = kept["archive_warning"]
     if kept["backups"]:
         result["sensitive_backups"] = kept["backups"]
     if agent:
