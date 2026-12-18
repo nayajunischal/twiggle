@@ -12,7 +12,7 @@ import components
 from discovery import Refused, changes, git, kind_of, profile
 from policy import npm_context, record_use, shared_install
 from registry import SETUP_FIELDS, reserve
-from snapshots import directory_stamp, materialize
+from snapshots import directory_stamps, materialize
 
 INSTALL = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
 HOOKS = {"preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare",
@@ -115,7 +115,8 @@ def provision(home, slot, running, before, digest, share, before_install):
         result = materialize(home, path, digest, install, publish_on_miss=share)
         verify()
         slot.pop("prepared", None)
-        slot.update(npm_key=digest, npm_inode=modules.stat().st_ino, npm_stamp=directory_stamp(modules))
+        stamp, reuse = directory_stamps(modules)
+        slot.update(npm_key=digest, npm_inode=modules.stat().st_ino, npm_stamp=stamp, npm_reuse_stamp=reuse)
     slot.update(npm_context=npm_context(), npm_fingerprint=fingerprint)
     components.record(slot, before, "node")
     if set(before["detected"]) <= {"node", "toolchain"} and set(before["component_fingerprints"]) == {"node"}:

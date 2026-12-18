@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from discovery import Refused
-from registry import Registry
+from registry import Registry, Sealed
 
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "Interrupt", "SessionEnd")
 OPEN_CODE_EVENTS = ("UserPromptSubmit", "PreToolUse", "PluginUnload")
@@ -72,7 +72,7 @@ def observe(host, payload):
             if (host != agent["host"] or agent["state"] != "attached" or not reg.host_busy(key)
                     or reg.root != Path(slot["path"]) or not Path(directory).resolve().is_relative_to(reg.root)):
                 raise Refused("inactive host or mismatched workspace")
-            reg.find_lease(slot["lease"])
+            reg.find_lease(Sealed(slot["lease"]))
             if not native["events"]:
                 first = "UserPromptSubmit" if host == "opencode" else "SessionStart"
                 if event != first:

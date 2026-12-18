@@ -80,15 +80,24 @@ are checked against each tool's schema before anything runs, and a
 request without an ID is never acted on, since its reply could not be
 delivered.
 
-Reservations are bound to a private per-clone key (`.git/twiggle-mcp.key`,
-owner-only, created by the first acquisition) the way a chat's are bound
-to its session ID. The receipt is an HMAC of the private lease
-under that key, so the server keeps no state: after a restart or crash
-the same receipt still works, and once the reservation is released or
-its slot reused, it no longer does. A branch name never grants access.
-Keep receipts out of reports and commits. The key reaches only Twiggle's
-own receipt checks: it is removed from the environment before any project
-command, Git hook or setup script runs.
+Reservations are bound to a private per-clone key the way a chat's are
+bound to its session ID. The key lives outside the project and its `.git`
+folder, in `$XDG_STATE_HOME/twiggle/mcp-keys/` (by default
+`~/.local/state`), in owner-only folders that Twiggle refuses if they are
+shared or linked. The first acquisition creates it; a key left in
+`.git/twiggle-mcp.key` by an older version is moved there once, so its
+receipts keep working. Once the private key exists it is the only one
+used: an old copy that is damaged or differs is left alone and never
+blocks the server, and removing the moved copy is retried at each start
+until it succeeds. The receipt is an HMAC of the reservation's sealed
+lease under that key, so the server keeps no state: after a restart or
+crash the same receipt still works, and once the reservation is released
+or its slot reused, it no longer does. A branch name never grants access.
+Keep receipts out of reports and commits. The key is removed from the
+environment before any project command, Git hook or setup script runs.
+It keeps receipts from being derived by an agent that can only read its
+checkout or the shared Git folder. It is not a boundary against code that
+runs as the same user: `twiggle_run` itself runs any command as you.
 
 If a control command (reserve, check, release) takes longer than five
 minutes, the tool reports that its result is unknown and leaves it
@@ -170,6 +179,20 @@ Use `work --compact` inside a chat. Its JSON contains `lease`, `id`,
 can replace even a completely discarded response. A second `work` in
 the same identified chat and clone requires `--parallel`. The full
 `work` response still contains the original random token for compatibility.
+
+The registry never stores a lease: it keeps only `sha256:` and the
+lease's digest, so reading `.git/twiggle/registry.json` gives another chat
+nothing it can release, check or run with. A reservation made by an
+older version, whose raw lease is still stored, keeps working until it is
+released.
+
+Nor does the registry hold a chat handle. For each chat reservation it
+stores a `v2:` verifier, and the handle is a separate HMAC: both are keyed
+by the chat's private identity and the sealed lease, in different domains,
+so the stored value says nothing about the handle. This matters most for
+MCP, where every client of a clone shares one identity and only the receipt
+tells reservations apart. A reservation made before `v2:` verifiers stored
+the handle's own digest; it keeps its handle until it is released.
 
 For [parallel tasks](agent-launchers.md#parallel-tasks-in-one-chat), use
 `current --all` to reconcile the batch. Plain `current` returns `lease: null`
@@ -774,6 +797,25 @@ on a miss. Neither overwrites an unrecognized directory. A successful result
 reports `installed`, `restored` or `reused`, and `cloned`/`copied` regular
 file counts. Installs also report `published` and `reason`. npm logs go to
 stderr. The request counters exclude prewarming.
+
+The shared snapshot lives outside the project and its `.git` folder, in
+`$XDG_STATE_HOME/twiggle/npm-snapshots/` (by default `~/.local/state`), in
+owner-only folders that Twiggle refuses if they are links or others can open
+them. Agents can write to the shared Git folder, so a copy there is never
+restored from: a snapshot left in `.git/twiggle/npm-snapshot` by an older
+version can be deleted. Restores copy or clone from the snapshot, so keep the
+state folder on the same file system as the pool for copy-on-write clones.
+
+Before an idle workspace with a `node_modules` that `deps` installed is
+handed to another task, Twiggle checks that nothing in it changed since the
+install: names, inodes, sizes and change times, which cannot be set back.
+Only the build tools' own caches directly in it (`.cache`, `.vite`) may
+change. A workspace whose dependencies changed during a lease is skipped as
+`checkout needs review`; delete its `node_modules` and run
+`twiggle gc --remove ID` to retire it. This covers only what `deps`
+installed. Other directories kept between tasks (`.venv`, setup recorded by
+`run --prepare`) are whatever the previous task left: Twiggle records that
+the setup command succeeded, not what is in them now.
 
 `prewarm` targets **idle** slots. The default is the last day's peak overlap
 for the setup fingerprint among the last 64 successful `deps` requests,

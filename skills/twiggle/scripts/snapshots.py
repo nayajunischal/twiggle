@@ -10,6 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import private_state
 import safepath
 from discovery import Refused
 
@@ -90,31 +91,49 @@ def checked_link(source, entry, raw=None):
     return raw
 
 
+TOOL_CACHES = frozenset({".cache", ".vite"})
+
+
 def directory_stamp(root):
     """Conservative deletion guard: names, inode identities and change times, not atimes."""
+    return directory_stamps(root)[0]
+
+
+def directory_stamps(root):
+    """The deletion guard and the reuse guard from one walk. The reuse guard
+    leaves out the build tools' own caches directly in node_modules (.cache,
+    .vite), which ordinary test runs rewrite; everything npm installed counts.
+    Change times cannot be set back, so neither can be matched after an edit."""
     if root.is_symlink() or not root.is_dir():
         raise Refused("expected a real node_modules directory")
-    digest = hashlib.sha256()
+    full, reuse = hashlib.sha256(), hashlib.sha256()
     device = root.stat().st_dev
 
-    def walk(directory):
+    def walk(directory, digests):
         with os.scandir(directory) as entries:
             for entry in sorted(entries, key=lambda item: item.name):
                 info = entry.stat(follow_symlinks=False)
                 if info.st_dev != device or entry.name == ".git":
                     raise Refused("unexpected mount or repository inside node_modules")
+                inner = (full,) if directory == str(root) and entry.name in TOOL_CACHES else digests
                 identity = (info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-                digest.update(os.fsencode(entry.name) + b"\0" + repr(identity).encode())
+                record = os.fsencode(entry.name) + b"\0" + repr(identity).encode()
                 if entry.is_dir(follow_symlinks=False):
-                    walk(entry.path)
-                    digest.update(b"\0")
-                elif entry.is_symlink():
-                    digest.update(os.fsencode(checked_link(root, Path(entry.path))) + b"\0")
+                    for digest in inner:
+                        digest.update(record)
+                    walk(entry.path, inner)
+                    for digest in inner:
+                        digest.update(b"\0")
+                    continue
+                if entry.is_symlink():
+                    record += os.fsencode(checked_link(root, Path(entry.path))) + b"\0"
                 elif not entry.is_file(follow_symlinks=False):
                     raise Refused("unsupported special file in node_modules")
+                for digest in inner:
+                    digest.update(record)
 
-    walk(root)
-    return digest.hexdigest()
+    walk(str(root), (full, reuse))
+    return full.hexdigest(), reuse.hexdigest()
 
 
 def copy_modules(source, destination):
@@ -196,11 +215,21 @@ def publish(snapshot, modules, key):
     return {"action": "installed", **stats}
 
 
+def snapshot_folder(home):
+    """This clone's private snapshot folder, outside .git where agents write."""
+    folder = private_state.state_home() / "npm-snapshots" / private_state.clone_id(home.parent)
+    try:
+        return private_state.private_folder(folder)
+    except private_state.UnsafeFolder as error:
+        raise Refused(f"unsafe npm snapshot folder: {error}") from error
+
+
 def materialize(home, workspace, key, install, *, publish_on_miss=True):
     """Allow simultaneous restores but only one cold install, outside the registry lock."""
-    snapshot = home / "npm-snapshot"
+    folder = snapshot_folder(home)
+    snapshot = folder / "npm-snapshot"
     modules = workspace / "node_modules"
-    with (home / "npm-snapshot.lock").open("a") as lock:
+    with (folder / "npm-snapshot.lock").open("a") as lock:
         while True:
             fcntl.flock(lock, fcntl.LOCK_SH)
             if os.path.lexists(modules):

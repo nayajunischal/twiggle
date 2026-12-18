@@ -14,6 +14,15 @@ import snapshots
 
 
 class SnapshotCopies(unittest.TestCase):
+    def setUp(self):
+        # materialize keeps snapshots under XDG_STATE_HOME: a fresh one per test.
+        state = tempfile.TemporaryDirectory()
+        self.addCleanup(state.cleanup)
+        self.state = Path(state.name)
+        environment = patch.dict(os.environ, XDG_STATE_HOME=state.name)
+        environment.start()
+        self.addCleanup(environment.stop)
+
     def test_unsupported_filesystem_falls_back_to_private_executable_copy(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -114,6 +123,7 @@ class SnapshotCopies(unittest.TestCase):
                 (second / "node_modules/invalid").symlink_to("../..")
 
             snapshots.materialize(root, first, "v1", install)
+            self.assertTrue(list(self.state.glob("twiggle/npm-snapshots/*/npm-snapshot")))
             with self.assertRaisesRegex(snapshots.Refused, "link leaves"):
                 snapshots.materialize(root, second, "v2", broken)
             result = snapshots.materialize(root, third, "v1", self.fail)

@@ -24,6 +24,39 @@ class Recovery(RepoCase):
         self.cli("enable")
         self.registry = self.repo / ".git/twiggle/registry.json"
 
+    def test_the_registry_file_holds_no_usable_lease(self):
+        """Another chat that reads the registry must not be able to release,
+        check or run in a reservation it does not hold."""
+        self.env["CLAUDE_CODE_SESSION_ID"] = str(uuid.uuid4())
+        victim = self.cli("work", "claude", "task/victim", "--cold")  # Full output: the raw lease too.
+        plain = self.cli("acquire", "task/plain", "--owner", "tool:other", "--cold")
+        slots = json.loads(self.registry.read_text())["slots"]
+        self.env["CLAUDE_CODE_SESSION_ID"] = str(uuid.uuid4())  # A different chat.
+        for owned in (victim, plain):
+            stored = slots[owned["id"]]["lease"]
+            for stolen in (stored, stored.removeprefix("sha256:")):
+                for command in (("release", stolen), ("check", stolen),
+                                ("run", stolen, "--", sys.executable, "-c", "pass")):
+                    self.cli(*command, error="unknown or expired lease")
+            self.assertRegex(stored, r"^sha256:[0-9a-f]{64}$")
+            self.assertNotIn(owned["lease"], self.registry.read_text())
+        self.assertEqual(self.cli("work", "claude", "task/evil", "--compact")["action"], "created")
+        self.assertNotIn(self.cli("current")["path"], (victim["path"], plain["path"]))
+        for owned in (victim, plain):  # The holders' own leases still work.
+            self.assertEqual(self.cli("check", owned["lease"])["branch"], owned["branch"])
+            self.assertEqual(self.cli("release", owned["lease"])["action"], "released")
+
+    def test_a_raw_lease_saved_by_an_older_version_still_works_until_released(self):
+        task = self.cli("acquire", "task/old", "--owner", "tool:old", "--cold")
+        data = json.loads(self.registry.read_text())
+        data["slots"][task["id"]]["lease"] = task["lease"]  # As versions before sealing stored it.
+        self.registry.write_text(json.dumps(data))
+        self.assertEqual(self.cli("check", task["lease"])["branch"], "task/old")
+        self.cli("check", "sha256:" + task["lease"], error="unknown or expired lease")
+        self.assertEqual(self.cli("release", task["lease"])["action"], "released")
+        renewed = self.cli("acquire", "task/new", "--owner", "tool:new")
+        self.assertRegex(json.loads(self.registry.read_text())["slots"][renewed["id"]]["lease"], r"^sha256:")
+
     def test_lost_work_output_followup_and_reuse(self):
         session = self.env["CLAUDE_CODE_SESSION_ID"] = str(uuid.uuid4())
         self.assertIsNone(self.cli("current")["lease"])

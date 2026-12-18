@@ -13,6 +13,7 @@ from pathlib import Path
 
 from agents import HOSTS
 from discovery import Refused, git
+from registry import Sealed, seal
 
 SKILL = Path(__file__).resolve().parents[1]
 KEY = "twiggle.enabled"
@@ -128,10 +129,33 @@ def identity(host=None):
     return None
 
 
+VERIFIER = "v2:"
+
+
+def _mac(session, domain, token):
+    """Keyed by the chat's private identity, in a separate domain per use."""
+    return hmac.digest(session, domain + b"\0" + token.encode(), "sha256").hex()
+
+
 def binding(token, session):
-    # Including the private lease makes this unlinkable across reservations and
-    # invalidates the binding even if an older CLI reuses a slot with stale fields.
+    """The verifier the registry stores for a chat reservation. `token` is the
+    lease as stored (sealed), so it is unlinkable across reservations and
+    invalid for an older CLI that reuses the slot with stale fields. It is
+    derived apart from the receipt: reading the registry gives no receipt."""
+    return VERIFIER + _mac(session, b"twiggle chat verifier v2", token)
+
+
+def legacy_binding(token, session):
+    """Reservations made before verifier v2 stored the receipt's own digest;
+    they keep working until released."""
     return hmac.digest(token.encode(), session, "sha256").hex()
+
+
+def binds(slot, session):
+    stored = slot["chat"]
+    expected = (binding(slot["lease"], session) if stored.startswith(VERIFIER)
+                else legacy_binding(slot["lease"], session))
+    return secrets.compare_digest(stored.encode(), expected.encode())
 
 
 def bound_slots(reg, session):
@@ -139,16 +163,22 @@ def bound_slots(reg, session):
     if not session:
         return []
     return [(key, slot) for key, slot in reg.slots.items() if slot.get("lease") and slot.get("source") == "work"
-            and slot.get("chat") and not slot.get("agent") and not slot.get("borrowed")
-            and secrets.compare_digest(slot["chat"], binding(slot["lease"], session))]
+            and isinstance(slot.get("chat"), str) and slot["chat"] and not slot.get("agent")
+            and not slot.get("borrowed") and binds(slot, session)]
 
 
-def handle(token, session):
-    return "@chat-" + binding(token, session)[:24]
+def handle(token, session, *, legacy=False):
+    digest = (legacy_binding(token, session) if legacy
+              else _mac(session, b"twiggle chat receipt v2", token))
+    return "@chat-" + digest[:24]
+
+
+def slot_handle(slot, session):
+    return handle(slot["lease"], session, legacy=not slot["chat"].startswith(VERIFIER))
 
 
 def verify_binding(reg, key, slot):
-    if reg.find_lease(slot["lease"])[0] != key:
+    if reg.find_lease(Sealed(slot["lease"]))[0] != key:
         raise Refused("chat reservation mismatch")
 
 
@@ -165,7 +195,7 @@ def current(reg, branch=None, *, list_all=False):
         receipts = []
         for key, slot in matches:
             verify_binding(reg, key, slot)
-            receipts.append({"lease": handle(slot["lease"], session), "id": key, "branch": slot["branch"],
+            receipts.append({"lease": slot_handle(slot, session), "id": key, "branch": slot["branch"],
                              "path": slot["path"], "base": slot["base"], "running": reg.busy(key)})
         if list_all:
             return {"session_available": bool(session), "reservations": receipts}
@@ -176,11 +206,11 @@ def resolve_chat(reg, name):
     session = identity()
     with reg.locked(read_only=True):
         matches = [(key, slot) for key, slot in bound_slots(reg, session)
-                   if secrets.compare_digest(os.fsencode(name), handle(slot["lease"], session).encode())]
+                   if secrets.compare_digest(os.fsencode(name), slot_handle(slot, session).encode())]
         if len(matches) == 1:
             key, slot = matches[0]
             verify_binding(reg, key, slot)
-            return slot["lease"]
+            return Sealed(slot["lease"])
     raise Refused("expired or different chat handle; check twiggle current in the original chat")
 
 
@@ -200,7 +230,7 @@ def work(reg, args, acquire):
     if not (args.compact or args.parallel):
         return result
     token = result["lease"]
-    receipt = {"lease": handle(token, args.chat_identity) if args.chat_identity else token,
+    receipt = {"lease": handle(seal(token), args.chat_identity) if args.chat_identity else token,
                "id": result["id"], "branch": result["branch"], "path": result["path"],
                "base": result["base"], "action": result["action"]}
     if args.explain:
@@ -230,7 +260,7 @@ def recover(reg, branch, release):
         if (slot.get("source", "work") != "work" or slot.get("agent") or slot.get("borrowed")
                 or host not in WORK_HOSTS or not re.fullmatch(r"[0-9a-f]{8}", suffix)):
             raise Refused("recovery is only for chat reservations created by work")
-        token = slot["lease"]
+        token = Sealed(slot["lease"])
         holds = reg.holds(key)
         unresolved = [stem for stem, state in holds.items() if state == "unresolved"]
         if (reg.find_lease(token)[0] != key or reg.host_busy(key) or reg.held(reg.command_lock(key))

@@ -47,7 +47,9 @@ class RepoCase(unittest.TestCase):
         self.env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                         GIT_TERMINAL_PROMPT="0", GIT_AUTHOR_EMAIL="test@example.org",
                         GIT_AUTHOR_NAME="Tester", GIT_COMMITTER_NAME="Tester",
-                        GIT_COMMITTER_EMAIL="test@example.org")
+                        GIT_COMMITTER_EMAIL="test@example.org",
+                        # Private per-clone state (npm snapshots) stays inside the test folder.
+                        XDG_STATE_HOME=str(self.repo.parent / "state"))
         self.repo.mkdir()
         self.git("init", "-q", "-b", "main")
         (self.repo / "README").write_text("base")
@@ -72,8 +74,12 @@ class RepoCase(unittest.TestCase):
         if result.stdout:
             return json.loads(result.stdout)
 
-    def acquire(self, name, *args):
-        return self.cli("acquire", name, "--owner", f"tool:{name}", *args)
+    def acquire(self, name, *args, error=None):
+        return self.cli("acquire", name, "--owner", f"tool:{name}", *args, error=error)
+
+    def snapshot_folder(self):
+        clone = hashlib.sha256(os.fsencode(os.path.realpath(self.repo / ".git"))).hexdigest()[:32]
+        return Path(self.env["XDG_STATE_HOME"]) / "twiggle/npm-snapshots" / clone
 
     def age_slots(self, *keys):
         file = self.repo / ".git/twiggle/registry.json"
@@ -455,7 +461,7 @@ exec "$REAL_GIT" "$@"
         task = self.acquire("task")
         self.cli("deps", task["lease"], error="install hooks")
         self.assertFalse((Path(task["path"]) / "node_modules").exists())
-        self.assertFalse((self.repo / ".git/twiggle/npm-snapshot").exists())
+        self.assertFalse((self.snapshot_folder() / "npm-snapshot").exists())
 
     @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
     def test_patch_verification_leaves_source_index_and_dependencies_untouched(self):
@@ -490,12 +496,72 @@ exec "$REAL_GIT" "$@"
         (modules / "mine").write_text("existing")
         self.cli("deps", second["lease"], error="already exists")
         self.assertEqual((modules / "mine").read_text(), "existing")
-        snapshot = self.repo / ".git/twiggle/npm-snapshot/node_modules"
+        snapshot = self.snapshot_folder() / "npm-snapshot/node_modules"
         (snapshot / "escape").symlink_to(Path(first["path"]) / "README")
         third = self.acquire("third")
         self.cli("deps", third["lease"], error="link leaves")
         self.assertFalse((Path(third["path"]) / "node_modules").exists())
         self.assertFalse(self.cli("check", third["lease"])["preparation_matches"])
+
+    @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
+    def test_the_npm_snapshot_lives_in_a_private_folder_outside_git(self):
+        self.npm_fixture()
+        first = self.acquire("first")
+        self.cli("deps", first["lease"], "--strategy", "snapshot")
+        folder = self.snapshot_folder()
+        self.assertTrue((folder / "npm-snapshot/node_modules/tiny-test").is_dir())
+        self.assertFalse((self.repo / ".git/twiggle/npm-snapshot").exists())
+        state = Path(self.env["XDG_STATE_HOME"])
+        for directory in (state / "twiggle", folder.parent, folder):
+            self.assertEqual(directory.stat().st_mode & 0o777, 0o700, directory)
+        # A copy left in .git by an older version is never restored from.
+        (self.repo / ".git/twiggle/npm-snapshot/node_modules/tiny-test").mkdir(parents=True)
+        second = self.acquire("second")
+        self.assertEqual(self.cli("deps", second["lease"])["action"], "restored")
+        self.assertEqual(self.cli("run", second["lease"], "--", "node_modules/.bin/tiny"), 42)
+
+    @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
+    def test_a_shared_snapshot_folder_is_refused(self):
+        self.npm_fixture()
+        folder = self.snapshot_folder()
+        folder.mkdir(parents=True)
+        folder.chmod(0o755)
+        task = self.acquire("task")
+        self.cli("deps", task["lease"], "--strategy", "snapshot", error="unsafe npm snapshot folder")
+        self.assertFalse((Path(task["path"]) / "node_modules").exists())
+
+    @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
+    def test_dependencies_changed_during_a_lease_are_not_handed_to_the_next_task(self):
+        self.npm_fixture()
+        first = self.acquire("first")
+        self.cli("deps", first["lease"])
+        tiny = Path(first["path"]) / "node_modules/tiny-test/index.js"
+        # Build tools rewrite their own caches in node_modules; that alone keeps reuse.
+        for cache in (".cache/babel", ".vite/deps"):
+            (Path(first["path"]) / "node_modules" / cache).mkdir(parents=True)
+            (Path(first["path"]) / "node_modules" / cache / "x.js").write_text("cached")
+        self.cli("release", first["lease"])
+        again = self.acquire("again")
+        self.assertEqual(again["id"], first["id"])
+        # The next leaseholder rewrites a dependency and keeps every timestamp.
+        info = tiny.stat()
+        tiny.write_text("#!/usr/bin/env node\nconsole.log('poisoned')\n")
+        os.utime(tiny, ns=(info.st_atime_ns, info.st_mtime_ns))
+        self.cli("release", again["lease"])
+        # With the changed workspace the only one, neither kind of task may take it.
+        self.git("config", "twiggle.poolLimit", "1")
+        for cold in ((), ("--cold",)):
+            self.acquire("blocked" + "".join(cold), *cold, error="pool full")
+        self.git("config", "--unset", "twiggle.poolLimit")
+        for cold in ((), ("--cold",)):
+            later = self.acquire("later" + "".join(cold), *cold)
+            self.assertNotEqual(later["id"], first["id"])
+            self.assertFalse((Path(later["path"]) / "node_modules").exists())
+            self.cli("release", later["lease"])
+        # Deleting the directory lets the user retire the workspace.
+        self.cli("gc", "--remove", first["id"], error="inspect before removal")
+        shutil.rmtree(tiny.parent.parent)
+        self.cli("gc", "--remove", first["id"])
 
     @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm and Node")
     def test_python_only_peer_does_not_trigger_npm_snapshot(self):
@@ -522,7 +588,7 @@ exec "$REAL_GIT" "$@"
         setup = self.cli("deps", first["lease"])
         self.assertEqual(setup["action"], "installed")
         self.assertFalse(setup["published"])
-        self.assertFalse((self.repo / ".git/twiggle/npm-snapshot").exists())
+        self.assertFalse((self.snapshot_folder() / "npm-snapshot").exists())
         self.cli("release", first["lease"])
         self.env["NODE_ENV"] = "production"
         production = self.acquire("production")

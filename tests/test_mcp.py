@@ -2,6 +2,7 @@
 bound to a private clone key, and never treats a branch name as ownership."""
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -74,12 +75,26 @@ class Client:
 STALE = "does not name a current reservation"
 
 
+def private_home(case):
+    """MCP keys live under HOME; tests never touch the real one."""
+    home = case.repo.parent / "home"
+    home.mkdir(exist_ok=True)
+    case.env["HOME"] = str(home)
+    case.env.pop("XDG_STATE_HOME", None)
+
+
+def key_file(case):
+    clone = hashlib.sha256(os.fsencode(os.path.realpath(case.repo / ".git"))).hexdigest()[:32]
+    return Path(case.env["HOME"]) / ".local/state/twiggle/mcp-keys" / f"{clone}.key"
+
+
 class McpServer(RepoCase):
     def setUp(self):
         super().setUp()
         for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID", "TWIGGLE_SESSION",
                      "TWIGGLE_MCP_IDENTITY"):
             self.env.pop(name, None)
+        private_home(self)
         self.cli("enable")
 
     def lease_of(self, slot_id):
@@ -96,8 +111,11 @@ class McpServer(RepoCase):
         self.assertNotIn(lease, json.dumps(task))
         self.assertEqual(client.tool("twiggle_check", receipt=receipt)["path"], task["path"])
         self.assertNotIn(lease, json.dumps(client.tool("twiggle_status")))
-        key = self.repo / ".git/twiggle-mcp.key"
+        key = key_file(self)
         self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+        self.assertEqual((key.parent.stat().st_mode & 0o777, key.parent.parent.stat().st_mode & 0o777),
+                         (0o700, 0o700))
+        self.assertFalse((self.repo / ".git/twiggle-mcp.key").exists())  # Nothing agents can read in .git.
 
         (self.repo.parent / "outside").write_text("x")
         with open(f"{task['path']}/new.txt", "w") as stream:
@@ -222,7 +240,7 @@ class McpServer(RepoCase):
         self.assertEqual(json.loads(client.proc.stdout.readline())["error"]["code"], -32600)
 
     def test_reading_creates_no_key_and_only_acquisition_needs_an_enabled_primary(self):
-        key = self.repo / ".git/twiggle-mcp.key"
+        key = key_file(self)
         self.cli("disable")
         client = Client(self)
         client.tool("twiggle_status")
@@ -231,6 +249,7 @@ class McpServer(RepoCase):
         client.tool("twiggle_check", receipt="@chat-" + "0" * 24, error=STALE)
         client.tool("twiggle_acquire", branch="task/off", error="off for this clone")
         self.assertFalse(key.exists())
+        self.assertFalse((Path(self.env["HOME"]) / ".local/state/twiggle").exists())  # Reading creates nothing.
         self.cli("enable")
         task = client.tool("twiggle_acquire", branch="task/on", cold=True)
         self.assertTrue(key.exists())
@@ -238,6 +257,82 @@ class McpServer(RepoCase):
         self.cli("disable")
         self.assertEqual(client.tool("twiggle_check", receipt=task["receipt"])["branch"], "task/on")
         self.assertEqual(client.tool("twiggle_release", receipt=task["receipt"])["action"], "released")
+
+    def test_a_key_in_the_git_folder_moves_out_and_keeps_its_receipts(self):
+        legacy = self.repo / ".git/twiggle-mcp.key"
+        legacy.write_text("ab" * 32)
+        legacy.chmod(0o600)
+        client = Client(self)
+        task = client.tool("twiggle_acquire", branch="task/moved", cold=True)
+        self.assertEqual(key_file(self).read_text(), "ab" * 32)  # Same key: older receipts still resolve.
+        self.assertFalse(legacy.exists())
+        self.assertEqual(Client(self).tool("twiggle_check", receipt=task["receipt"])["branch"], "task/moved")
+
+    def test_the_registry_supplies_no_usable_mcp_receipt(self):
+        owner = Client(self)
+        task = owner.tool("twiggle_acquire", branch="task/victim", cold=True)
+        slots = json.loads((self.repo / ".git/twiggle/registry.json").read_text())["slots"]
+        stored = slots[task["id"]]
+        # Every MCP client of this clone shares one identity: only the receipt separates them.
+        other = Client(self)
+        digest = stored["chat"].removeprefix("v2:")
+        for guess in {"@chat-" + digest[:24], "@chat-" + digest[-24:],
+                      "@chat-" + stored["lease"].removeprefix("sha256:")[:24]}:
+            other.tool("twiggle_check", receipt=guess, error=STALE)
+            other.tool("twiggle_release", receipt=guess, error=STALE)
+        self.assertRegex(stored["chat"], r"^v2:[0-9a-f]{64}$")
+        self.assertNotIn(task["receipt"].removeprefix("@chat-"), json.dumps(slots))
+        self.assertEqual(owner.tool("twiggle_check", receipt=task["receipt"])["branch"], "task/victim")
+
+    def test_a_reservation_made_before_verifier_v2_keeps_its_receipt(self):
+        import integration
+
+        client = Client(self)
+        task = client.tool("twiggle_acquire", branch="task/older", cold=True)
+        identity = b"TWIGGLE_MCP_IDENTITY:" + key_file(self).read_bytes()
+        file = self.repo / ".git/twiggle/registry.json"
+        data = json.loads(file.read_text())
+        slot = data["slots"][task["id"]]
+        slot["chat"] = integration.legacy_binding(slot["lease"], identity)
+        file.write_text(json.dumps(data))
+        older = integration.handle(slot["lease"], identity, legacy=True)
+        self.assertEqual(client.tool("twiggle_check", receipt=older)["branch"], "task/older")
+        client.tool("twiggle_check", receipt=task["receipt"], error=STALE)
+        self.assertEqual(client.tool("twiggle_release", receipt=older)["action"], "released")
+
+    def test_a_stale_legacy_key_never_blocks_the_private_key(self):
+        client = Client(self)
+        task = client.tool("twiggle_acquire", branch="task/kept", cold=True)
+        legacy = self.repo / ".git/twiggle-mcp.key"
+        for content in (b"", b"not a key", b"\xff\xfe" * 40, ("cd" * 32).encode()):
+            legacy.write_bytes(content)
+            legacy.chmod(0o600)
+            self.assertEqual(Client(self).tool("twiggle_check", receipt=task["receipt"])["branch"], "task/kept")
+            self.assertEqual(legacy.read_bytes(), content)  # Not the moved key: left alone.
+        legacy.unlink()
+        legacy.symlink_to(key_file(self))
+        self.assertEqual(Client(self).tool("twiggle_check", receipt=task["receipt"])["branch"], "task/kept")
+        # The authoritative key itself is still refused when it is not a key.
+        legacy.unlink()
+        private = key_file(self)
+        good = private.read_bytes()
+        for content in (b"\xff\xfe" * 40, b"not a key"):
+            private.write_bytes(content)
+            Client(self).tool("twiggle_check", receipt=task["receipt"], error="invalid MCP key file")
+        private.write_bytes(good)
+        self.assertEqual(Client(self).tool("twiggle_check", receipt=task["receipt"])["branch"], "task/kept")
+
+    def test_a_shared_or_linked_key_folder_is_refused(self):
+        folder = key_file(self).parent
+        folder.mkdir(parents=True, mode=0o700)
+        folder.parent.chmod(0o700)
+        folder.chmod(0o755)
+        client = Client(self)
+        client.tool("twiggle_acquire", branch="task/shared", error="unsafe MCP key folder")
+        folder.rmdir()
+        folder.symlink_to(self.repo.parent)
+        client.tool("twiggle_acquire", branch="task/linked", error="unsafe MCP key folder")
+        self.assertFalse(list(self.repo.parent.glob("*.key")))
 
     def test_upgraded_clone_keeps_one_registry_through_mcp(self):
         legacy = self.repo / ".git/patch-env"
@@ -274,6 +369,7 @@ class McpInProcess(RepoCase):
         super().setUp()
         for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID", "TWIGGLE_SESSION"):
             self.env.pop(name, None)
+        private_home(self)
         self.cli("enable")
         saved = dict(os.environ)
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(saved)))
@@ -296,6 +392,30 @@ class McpInProcess(RepoCase):
         while not predicate():
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.1)
+
+
+    def test_key_migration_cleanup_is_retried_after_a_failed_removal(self):
+        common = self.repo / ".git"
+        key_file(self).unlink()  # As before the move: only the old copy exists.
+        legacy = common / "twiggle-mcp.key"
+        legacy.write_text("ef" * 32)
+        legacy.chmod(0o600)
+        unlink = Path.unlink
+
+        def refuse_legacy(path, missing_ok=False):
+            if path == legacy:
+                raise PermissionError("read-only")
+            return unlink(path, missing_ok=missing_ok)
+
+        with patch.object(Path, "unlink", refuse_legacy):
+            self.assertEqual(mcp_server.clone_key(str(common)), "ef" * 32)
+        self.assertTrue(legacy.exists())
+        self.assertEqual(key_file(self).read_text(), "ef" * 32)
+        legacy.write_text("")  # Damaged in between: the private key still wins.
+        self.assertEqual(mcp_server.clone_key(str(common)), "ef" * 32)
+        legacy.write_text("ef" * 32)
+        self.assertEqual(mcp_server.clone_key(str(common)), "ef" * 32)
+        self.assertFalse(legacy.exists())
 
     def test_timeout_before_release_keeps_the_receipt_valid(self):
         receipt = self.task["receipt"]
@@ -484,8 +604,12 @@ class McpInProcess(RepoCase):
         self.assertEqual(second["exit_code"], 1)
         self.assertIn("earlier command is still running", second["stderr"])
         self.assertFalse(marker.exists())
-        lease = json.loads((self.repo / ".git/twiggle/registry.json").read_text())["slots"][self.task["id"]]["lease"]
-        self.cli("run", lease, "--", sys.executable, "-c", "pass", error="earlier command is still running")
+        # The same reservation, through the CLI as the MCP server reaches it: its receipt and identity.
+        self.env["TWIGGLE_MCP_IDENTITY"] = mcp_server.Server(str(self.repo)).key()
+        try:
+            self.cli("run", receipt, "--", sys.executable, "-c", "pass", error="earlier command is still running")
+        finally:
+            del self.env["TWIGGLE_MCP_IDENTITY"]
         release.touch()
         self.wait_for(lambda: not self.call("twiggle_check", receipt=receipt)["running"])
         self.assertEqual(self.call("twiggle_run", receipt=receipt,
