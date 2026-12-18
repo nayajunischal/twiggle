@@ -613,6 +613,42 @@ class McpInProcess(RepoCase):
         self.assertEqual(self.call("twiggle_run", receipt=receipt, command=command)["exit_code"], 0)
         self.assertTrue(started.exists())
 
+    def test_sweep_every_step_after_a_command_runs_keeps_its_outcome(self):
+        from faults import sweep
+
+        receipt = self.task["receipt"]
+        holds = self.repo / ".git/twiggle/holds" / self.task["id"]
+        command = [sys.executable, "-c", "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"]
+
+        def key(step, target):
+            path = Path(target)
+            return path.suffix if path.parent == holds else None
+
+        def check(fault, response):
+            self.assertIsInstance(response, dict)
+            self.assertFalse(response.get("isError"), response)
+            result = response["structuredContent"]
+            self.assertEqual((result["exit_code"], result["timed_out"]), (3, False))
+            unreadable = {name for name, suffix in (("stdout", ".out"), ("stderr", ".err"))
+                          if fault == ("read_bytes", suffix)}
+            for name, text in (("stdout", "out"), ("stderr", "err")):
+                self.assertEqual(result[name].strip(), "" if name in unreadable else text)
+            if fault is None:
+                self.assertNotIn("output_incomplete", result)
+            elif fault[0] == "unlink":
+                self.assertIn(f"could not remove {fault[1][1:]} (", result["cleanup_warning"])
+            else:
+                self.assertTrue(result["output_incomplete"])
+            # Nothing is left for a person: a later check finishes any cleanup.
+            self.assertFalse(mcp_server.Server(str(self.repo)).call(
+                "twiggle_check", {"receipt": receipt})["structuredContent"]["running"])
+            self.assertEqual(list(holds.iterdir()), [])
+
+        found = sweep(self, ["unlink", "read_text", "read_bytes"], key,
+                      lambda: self.server.call("twiggle_run", {"receipt": receipt, "command": command}), check)
+        self.assertLessEqual({("unlink", s) for s in (".pgid", ".out", ".err", ".hold", ".done")}
+                             | {("read_text", ".done"), ("read_bytes", ".out"), ("read_bytes", ".err")}, set(found))
+
     def test_cleanup_trouble_after_a_finished_command_keeps_its_result(self):
         receipt = self.task["receipt"]
         holds = self.repo / ".git/twiggle/holds" / self.task["id"]
@@ -685,7 +721,7 @@ class McpInProcess(RepoCase):
             result = self.call("twiggle_run", receipt=receipt, command=command)
         self.assertEqual((result["exit_code"], result["stdout"].strip()), (0, "ran"))
         self.assertTrue(result["output_incomplete"])
-        self.assertIn("(pgid)", result["cleanup_warning"])
+        self.assertIn("could not remove pgid (Permission denied)", result["cleanup_warning"])
         self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
         self.assertEqual(list(holds.iterdir()), [])
 

@@ -1,11 +1,13 @@
 """Exercise private environment file retention with disposable files and homes."""
 
+import io
 import json
 import os
 import subprocess
 import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -259,7 +261,9 @@ class SensitiveFaults(SensitiveCase):
             self.preserve(task, [".env", "app/.env.local"])
         report = self.cli("sensitive", "list")
         first, = [e["id"] for e in report["backups"]]
-        self.assertIn(f"1 of 2 approved files already moved to private backups ({first})", str(caught.exception))
+        message = str(caught.exception)
+        self.assertTrue(message.startswith(f"Already done: 1 of 2 approved files moved to private backups ({first})"))
+        self.assertIn("\nThen failed: could not back up 'app/.env.local'", message)
         self.assertIn("twiggle sensitive list", str(caught.exception))
         self.assertEqual(report["review"], [])  # The failed destination was removed.
         self.assertFalse((root / ".env").exists())
@@ -343,4 +347,132 @@ class SensitiveFaults(SensitiveCase):
         self.assertIn("app (Operation not permitted)", deleted["cleanup_warning"])
         self.assertFalse(list(self.store.glob(f"*/{ids['emptied']}/app/.env")))  # The payload is gone.
         report = self.cli("sensitive", "list")
-        self.assertEqual(report["backups"], [])
+        self.assertEqual((report["backups"], report["review"], report["leftovers"]), ([], [], [ids["emptied"]]))
+        link = next(self.store.glob(f"*/{ids['emptied']}")) / "elsewhere"
+        link.symlink_to(self.home)
+        self.assertEqual(self.cli("sensitive", "list")["review"], [ids["emptied"]])  # A link needs a person.
+        link.unlink()
+        self.cli("sensitive", "set", ".env")
+        task = self.acquire("later")
+        (Path(task["path"]) / ".env").write_text("later")
+        later, = self.cli("release", task["lease"])["sensitive_backups"]
+        self.cli("sensitive", "delete", later, "--confirm", later)
+        self.assertEqual(self.cli("sensitive", "list"),
+                         {"backups": [], "review": [], "bytes": 0, "allocated_bytes": 0})  # Leftovers cleared.
+
+    def release_in_process(self, lease):
+        import registry
+        import releasing
+
+        with patch.dict(os.environ, {"HOME": str(self.home)}), redirect_stderr(io.StringIO()):
+            return releasing.release(registry.Registry(str(self.repo)), lease)
+
+    def backup_key(self, current):
+        """Name a step by what it touches, with random IDs collapsed, or None."""
+        def key(step, target):
+            if current.get("setup"):
+                return None
+            if step == "fchmod":
+                return "approved file"
+            path = Path(target)
+            if path.is_relative_to(self.store):
+                parts = list(path.relative_to(self.store).parts)
+                parts[:2] = ["<vault>", *(["<backup>" + Path(parts[1]).suffix] if len(parts) > 1 else [])]
+                return "store/" + "/".join(parts)
+            if current.get("root") and path.is_relative_to(current["root"]):
+                return "task/" + str(path.relative_to(current["root"]))
+            return None
+        return key
+
+    def test_sweep_every_backup_step_keeps_both_files_recoverable(self):
+        import sensitive
+        from faults import sweep
+        from outcome import Partial
+
+        self.cli("sensitive", "set", ".env", "app/.env.local")
+        current, runs = {}, iter(range(100))
+
+        def action():
+            current.update(setup=True)
+            task = self.acquire(f"sweep-{next(runs)}")
+            root = Path(task["path"])
+            (root / "app").mkdir(exist_ok=True)
+            files = {".env": f"root {task['branch']}", "app/.env.local": f"nested {task['branch']}"}
+            for name, text in files.items():
+                (root / name).write_text(text)
+                (root / name).chmod(0o644)
+            current.update(setup=False, root=root, task=task, files=files)
+            return self.release_in_process(task["lease"])
+
+        def check(fault, outcome):
+            current["setup"] = True  # Steps below are the check's own.
+            task, files = current["task"], current["files"]
+            if isinstance(outcome, Exception):
+                self.assertIsInstance(outcome, (sensitive.Refused, OSError), repr(outcome))
+                mine = [e for e in self.cli("sensitive", "list")["backups"] if e.get("branch") == task["branch"]]
+                if mine:  # Something already moved: the error must say so first.
+                    self.assertIsInstance(outcome, Partial)
+                    self.assertTrue(str(outcome).startswith("Already done: "), str(outcome))
+                    for entry in mine:
+                        self.assertIn(entry["id"], str(outcome))
+                self.cli("release", task["lease"])  # The fault cleared: a plain retry finishes.
+            else:
+                self.assertEqual(len(outcome["sensitive_backups"]), 2)
+            report = self.cli("sensitive", "list")
+            self.assertEqual(report["review"], [], f"empty or broken entry after {fault}")
+            recovered = {}
+            for entry in report["backups"]:
+                if entry.get("branch") == task["branch"]:
+                    path = Path(self.cli("sensitive", "restore", entry["id"])["path"])
+                    recovered[entry["file"]] = path.read_text()
+            self.assertEqual(recovered, files, f"not every file came back after {fault}")
+
+        found = sweep(self, ["mkdir", "rename", "unlink", "rmdir", "fchmod"], self.backup_key(current),
+                      action, check)
+        self.assertLessEqual({("fchmod", "approved file"), ("rename", "task/.env"),
+                              ("rename", "task/app/.env.local")}, set(found))
+
+    def test_sweep_restore_and_delete_never_hide_what_happened(self):
+        from faults import sweep
+
+        self.cli("sensitive", "set", "app/.env")
+        current, runs = {}, iter(range(100))
+
+        def backup():
+            current.update(setup=True)
+            task = self.acquire(f"kept-{next(runs)}")
+            (Path(task["path"]) / "app").mkdir(exist_ok=True)
+            (Path(task["path"]) / "app/.env").write_text(f"fixture {task['branch']}")
+            backup_id, = self.cli("release", task["lease"])["sensitive_backups"]
+            current.update(setup=False, id=backup_id, text=f"fixture {task['branch']}")
+            return backup_id
+
+        def listed():
+            return {e["id"] for e in self.cli("sensitive", "list")["backups"]}
+
+        for operation in ("restore", "delete"):
+            def action(operation=operation):
+                backup_id = backup()
+                confirm = {"confirm": backup_id} if operation == "delete" else {}
+                return self.manage(operation, backup_id, **confirm)
+
+            def check(fault, outcome, operation=operation):
+                current["setup"] = True
+                backup_id = current["id"]
+                if isinstance(outcome, Exception):
+                    # Not done: the backup is still listed and intact, and a retry does it.
+                    self.assertIn(backup_id, listed(), f"{operation} failed at {fault} but lost the backup")
+                    outcome = self.manage(operation, backup_id,
+                                          **({"confirm": backup_id} if operation == "delete" else {}))
+                self.assertNotIn(backup_id, listed())
+                if operation == "restore":
+                    self.assertEqual(Path(outcome["path"]).read_text(), current["text"])
+                else:
+                    self.assertEqual(outcome["deleted"], backup_id)
+                if fault and fault[0] in ("rmdir", "unlink") and fault[1] != "store/<vault>/<backup>/app/.env":
+                    self.assertIn("cleanup_warning", outcome)
+                self.assertEqual(self.cli("sensitive", "list")["review"], [])
+
+            with self.subTest(operation):
+                found = sweep(self, ["rename", "unlink", "rmdir"], self.backup_key(current), action, check)
+                self.assertTrue(found)

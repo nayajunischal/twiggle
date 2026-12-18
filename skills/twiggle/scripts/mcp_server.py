@@ -22,9 +22,11 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 from drain import FINAL_BUDGET
 from integration import PRIVATE_VARS, SESSION_VARS, handle
+from outcome import Cleanup, quietly
 
 CLI = Path(__file__).resolve().with_name("twiggle.py")
 DRAIN = CLI.with_name("drain.py")
@@ -170,12 +172,17 @@ def tail(path, confirmed=False):
     return "…" + text[-OUTPUT_LIMIT:] if cut else text
 
 
-def quietly(action, *args, **kwargs):
-    """Best-effort cleanup that must not stop the steps after it."""
+def read_done(path):
+    """The relay's record of which streams it saved: ({stream: "saved"|"lost"}, None),
+    (None, None) while it has not finished, or (None, error) when it exists but
+    cannot be read, so completion stays unconfirmed."""
     try:
-        action(*args, **kwargs)
-    except OSError:
-        pass
+        text = Path(path).read_text()
+    except FileNotFoundError:
+        return None, None
+    except OSError as error:
+        return None, error
+    return dict(line.split() for line in text.splitlines() if line.count(" ") == 1), None
 
 
 def group_alive(proc):
@@ -386,36 +393,51 @@ class Server:
         slot unresolved until a person recovers it. Nothing outside the task's
         own group is signaled."""
         receipt = self.receipt(arguments)
-        key = self.cli("check", receipt)["id"]
+        task = self.task_files(self.cli("check", receipt)["id"])
+        guard, relay, proc = self.launch(arguments, receipt, task)
+        try:
+            threading.Thread(target=relay.wait, daemon=True).start()
+            return self.collect(arguments, task, relay, proc)
+        finally:
+            os.close(guard)
+
+    def task_files(self, key):
+        """The paths of one new task's hold, under a fresh random stem."""
         if not re.fullmatch(r"[0-9a-f]{16}", key):
             raise ToolError("unexpected slot ID from twiggle")
         root = self.home() / "holds"
-        folder = root / key
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        (root / key).mkdir(mode=0o700, parents=True, exist_ok=True)
         stem = f"run-{secrets.token_hex(8)}"
-        base = folder / stem
-        hold, out, err, done, pgid = (base.with_suffix(suffix) for suffix in (".hold", ".out", ".err", ".done", ".pgid"))
-        # Lock outside the slot's folder, then publish: an unlocked hold reads as finished.
-        draft = root / f".{key}-{stem}.hold"
-        guard = os.open(draft, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        marker = root / f".{key}-{stem}.pgid"  # This call's private draft of the group record.
+        base = root / key / stem
+        return SimpleNamespace(
+            key=key, stem=stem, **{suffix: base.with_suffix("." + suffix)
+                                   for suffix in ("hold", "out", "err", "done", "pgid")},
+            # Locked outside the slot's folder, then published: an unlocked hold reads as finished.
+            draft=root / f".{key}-{stem}.hold",
+            marker=root / f".{key}-{stem}.pgid")  # This call's private draft of the group record.
+
+    def launch(self, arguments, receipt, task):
+        """Hold the task, start its relay, start the command and publish its group.
+        Returns the locked hold's descriptor, the relay and the command. If any
+        step fails, whatever started is stopped or left held: never a gap."""
+        guard = os.open(task.draft, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         pipes, relay, proc = [], None, None
         try:
             fcntl.flock(guard, fcntl.LOCK_EX)
-            os.rename(draft, hold)
+            os.rename(task.draft, task.hold)
             pipes = [*os.pipe(), *os.pipe()]  # out read, out write, err read, err write
             relay = subprocess.Popen([sys.executable, "-EBS", str(DRAIN), str(guard), str(pipes[0]), str(pipes[2]),
-                                      str(out), str(err), str(done)],
+                                      str(task.out), str(task.err), str(task.done)],
                                      pass_fds=(guard, pipes[0], pipes[2]), stdin=subprocess.DEVNULL,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             flags = ["--prepare"] if arguments.get("prepare") else []
             proc = subprocess.Popen([sys.executable, "-EBS", str(CLI), "-C", self.directory, "run", *flags,
                                      receipt, "--", *arguments["command"]],
                                     stdin=subprocess.DEVNULL, stdout=pipes[1], stderr=pipes[3],
-                                    env={**self.env(), "TWIGGLE_MCP_HOLD": stem}, start_new_session=True)
+                                    env={**self.env(), "TWIGGLE_MCP_HOLD": task.stem}, start_new_session=True)
             # The CLI waits for this before it runs anything (twiggle.run_gate).
-            marker.write_text(str(proc.pid))
-            os.rename(marker, pgid)
+            task.marker.write_text(str(proc.pid))
+            os.rename(task.marker, task.pgid)
         except BaseException as error:
             # Every step below runs, whatever else fails: one filesystem error
             # must never skip supervising the command or releasing the lock.
@@ -424,7 +446,7 @@ class Server:
                 for fd in pipes:
                     quietly(os.close, fd)
                 pipes = []
-                quietly(marker.unlink, missing_ok=True)
+                quietly(task.marker.unlink, missing_ok=True)
                 if proc is not None:
                     # Unpublished group: the command is still waiting at its gate. Stop it,
                     # and keep the hold until it is gone.
@@ -435,8 +457,8 @@ class Server:
                     except subprocess.TimeoutExpired:
                         threading.Thread(target=relay.wait, daemon=True).start()
                 else:
-                    quietly(hold.unlink, missing_ok=True)  # Nothing started.
-                quietly(draft.unlink, missing_ok=True)
+                    quietly(task.hold.unlink, missing_ok=True)  # Nothing started.
+                quietly(task.draft.unlink, missing_ok=True)
             finally:
                 quietly(os.close, guard)
             if not stopped:
@@ -449,80 +471,65 @@ class Server:
         finally:
             for fd in pipes:
                 os.close(fd)
+        return guard, relay, proc
+
+    def collect(self, arguments, task, relay, proc):
+        """Wait for the command and build its result. The exit code is set
+        first; reading the output and cleaning up can only add warnings."""
+        stopped = None
         try:
-            threading.Thread(target=relay.wait, daemon=True).start()
-            stopped = None
+            code = proc.wait(timeout=arguments.get("timeout", RUN_TIMEOUT))
+        except subprocess.TimeoutExpired:
+            stopped = stop_group(proc, STOP_GRACE)
+            code = None
+        result = {"exit_code": code, "timed_out": code is None}
+        notes, cleanup = [], Cleanup()
+        group_gone = stopped if stopped is not None else not group_alive(proc)
+        if group_gone:
+            cleanup.attempt("pgid", task.pgid.unlink, missing_ok=True)  # A gone group's record holds nothing.
+        try:
+            relay.wait(timeout=RELAY_WAIT)
+        except subprocess.TimeoutExpired:
+            pass
+        saved, unreadable = read_done(task.done)
+        finished = relay.poll() == 0 and saved is not None
+        # Still under this call's lock: no cleanup elsewhere can remove the output first.
+        unavailable = []
+        for name, path in (("stdout", task.out), ("stderr", task.err)):
             try:
-                code = proc.wait(timeout=arguments.get("timeout", RUN_TIMEOUT))
-            except subprocess.TimeoutExpired:
-                stopped = stop_group(proc, STOP_GRACE)
-                code = None
-            # The outcome is known from here on: nothing below may replace it.
-            result = {"exit_code": code, "timed_out": code is None}
-            notes = []
-            group_gone = stopped if stopped is not None else not group_alive(proc)
-            trouble = []  # Records this call could not remove.
-            if group_gone:
-                try:
-                    pgid.unlink(missing_ok=True)
-                except OSError:
-                    trouble.append("pgid")  # A gone group's record keeps nothing busy.
-            try:
-                relay.wait(timeout=RELAY_WAIT)
-            except subprocess.TimeoutExpired:
-                pass
-            unreadable = None
-            try:
-                # The relay records, per stream, whether its final save worked.
-                saved = dict(line.split() for line in done.read_text().splitlines() if line.count(" ") == 1)
-            except FileNotFoundError:
-                saved = None
-            except OSError as error:
-                saved, unreadable = None, error  # Written, but unconfirmed: keep the hold.
-            finished = relay.poll() == 0 and saved is not None
-            # Still under this call's lock: no cleanup elsewhere can remove the output first.
-            unavailable = []
-            for name, path in (("stdout", out), ("stderr", err)):
-                try:
-                    result[name] = tail(path, confirmed=saved is not None and saved.get(name) == "saved")
-                except (OSError, ValueError):
-                    result[name] = ""
-                    unavailable.append(name)
-            lost = [name for name in ("stdout", "stderr") if saved is not None and saved.get(name) != "saved"]
-            if lost:
-                result["output_lost"] = lost
-                notes.append(f"Twiggle could not save the command's {' and '.join(lost)} "
-                             "(for example, the disk is full); what is shown may be missing its end.")
-            if unavailable:
-                result["output_unavailable"] = unavailable
-                notes.append(f"Twiggle could not read the command's saved {' and '.join(unavailable)}.")
-            if group_gone and finished:
-                # The command's result is known: cleanup trouble must not replace it.
-                from registry import remove
-                trouble += remove({"out": out, "err": err, "hold": hold, "done": done})
-            elif group_gone and unreadable is not None and relay.poll() == 0:
-                notes.insert(0, f"The command finished, but Twiggle could not read its output relay's "
-                                f"completion record ({unreadable.strerror or unreadable}), so it cannot "
-                                "confirm all output was captured. The record is kept; a later check or "
-                                "status resolves it.")
-            else:
-                notes.insert(0,
-                    "a process started by this command may still be running, possibly outside its process "
-                    "group. The workspace stays busy and cannot be released or reused until it exits"
-                    + ("" if relay.poll() in (None, 0) else
-                       ", and since the output relay stopped unexpectedly, until the user confirms with "
-                       "`twiggle recover BRANCH` in a terminal")
-                    + ". Twiggle does not stop it; check twiggle_status.")
-            if trouble:
-                result["cleanup_warning"] = (
-                    "Twiggle could not remove part of its record of this command yet "
-                    f"({', '.join(trouble)}); a later check or status removes it once nothing is running")
-            if notes:
-                result["output_incomplete"] = True
-                result["warning"] = " ".join(notes)
-            return result
-        finally:
-            os.close(guard)
+                result[name] = tail(path, confirmed=saved is not None and saved.get(name) == "saved")
+            except (OSError, ValueError):
+                result[name] = ""
+                unavailable.append(name)
+        lost = [name for name in ("stdout", "stderr") if saved is not None and saved.get(name) != "saved"]
+        if lost:
+            result["output_lost"] = lost
+            notes.append(f"Twiggle could not save the command's {' and '.join(lost)} "
+                         "(for example, the disk is full); what is shown may be missing its end.")
+        if unavailable:
+            result["output_unavailable"] = unavailable
+            notes.append(f"Twiggle could not read the command's saved {' and '.join(unavailable)}.")
+        if group_gone and finished:
+            from registry import remove
+            remove({"out": task.out, "err": task.err, "hold": task.hold, "done": task.done}, cleanup)
+        elif group_gone and unreadable is not None and relay.poll() == 0:
+            notes.insert(0, f"The command finished, but Twiggle could not read its output relay's "
+                            f"completion record ({unreadable.strerror or unreadable}), so it cannot "
+                            "confirm all output was captured. The record is kept; a later check or "
+                            "status resolves it.")
+        else:
+            notes.insert(0,
+                "a process started by this command may still be running, possibly outside its process "
+                "group. The workspace stays busy and cannot be released or reused until it exits"
+                + ("" if relay.poll() in (None, 0) else
+                   ", and since the output relay stopped unexpectedly, until the user confirms with "
+                   "`twiggle recover BRANCH` in a terminal")
+                + ". Twiggle does not stop it; check twiggle_status.")
+        cleanup.report(result, "A later check or status removes it once nothing is running.")
+        if notes:
+            result["output_incomplete"] = True
+            result["warning"] = " ".join(notes)
+        return result
 
     def twiggle_release(self, arguments):
         try:

@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from discovery import CACHES, Refused, valid_scope
+from outcome import Cleanup, Partial, quietly
 from registry import write_json
 
 POLICY = "sensitive.json"
@@ -183,15 +184,14 @@ def preserve(reg, root, files, head, origin=None):
                 if not moved:
                     unwind(folder, target)
                     if not folder.exists():
-                        try:
-                            label_path(folder).unlink(missing_ok=True)
-                        except OSError:
-                            pass
+                        quietly(label_path(folder).unlink, missing_ok=True)
                 done = saved + ([backup] if moved else [])
-                note = (f"; {len(done)} of {len(sources)} approved files already moved to private "
-                        f"backups ({', '.join(done)}). Check twiggle sensitive list before retrying"
-                        if done else "")
-                raise Refused(f"could not back up {str(relative)!a}: {error}{note}") from error
+                failure = f"could not back up {str(relative)!a}: {error}"
+                if not done:
+                    raise Refused(failure) from error
+                raise Partial(failure, f"{len(done)} of {len(sources)} approved files moved to private "
+                                       f"backups ({', '.join(done)})",
+                              "Check twiggle sensitive list before retrying.") from error
             saved.append(backup)
         return saved
 
@@ -233,19 +233,23 @@ def manage(reg, args):
         if op in ("show", "set", "disable"):
             return {"scope": "clone", "paths": paths}
         if op == "list":
-            entries, review = [], []
+            entries, review, leftovers = [], [], []
             for folder in sorted(vault(reg, name).iterdir()) if name else ():
                 if BACKUP.fullmatch(folder.name):
                     try:
                         entries.append(entry(folder))
                     except (OSError, Refused):
-                        review.append(folder.name)
-            return {"backups": entries, "review": review, "bytes": sum(e["bytes"] for e in entries),
-                    "allocated_bytes": sum(e["allocated_bytes"] for e in entries)}
+                        (leftovers if holds_nothing(folder) else review).append(folder.name)
+            report = {"backups": entries, "review": review, "bytes": sum(e["bytes"] for e in entries),
+                      "allocated_bytes": sum(e["allocated_bytes"] for e in entries)}
+            if leftovers:
+                report["leftovers"] = leftovers  # Empty folders; the next restore or delete removes them.
+            return report
         if not name or not BACKUP.fullmatch(args.id):
             raise Refused("use an exact ID from twiggle sensitive list")
         folder = vault(reg, name) / args.id
         record = entry(folder)
+        clear_leftovers(folder.parent, keep=folder.name)
         if op == "restore":
             destination = Path(tempfile.mkdtemp(prefix="recovered-", dir=folder.parent.parent)) / "files"
             folder.rename(destination)
@@ -266,19 +270,39 @@ def manage(reg, args):
         return tidy({"deleted": args.id}, folders=folders, labels=[label_path(folder)])
 
 
+def holds_nothing(folder):
+    """True for a backup folder with no files at all, only empty folders: what
+    an interrupted cleanup leaves after its file was restored or deleted."""
+    try:
+        for parent, folders, files in os.walk(folder, followlinks=False):
+            if files or any(os.path.islink(os.path.join(parent, name)) for name in folders):
+                return False  # A file or a link is never a leftover: it needs review.
+        return private(folder) is not None
+    except (OSError, Refused):
+        return False
+
+
+def clear_leftovers(store, keep):
+    """Best effort: remove empty backup folders and labels without a backup."""
+    for path in store.iterdir():
+        if path.name == keep or path.name == keep + ".json":
+            continue
+        if BACKUP.fullmatch(path.name) and holds_nothing(path):
+            for parent, _, _ in sorted(os.walk(path, followlinks=False), key=lambda w: -len(w[0])):
+                quietly(os.rmdir, parent)
+            if not path.exists():
+                quietly(label_path(path).unlink, missing_ok=True)
+        elif path.suffix == ".json" and BACKUP.fullmatch(path.stem) and not path.with_suffix("").exists():
+            quietly(path.unlink)
+
+
 def tidy(result, folders=(), labels=()):
     """Remove a finished backup's empty folders and label. Failures never hide
     the completed restore or deletion: they are named in cleanup_warning."""
-    failed = []
-    for path, remove in [*((f, Path.rmdir) for f in folders), *((f, Path.unlink) for f in labels)]:
-        try:
-            remove(path)
-        except FileNotFoundError:
-            pass
-        except OSError as error:
-            failed.append(f"{path.name} ({error.strerror or error})")
-    if failed:
-        result["cleanup_warning"] = ("done, but Twiggle could not remove " + ", ".join(failed)
-                                     + " from private storage; it holds no file contents and can be "
-                                     "removed by hand")
-    return result
+    cleanup = Cleanup()
+    for folder in folders:
+        cleanup.attempt(folder.name, folder.rmdir)
+    for label in labels:
+        cleanup.attempt(label.name, label.unlink, missing_ok=True)
+    return cleanup.report(result, "They hold no file contents; the next sensitive restore or delete "
+                                  "removes them, and sensitive list shows them as leftovers until then.")

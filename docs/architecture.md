@@ -161,7 +161,14 @@ The root [shell launcher](../twiggle) delegates to Python.
 
 | Module | Responsibility |
 | --- | --- |
-| [twiggle.py](../skills/twiggle/scripts/twiggle.py) | CLI, base resolution, Git transitions, inspection, reporting, prewarm, command execution and cleanup |
+| [twiggle.py](../skills/twiggle/scripts/twiggle.py) | Command dispatch, base resolution, allocation, inspection, reporting, prewarm and command execution |
+| [cli_args.py](../skills/twiggle/scripts/cli_args.py) | Every command, option and help text of the command line |
+| [releasing.py](../skills/twiggle/scripts/releasing.py) | Release in steps (check and preserve, switch back, free the slot), automatic release, retirement and removal |
+| [outcome.py](../skills/twiggle/scripts/outcome.py) | The shared rule that a completed effect is reported before cleanup: `Cleanup` and `cleanup_warning`, and `Partial` errors that say what is already done |
+| [mcp_server.py](../skills/twiggle/scripts/mcp_server.py) | MCP stdio server: receipts, tool schemas, and holding, running and collecting chat commands |
+| [drain.py](../skills/twiggle/scripts/drain.py) | Output relay for MCP commands: keeps each stream's tail and confirms when no writer remains |
+| [sensitive.py](../skills/twiggle/scripts/sensitive.py) | Opt-in custody of approved ignored `.env` files: move on release, list, restore and delete |
+| [artifacts.py](../skills/twiggle/scripts/artifacts.py) | Release guide and archiving of ignored build outputs |
 | [selection.py](../skills/twiggle/scripts/selection.py) | Slot ranking shared by allocation and preflight, without creating directories |
 | [preflight.py](../skills/twiggle/scripts/preflight.py) | Read-only setup estimates, declared isolation risks, pressure and live capacity |
 | [provisioning.py](../skills/twiggle/scripts/provisioning.py) | Five resource levels, targeted preparation and command admission |
