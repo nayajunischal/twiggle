@@ -250,14 +250,16 @@ class SensitiveFaults(SensitiveCase):
         (root / "app").mkdir()
         (root / ".env").write_text("root fixture")
         (root / "app/.env.local").write_text("nested fixture")
-        real_rename = Path.rename
+        import safepath
 
-        def stuck(self_, target):
-            if self_.name == ".env.local":
-                raise PermissionError(13, "Permission denied", str(target))
-            return real_rename(self_, target)
+        real_rename = safepath.rename_at
 
-        with patch.object(sensitive.Path, "rename", stuck), self.assertRaises(sensitive.Refused) as caught:
+        def stuck(src_fd, name, dst_fd, target):
+            if name == ".env.local":
+                raise PermissionError(13, "Permission denied", target)
+            return real_rename(src_fd, name, dst_fd, target)
+
+        with patch.object(safepath, "rename_at", stuck), self.assertRaises(sensitive.Refused) as caught:
             self.preserve(task, [".env", "app/.env.local"])
         report = self.cli("sensitive", "list")
         first, = [e["id"] for e in report["backups"]]
@@ -362,6 +364,54 @@ class SensitiveFaults(SensitiveCase):
         with patch.dict(os.environ, {"HOME": str(self.home)}):
             return sensitive.manage(registry.Registry(str(self.repo)), namespace)
 
+    def test_a_folder_swapped_for_a_link_never_moves_a_file_outside_the_checkout(self):
+        """Swap app/ for a link to an outside folder after its checks and just
+        before the move: the move must stay in the checked folder."""
+        import sensitive
+
+        self.cli("sensitive", "set", "app/.env")
+        outside = self.repo.parent / "outside"
+        (outside / "app").mkdir(parents=True)
+        victim = outside / "app/.env"
+        victim.write_text("outside fixture")
+        victim.chmod(0o644)
+        real_stamp, state = sensitive.stamp, {}
+
+        def swap():
+            (state["root"] / "app").rename(state["root"] / "app-real")
+            (state["root"] / "app").symlink_to(outside / "app")
+
+        def stamp(relative, info):
+            state["calls"] += 1
+            if state["when"] == "before move" and state["calls"] == 2:  # After the checks, before the rename.
+                swap()
+            return real_stamp(relative, info)
+
+        for when in ("before checks", "before move"):
+            with self.subTest(when):
+                task = self.acquire(f"swap-{when.split()[1]}")
+                root = Path(task["path"])
+                (root / "app").mkdir()
+                (root / "app/.env").write_text("task fixture")
+                (root / "app/.env").chmod(0o600)
+                state.update(root=root, when=when, calls=0)
+                if when == "before checks":
+                    swap()
+                with patch.object(sensitive, "stamp", stamp):
+                    try:
+                        saved = self.preserve(task, ["app/.env"])
+                    except sensitive.Refused as error:
+                        saved = error
+                self.assertEqual((victim.read_text(), victim.stat().st_mode & 0o777), ("outside fixture", 0o644))
+                backups = [p.read_text() for p in self.store.rglob(".env")]
+                self.assertNotIn("outside fixture", backups)
+                if when == "before checks":
+                    self.assertIn("linked or replaced environment file parent", str(saved))
+                else:  # The checked folder's own file moved, through its descriptor.
+                    self.assertFalse((root / "app-real/.env").exists())
+                    self.assertIn("task fixture", backups)
+                (root / "app").unlink()
+
     def test_a_failed_label_write_leaves_no_empty_entry(self):
         import sensitive
 
@@ -464,6 +514,7 @@ class SensitiveFaults(SensitiveCase):
     def test_sweep_every_backup_step_keeps_both_files_recoverable(self):
         import registry
         import releasing
+        import safepath
         import sensitive
         from faults import steps_of, sweep
         from outcome import Partial
@@ -523,13 +574,16 @@ class SensitiveFaults(SensitiveCase):
                 return None
             if step == "git":
                 return "switch" if args[:1] == ("switch",) else None
+            if step == "rename_at":  # (source folder descriptor, name, ...): the name says which file.
+                return "task/" + args[0]
             return "registry" if step == "save" else backup_key(step, target)
 
-        steps = ["mkdir", "rename", "unlink", "rmdir", "fchmod",
+        steps = ["mkdir", "rename", "unlink", "rmdir", "fchmod", ("rename_at", safepath, "rename_at"),
                  ("git", releasing, "git"), ("save", registry.Registry, "save")]
         found = sweep(self, steps, key, action, check)
-        self.assertLessEqual({("fchmod", "approved file"), ("rename", "task/.env"),
-                              ("rename", "task/app/.env.local"), ("git", "switch"), ("save", "registry")},
+        self.assertLessEqual({("fchmod", "approved file"), ("rename_at", "task/.env"),
+                              ("rename_at", "task/.env.local"), ("rename_at", "task/build"), ("git", "switch"),
+                              ("save", "registry")},
                              steps_of(found))
         self.assertEqual(current.get("inspect"), 1)  # The save after Git switched.
 

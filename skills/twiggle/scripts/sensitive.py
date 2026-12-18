@@ -10,6 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import safepath
 from discovery import CACHES, Refused, valid_scope
 from outcome import Cleanup, Partial, quietly
 from registry import write_json
@@ -66,11 +67,17 @@ def vault(reg, name, *, create=False):
     return private(root / name, create=create)
 
 
-def regular(path):
-    info = path.lstat()
+def owned_regular(info):
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
         raise Refused("expected an owner-held regular environment file without links")
     return info
+
+
+def regular(path):
+    return owned_regular(path.lstat())
+
+
+SOURCE = "environment file parent"  # safepath reports "linked or replaced environment file parent".
 
 
 def stamp(relative, info):
@@ -144,19 +151,16 @@ def read_label(folder):
     return parse_label(label_path(folder)) or {}
 
 
-def secure(source, info):
+def secure(dir_fd, name, info):
     """Make an approved source owner-only before it moves, so a moved backup is
     always one `restore` accepts. Opens without following links and never reads."""
     if not info.st_mode & 0o077:
         return info
-    fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_NOCTTY", 0))
-    try:
-        if not os.path.samestat(info, os.fstat(fd)):
+    with safepath.open_file(dir_fd, name, what="environment file") as (fd, opened):
+        if not os.path.samestat(info, opened):
             raise Refused("environment file changed before backup")
         os.fchmod(fd, 0o600)
         return os.fstat(fd)
-    finally:
-        os.close(fd)
 
 
 def unwind(folder, target):
@@ -186,17 +190,20 @@ def preserve(reg, root, files, head, origin=None):
                 raise Refused("ignored files need review before reuse or removal; "
                               f"unapproved environment file: {str(relative)!a}")
         store = vault(reg, name)
+        # Every source is reached from the checkout one folder at a time without
+        # following links, and acted on through that folder's descriptor: a
+        # folder swapped for a link between the checks and the move fails
+        # instead of leading outside the checkout.
         sources = {}
         for relative in files:
-            source = root / relative
-            if source.parent.resolve() != source.parent:
-                raise Refused("linked environment file parent")
-            info = regular(source)
+            with safepath.parent(root, relative, what=SOURCE) as (directory, name):
+                info = owned_regular(safepath.lstat_at(directory, name))
             if info.st_dev != store.stat().st_dev:
                 raise Refused("environment file and private storage must be on the same filesystem")
             sources[relative] = info
         for relative, info in sources.items():
-            sources[relative] = secure(root / relative, info)  # Before any move: nothing to recover yet.
+            with safepath.parent(root, relative, what=SOURCE) as (directory, name):
+                sources[relative] = secure(directory, name, info)  # Before any move: nothing to recover yet.
         saved = []
         for relative, info in sources.items():
             backup = f"{head[:12]}-{secrets.token_hex(8)}-{stamp(relative, info)}"
@@ -208,13 +215,14 @@ def preserve(reg, root, files, head, origin=None):
                 if origin:
                     write_label(folder, {**origin, "released": int(time.time())})
                 target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-                source = root / relative
-                if (source.parent.resolve() != source.parent
-                        or stamp(relative, regular(source)) != stamp(relative, info)):
-                    raise Refused("environment file changed before backup")
-                source.rename(target)
-                moved = True
-                if not os.path.samestat(info, regular(target)) or regular(target).st_mode & 0o077:
+                with safepath.parent(root, relative, what=SOURCE) as (directory, name):
+                    if stamp(relative, owned_regular(safepath.lstat_at(directory, name))) != stamp(relative, info):
+                        raise Refused("environment file changed before backup")
+                    with safepath.directory(target.parent, what="private backup folder") as destination:
+                        safepath.rename_at(directory, name, destination, target.name)
+                        moved = True
+                        after = safepath.lstat_at(destination, target.name)
+                if not os.path.samestat(info, owned_regular(after)) or after.st_mode & 0o077:
                     raise Refused("environment file changed during backup; inspect private storage")
             except (OSError, Refused) as error:
                 if not moved:

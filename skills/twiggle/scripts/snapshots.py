@@ -5,16 +5,19 @@ import errno
 import fcntl
 import hashlib
 import os
-import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path
 
+import safepath
 from discovery import Refused
 
 UNSUPPORTED = {errno.ENOTSUP, errno.ENOTTY, errno.EXDEV, errno.EINVAL, errno.ENOSYS}
 if sys.platform == "darwin":
-    _clonefile = ctypes.CDLL(None, use_errno=True).clonefile
+    _libc = ctypes.CDLL(None, use_errno=True)
+    _clonefile = _libc.clonefile
+    _fclonefileat = getattr(_libc, "fclonefileat", None)  # macOS 10.12+
 
 
 def clone_directory(source, destination):
@@ -29,23 +32,50 @@ def clone_directory(source, destination):
     raise OSError(code, os.strerror(code))
 
 
-def clone_file(source, destination):
-    """Give the new file its own inode, sharing data blocks where supported."""
-    if sys.platform == "darwin":
-        # CLONE_NOFOLLOW: never dereference a link in place of a regular file.
-        if _clonefile(os.fsencode(source), os.fsencode(destination), 1) != 0:
+def clone_from(fd, destination):
+    """Give destination its own inode sharing fd's data blocks, where supported.
+    The source is an open descriptor, so no link on its path is followed."""
+    if sys.platform == "darwin" and _fclonefileat is not None:
+        if _fclonefileat(fd, -2, os.fsencode(destination), 0) != 0:  # -2: AT_FDCWD on macOS.
             code = ctypes.get_errno()
             raise OSError(code, os.strerror(code))
     elif sys.platform.startswith("linux"):
-        with open(source, "rb") as src, open(destination, "xb") as dst:
-            fcntl.ioctl(dst, getattr(fcntl, "FICLONE", 0x40049409), src.fileno())
-        shutil.copystat(source, destination)
+        out = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.ioctl(out, getattr(fcntl, "FICLONE", 0x40049409), fd)
+        except OSError:
+            os.close(out)
+            os.unlink(destination)  # Never leave a partial file for the copy fallback to trip on.
+            raise
+        os.close(out)
     else:
         raise OSError(errno.ENOTSUP, "no clone support")
 
 
-def checked_link(source, entry):
-    raw = os.readlink(entry)
+def copy_from(fd, destination):
+    out = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            while chunk:
+                chunk = chunk[os.write(out, chunk):]
+    finally:
+        os.close(out)
+
+
+def copy_metadata(info, destination):
+    """What copystat kept that matters here (mode and times), taken from the
+    already opened source, so nothing is looked up again by path."""
+    os.chmod(destination, stat.S_IMODE(info.st_mode), follow_symlinks=False)
+    os.utime(destination, ns=(info.st_atime_ns, info.st_mtime_ns), follow_symlinks=False)
+
+
+def checked_link(source, entry, raw=None):
+    """A link's text, if it stays inside source. `raw` is the text read
+    through a folder descriptor; the text alone decides containment."""
+    raw = os.readlink(entry) if raw is None else raw
     link = Path(raw)
     parents = link.parts.count("..")
     if (link.is_absolute() or parents > len(entry.parent.relative_to(source).parts)
@@ -88,46 +118,60 @@ def directory_stamp(root):
 
 
 def copy_modules(source, destination):
-    """Copy into a private staging area. Only internal relative links can relocate."""
+    """Copy into a private staging area. Only internal relative links can relocate.
+
+    The source is walked through folder descriptors that refuse links, and
+    each file is copied from a descriptor opened without following links and
+    confirmed to be a regular file. A file or folder swapped for a link (or a
+    FIFO) during the copy is refused, never followed out of node_modules."""
     stats = {"cloned": 0, "copied": 0}
-    if source.is_symlink() or not source.is_dir():
-        raise Refused("expected a real node_modules directory")
+    root = safepath.open_directory(source, what="node_modules directory")
+    os.close(root)  # Checked: a real folder, not a link. The walk reopens it.
     cloned_tree = clone_directory(source, destination)
+    base = destination if cloned_tree else source
 
-    def copy(source_file, destination_file):
-        try:
-            clone_file(source_file, destination_file)
-            stats["cloned"] += 1
-        except OSError as error:
-            if error.errno not in UNSUPPORTED:
-                raise
-            shutil.copy2(source_file, destination_file)
-            stats["copied"] += 1
+    def copy(src_fd, name, destination_file):
+        with safepath.open_file(src_fd, name, what="dependency file") as (fd, info):
+            try:
+                clone_from(fd, destination_file)
+                stats["cloned"] += 1
+            except OSError as error:
+                if error.errno not in UNSUPPORTED:
+                    raise
+                copy_from(fd, destination_file)
+                stats["copied"] += 1
+            copy_metadata(info, destination_file)
 
-    def walk(src, dst):
+    def walk(src_fd, src_path, dst):
         if not cloned_tree:
             os.mkdir(dst)
-        with os.scandir(src) as entries:
+        with os.scandir(src_fd) as entries:
             for entry in entries:
                 dest = os.path.join(dst, entry.name)
                 if entry.is_symlink():
-                    raw = checked_link(destination if cloned_tree else source, Path(entry.path))
+                    raw = os.readlink(entry.name, dir_fd=src_fd)
+                    raw = checked_link(base, src_path / entry.name, raw)
                     if not cloned_tree:
                         os.symlink(raw, dest)
                 elif entry.is_dir(follow_symlinks=False):
-                    walk(entry.path, dest)
+                    child = safepath.open_directory(entry.name, src_fd, what="dependency folder")
+                    try:
+                        walk(child, src_path / entry.name, dest)
+                    finally:
+                        os.close(child)
                 elif entry.is_file(follow_symlinks=False):
                     if cloned_tree:
                         stats["cloned"] += 1
                     else:
-                        copy(entry.path, dest)
+                        copy(src_fd, entry.name, dest)
                 else:
                     raise Refused("unsupported special file in node_modules")
         if not cloned_tree:
-            shutil.copystat(src, dst)
+            copy_metadata(os.fstat(src_fd), dst)
 
     # Validate the actual staged hierarchy before publishing or using it.
-    walk(destination if cloned_tree else source, destination)
+    with safepath.directory(base, what="node_modules directory") as fd:
+        walk(fd, Path(base), destination)
     return stats
 
 
