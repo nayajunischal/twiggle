@@ -98,8 +98,9 @@ def archive(home, root, outputs, head):
     Each output is reached from the checkout one folder at a time without
     following links and renamed through those folders' descriptors, so a
     folder swapped for a link after release checked it can't pull in a tree
-    from outside the checkout. Returns (archive, warning): the warning names
-    anything added after the checks that makes the archive unsafe to use."""
+    from outside the checkout. Only a failed move raises. Returns (archive,
+    warning): the warning names anything added after the checks that makes
+    the archive unsafe to use, or says the archive could not be verified."""
     destination = Path(tempfile.mkdtemp(prefix=f"outputs-{head[:12]}-", dir=home))
     for relative in outputs:
         target = destination / relative
@@ -112,13 +113,22 @@ def archive(home, root, outputs, head):
                 safepath.rename_at(source, name, folder, target.name)
         except (OSError, Refused) as error:
             raise Refused(f"could not move {str(relative)!a}; check partial archive {destination}") from error
-    # Checked again where it now is: what changed after release's checks moved too.
-    device = destination.stat().st_dev
-    unsafe = {str(relative): unsafe_contents(destination / relative, device) for relative in outputs}
+    # Everything has moved: from here on, the archive is the outcome and is
+    # always returned. Checking it again where it now is catches what changed
+    # after release's checks; a check that cannot finish says so instead.
+    return destination, recheck(destination, outputs)
+
+
+def recheck(destination, outputs):
+    """A warning about the moved trees, or None when they are still plain output."""
+    review = "Review the archive before using anything in it; never run git inside it."
+    try:
+        device = destination.stat().st_dev
+        unsafe = {str(relative): unsafe_contents(destination / relative, device) for relative in outputs}
+    except OSError as error:
+        return f"could not be verified after the move ({error.strerror or error}). {review}"
     unsafe = {name: reason for name, reason in unsafe.items() if reason}
-    warning = None
-    if unsafe:
-        warning = ("changed after release checked it and now holds "
-                   + "; ".join(f"{name!a}: {reason}" for name, reason in sorted(unsafe.items()))
-                   + ". Review the archive before using anything in it; never run git inside it.")
-    return destination, warning
+    if not unsafe:
+        return None
+    return ("changed after release checked it and now holds "
+            + "; ".join(f"{name!a}: {reason}" for name, reason in sorted(unsafe.items())) + f". {review}")

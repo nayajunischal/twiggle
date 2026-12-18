@@ -1,5 +1,7 @@
+import io
 import os
 import sys
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
@@ -115,3 +117,59 @@ class OutputRelease(RepoCase):
         self.assertIn("never run git inside it", warning)
         _, none = artifacts.archive(self.repo / ".git/twiggle", self.root, [], "0" * 40)
         self.assertIsNone(none)
+
+    def release_in_process(self):
+        import registry
+        import releasing
+
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            result = releasing.release(registry.Registry(str(self.repo)), self.task["lease"])
+        return result, stderr.getvalue()
+
+    def test_a_release_names_the_archive_whatever_its_recheck_meets(self):
+        """Once outputs moved, the receipt and stderr name the archive and its
+        warning, and the files are there: when the recheck finds something
+        added after the checks, and when it cannot finish at all."""
+        import artifacts
+
+        real, home = artifacts.unsafe_contents, self.repo / ".git/twiggle"
+
+        def in_archive(fault):
+            """Only the recheck of the moved tree meets the fault, not release's own checks."""
+            def check(directory, device):
+                if Path(directory).is_relative_to(home):
+                    fault(Path(directory))
+                return real(directory, device)
+            return check
+
+        def add_link(directory):
+            (directory / "late-link").symlink_to(self.repo)  # Added after release's checks.
+
+        def deny(directory):
+            raise PermissionError(13, "Permission denied", str(directory))
+
+        def vanish(directory):
+            raise FileNotFoundError(2, "No such file or directory", str(directory / "gone"))
+
+        late_link, unreadable, vanished = in_archive(add_link), in_archive(deny), in_archive(vanish)
+
+        cases = (("added", late_link, "now holds 'app/build': a link"),
+                 ("unreadable", unreadable, "could not be verified after the move (Permission denied)"),
+                 ("vanished", vanished, "could not be verified after the move (No such file or directory)"))
+        for name, recheck, expected in cases:
+            with self.subTest(name):
+                if name != "added":
+                    self.task = self.acquire(f"feature-{name}")
+                    self.root = Path(self.task["path"])
+                    (self.root / "app/build").mkdir(parents=True)
+                    (self.root / "app/build/result").write_text("original")
+                with patch.object(artifacts, "unsafe_contents", recheck):
+                    result, stderr = self.release_in_process()
+                saved = Path(result["output_archive"])
+                self.assertIn(expected, result["output_archive_warning"])
+                self.assertIn("never run git inside it", result["output_archive_warning"])
+                self.assertIn(f"preserved ignored outputs at {str(saved)!a}", stderr)
+                self.assertIn(expected, stderr)
+                self.assertEqual((saved / "app/build/result").read_text(), "original")  # Recoverable there.
+                self.assertFalse((self.root / "app/build").exists())
