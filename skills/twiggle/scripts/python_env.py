@@ -7,7 +7,7 @@ import shutil
 import stat
 from pathlib import Path
 
-from discovery import digest
+from discovery import Refused, digest
 
 # Everything outside this narrow list stays significant, including new settings.
 SHELL = {"PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE", "PYTHON_COLORS",
@@ -86,6 +86,37 @@ def snapshot(directory):
                 "isolated": fields.get("include-system-site-packages", "").lower() == "false"}
     except (OSError, RuntimeError, ValueError):
         return None
+
+
+def tree_stamp(directory):
+    """Every name, link target and file identity in an environment, so a
+    reused one can be compared with what setup left. Change times cannot be
+    set back. Python's own bytecode caches (`__pycache__`), which any run may
+    write, are left out, and so are folder times, which only such caches
+    change once every entry is counted."""
+    if directory.is_symlink() or not directory.is_dir():
+        raise Refused("expected a real Python environment folder")
+    stamp = hashlib.sha256()
+
+    def walk(folder):
+        with os.scandir(folder) as entries:
+            for entry in sorted(entries, key=lambda item: item.name):
+                if entry.name == "__pycache__":
+                    continue
+                info = entry.stat(follow_symlinks=False)
+                stamp.update(os.fsencode(entry.name) + b"\0")
+                if entry.is_dir(follow_symlinks=False):
+                    stamp.update(repr((info.st_dev, info.st_ino, info.st_mode)).encode() + b"\0")
+                    walk(entry.path)
+                    stamp.update(b"\0")
+                    continue
+                identity = (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+                stamp.update(repr(identity).encode() + b"\0")
+                if entry.is_symlink():
+                    stamp.update(os.fsencode(os.readlink(entry.path)) + b"\0")
+
+    walk(str(directory))
+    return stamp.hexdigest()
 
 
 def check(directory, mark, context):

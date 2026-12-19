@@ -698,6 +698,13 @@ twiggle sensitive set .env
 ```
 
 For both a root file and a nested one, use `twiggle sensitive set .env app/.env.local`.
+The approved list lives outside the project and its `.git` folder, where
+agents can write, in `$XDG_STATE_HOME/twiggle/sensitive-policies/` (by
+default `~/.local/state`), in owner-only folders that Twiggle refuses if they
+are shared or linked. A list an older version kept in
+`.git/twiggle/sensitive.json` approves nothing: `sensitive show` reports it
+as `previous_paths` for review, and the next `set` or `disable` replaces it
+and keeps listing the backups it made.
 Retry `twiggle release LEASE` in the original chat. No need to open the
 file or change ignore rules. The release receipt includes `sensitive_backups`,
 one ID per file. A separate backup is made even if two tasks share a commit.
@@ -833,9 +840,17 @@ Only the build tools' own caches directly in it (`.cache`, `.vite`) may
 change. A workspace whose dependencies changed during a lease is skipped as
 `checkout needs review`; delete its `node_modules` and run
 `twiggle gc --remove ID` to retire it. This covers only what `deps`
-installed. Other directories kept between tasks (`.venv`, setup recorded by
-`run --prepare`) are whatever the previous task left: Twiggle records that
-the setup command succeeded, not what is in them now.
+installed.
+
+A `.venv` recorded by `run --prepare-part python` is checked the same way
+before reuse: every name, link target, inode, size and change time in it.
+Only Python's own bytecode caches (`__pycache__`) may change, since any run
+writes them. A workspace whose environment changed is skipped as
+`checkout needs review`; delete its `.venv` to make it reusable, then set it
+up again. Environments recorded by an older version are not compared and
+never count as prepared. Other setup recorded by `run --prepare` is whatever
+the previous task left: Twiggle records that the setup command succeeded,
+not what is in the checkout now.
 
 `prewarm` targets **idle** slots. The default is the last day's peak overlap
 for the setup fingerprint among the last 64 successful `deps` requests,
@@ -1038,5 +1053,12 @@ Without flags this is a preview. `retire_reason` marks policy candidates;
 the actual removal also checks open files with `lsof`. `--apply` rechecks
 each candidate and reports `removed` and `skipped`. `--remove ID` selects
 one slot regardless of age, with the same ownership and safety checks.
+
+The preview also lists `leftovers`: files that a stopped `twiggle mcp`
+server or a killed `run --live` command left in the clone's Twiggle folder
+(task file drafts under `holds/`, and `run-*` launch folders with their
+`stop` requests, cache and database). Only entries older than ten minutes
+that no lock or live permit still holds are named. `--apply` rechecks them
+and reports `removed_leftovers`; anything it could not remove is in `skipped`.
 Run from outside that slot. See [retention rules](architecture.md#retention-and-recovery)
 and [recovery examples](use-cases.md).

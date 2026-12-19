@@ -31,9 +31,23 @@ def validate(paths):
     return sorted(set(paths))
 
 
-def policy(reg):
+def policy_file(reg):
+    """This clone's approved list, outside the project and its .git folder,
+    where agents can write. A link or a shared folder is refused."""
+    import private_state
+
+    folder = private_state.state_home() / "sensitive-policies"
     try:
-        fd = os.open(reg.home / POLICY, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        private_state.private_folder(folder)
+    except private_state.UnsafeFolder as error:
+        raise Refused(f"unsafe sensitive file policy folder: {error}") from error
+    return folder / (private_state.clone_id(reg.home.parent) + ".json")
+
+
+def read_policy(path):
+    """(vault, paths) from one owner-only file, or None if there is none."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(fd)
             if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid()
@@ -41,13 +55,29 @@ def policy(reg):
                 raise Refused("unsafe sensitive file policy")
             data = json.loads(stream.read(LIMIT + 1))
     except FileNotFoundError:
-        return None, []
+        return None
     except (OSError, ValueError, RecursionError) as error:
         raise Refused("unreadable sensitive file policy") from error
     if (not isinstance(data, dict) or not isinstance(data.get("vault"), str)
             or not re.fullmatch(r"[a-f0-9]{32}", data["vault"])):
         raise Refused("invalid sensitive file policy")
     return data["vault"], validate(data.get("paths"))
+
+
+def policy(reg):
+    """Only the private policy approves anything. A list that an older
+    version kept in the shared Git folder is never trusted: agents could
+    have rewritten it."""
+    return read_policy(policy_file(reg)) or (None, [])
+
+
+def legacy(reg):
+    """The list an older version kept in .git/twiggle, if it still reads as
+    one: shown for review, never used to approve a file."""
+    try:
+        return read_policy(reg.home / POLICY)
+    except Refused:
+        return None
 
 
 def private(directory, *, create=False):
@@ -187,8 +217,10 @@ def preserve(reg, root, files, head, origin=None):
         name, approved = policy(reg)
         for relative in files:
             if str(relative) not in approved:
+                hint = ("; an older version's list is no longer used, see twiggle sensitive show"
+                        if name is None and legacy(reg) else "")
                 raise Refused("ignored files need review before reuse or removal; "
-                              f"unapproved environment file: {str(relative)!a}")
+                              f"unapproved environment file: {str(relative)!a}{hint}")
         store = vault(reg, name)
         # Every source is reached from the checkout one folder at a time without
         # following links, and acted on through that folder's descriptor: a
@@ -265,17 +297,32 @@ def manage(reg, args):
         if op not in ("show", "list") and reg.root != reg.primary:
             raise Refused("manage sensitive files from the primary checkout")
         name, paths = policy(reg)
-        if op == "set" or (op == "disable" and paths):
+        old = None if name else legacy(reg)
+        if op == "set" or (op == "disable" and (paths or old)):
             paths = validate(args.paths) if op == "set" else []
-            name = name or secrets.token_hex(16)
+            # Keep finding an older version's backups: its vault name only
+            # chooses a folder inside the private backup storage.
+            name = name or (old and old[0]) or secrets.token_hex(16)
             data = {"vault": name, "paths": paths}
             if len(json.dumps(data, indent=2)) > LIMIT:
                 raise Refused("sensitive file policy too large")
             if op == "set":
                 vault(reg, name, create=True)
-            write_json(reg.home / POLICY, data)
+            write_json(policy_file(reg), data)
+            old = None
+        if op != "show" and name and os.path.lexists(reg.home / POLICY):
+            # Replaced by the private policy: it approves nothing. Retried until it succeeds.
+            quietly((reg.home / POLICY).unlink, missing_ok=True)
         if op in ("show", "set", "disable"):
-            return {"scope": "clone", "paths": paths}
+            result = {"scope": "clone", "paths": paths}
+            if old:
+                result["previous_paths"] = old[1]
+                result["note"] = ("an older Twiggle version kept this list in the shared Git folder, where "
+                                  "agents can change it, so it is not used. Review it, then run "
+                                  "twiggle sensitive set with the paths to keep (or disable).")
+            return result
+        # Backups an older version made stay listable, restorable and deletable.
+        name = name or (old and old[0])
         if op == "list":
             entries, review, leftovers = [], [], []
             for folder in sorted(vault(reg, name).iterdir()) if name else ():

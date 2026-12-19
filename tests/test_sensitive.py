@@ -23,6 +23,10 @@ class SensitiveCase(RepoCase):
         self.home = self.repo.parent / "test home"
         self.home.mkdir()
         self.env["HOME"] = str(self.home)
+        # In-process calls read the same private policy as the CLI.
+        state = patch.dict(os.environ, XDG_STATE_HOME=self.env["XDG_STATE_HOME"])
+        state.start()
+        self.addCleanup(state.stop)
         self.store = self.home / ".twiggle-backups"
         (self.repo / ".gitignore").write_text(".env\n.env.local\nlocal.key\nbuild/\n")
         self.git("commit", "-qam", "ignore environment files")
@@ -205,6 +209,76 @@ class SensitiveRelease(SensitiveCase):
         self.cli("sensitive", "delete", ids[1], "--confirm", ids[1], error="changed")
         self.assertEqual(self.cli("sensitive", "list")["review"], ids[1:])
         self.assertTrue(payload.exists())
+
+
+class SensitivePolicy(SensitiveCase):
+    """The approved list is kept outside .git, where agents can write."""
+
+    def legacy(self, paths, vault="0" * 32):
+        file = self.repo / ".git/twiggle/sensitive.json"
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(json.dumps({"vault": vault, "paths": paths}))
+        file.chmod(0o600)
+        return file
+
+    def policies(self):
+        return list((Path(self.env["XDG_STATE_HOME"]) / "twiggle/sensitive-policies").glob("*.json"))
+
+    def test_a_list_written_into_the_git_folder_approves_nothing(self):
+        planted = self.legacy([".env"])
+        task = self.acquire("task")
+        (Path(task["path"]) / ".env").write_text("task fixture")
+        self.cli("release", task["lease"], error="older version's list is no longer used")
+        self.assertFalse(self.store.exists())
+        shown = self.cli("sensitive", "show")
+        self.assertEqual((shown["paths"], shown["previous_paths"]), ([], [".env"]))
+        self.assertIn("not used", shown["note"])
+        self.assertTrue(planted.exists())  # Kept for review until a decision is made.
+        self.assertEqual(self.policies(), [])
+
+    def test_set_stores_a_private_policy_and_keeps_older_backups(self):
+        self.cli("sensitive", "set", ".env")
+        task = self.acquire("task")
+        (Path(task["path"]) / ".env").write_text("task fixture")
+        backup, = self.cli("release", task["lease"])["sensitive_backups"]
+        policy, = self.policies()
+        vault = json.loads(policy.read_text())["vault"]
+        self.assertEqual(policy.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(policy.parent.stat().st_mode & 0o777, 0o700)
+        # As an older version left it: the list in .git, the backups private.
+        policy.rename(self.repo / ".git/twiggle/sensitive.json")
+        self.assertEqual([e["id"] for e in self.cli("sensitive", "list")["backups"]], [backup])
+        self.assertEqual(self.cli("sensitive", "show")["previous_paths"], [".env"])
+        self.cli("sensitive", "set", ".env")
+        self.assertFalse((self.repo / ".git/twiggle/sensitive.json").exists())
+        self.assertEqual(json.loads(self.policies()[0].read_text())["vault"], vault)
+        self.assertEqual([e["id"] for e in self.cli("sensitive", "list")["backups"]], [backup])
+        self.assertNotIn("previous_paths", self.cli("sensitive", "show"))
+
+    def test_a_list_planted_after_set_changes_nothing(self):
+        self.cli("sensitive", "set", ".env")
+        planted = self.legacy([".env", ".env.local"])
+        task = self.acquire("task")
+        (Path(task["path"]) / ".env.local").write_text("task fixture")
+        self.cli("release", task["lease"], error="unapproved environment file: '.env.local'")
+        self.assertEqual(self.cli("sensitive", "show"), {"scope": "clone", "paths": [".env"]})
+        self.cli("sensitive", "list")
+        self.assertFalse(planted.exists())
+
+    def test_disable_retires_a_list_awaiting_review(self):
+        planted = self.legacy([".env"])
+        self.assertEqual(self.cli("sensitive", "disable"), {"scope": "clone", "paths": []})
+        self.assertFalse(planted.exists())
+        self.assertEqual(json.loads(self.policies()[0].read_text())["paths"], [])
+
+    def test_a_linked_policy_folder_is_refused(self):
+        state = Path(self.env["XDG_STATE_HOME"]) / "twiggle"
+        state.mkdir(parents=True, mode=0o700)
+        elsewhere = self.repo.parent / "elsewhere"
+        elsewhere.mkdir(mode=0o700)
+        (state / "sensitive-policies").symlink_to(elsewhere)
+        self.cli("sensitive", "set", ".env", error="unsafe sensitive file policy folder")
+        self.assertEqual(list(elsewhere.iterdir()), [])
 
 
 class SensitiveFaults(SensitiveCase):

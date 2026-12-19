@@ -129,3 +129,78 @@ class Hardening(RepoCase):
         import timings
 
         self.assertEqual(timings.GIT_PREFIX, (*discovery.SAFE_GIT, "-C"))
+
+
+class Leftovers(RepoCase):
+    """What a killed server or live command leaves in the Twiggle folder."""
+
+    def gc(self, *args, later=0):
+        import io
+        import sys
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+
+        sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
+        import leftovers
+        import twiggle
+
+        output = io.StringIO()
+        with patch.dict(os.environ, self.env, clear=True), \
+                patch.object(sys, "argv", ["twiggle", "-C", str(self.repo), "gc", *args]), \
+                patch.object(leftovers.time, "time", return_value=__import__("time").time() + later), \
+                redirect_stdout(output):
+            self.assertEqual(twiggle.main(), 0)
+        return json.loads(output.getvalue())
+
+    def test_only_unowned_old_leftovers_are_named_and_removed(self):
+        import fcntl
+
+        task = self.cli("acquire", "task", "--owner", "tool:task", "--cold")
+        key, home = task["id"], self.repo / ".git/twiggle"
+        holds = home / "holds"
+        (holds / key).mkdir(parents=True, exist_ok=True)
+        stem = ["run-" + str(n) * 16 for n in range(5)]
+        crashed = [holds / f".{key}-{stem[0]}.hold", holds / f".{key}-{stem[1]}.pgid"]
+        for file in crashed:
+            file.write_text("4242")
+        # Still being published: the draft hold is locked, or the task's hold is.
+        drafting = holds / f".{key}-{stem[2]}.hold"
+        published = holds / f".{key}-{stem[3]}.pgid"
+        running = holds / key / f"{stem[3]}.hold"
+        locks = []
+        for file in (drafting, published, running):
+            file.write_text("")
+        for file in (drafting, running):
+            stream = file.open("rb")
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            locks.append(stream)
+            self.addCleanup(stream.close)
+        unrelated = holds / "notes.txt"
+        unrelated.write_text("keep")
+        # A killed live command's state, and one whose guardian still runs.
+        stopped = home / "run-abc_123"
+        (stopped / "cache").mkdir(parents=True)
+        (stopped / "stop").touch()
+        outside = self.repo.parent / "outside"
+        outside.mkdir()
+        (outside / "keep").write_text("keep")
+        (stopped / "cache/link").symlink_to(outside, target_is_directory=True)
+        guarded = home / "run-guarded"
+        guarded.mkdir()
+        stream = (guarded / "guardian.lock").open("w")
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        self.addCleanup(stream.close)
+        (home / "run-linked").symlink_to(outside, target_is_directory=True)
+
+        self.assertNotIn("leftovers", self.gc())  # Too recent to judge.
+        expected = {"drafts": [p.name for p in crashed], "launches": [stopped.name]}
+        self.assertEqual(self.gc(later=3600)["leftovers"], expected)
+        self.assertTrue(all(p.exists() for p in crashed) and stopped.exists())  # A preview changes nothing.
+        result = self.gc("--apply", later=3600)
+        self.assertEqual(sorted(result["removed_leftovers"]),
+                         sorted(["holds/" + p.name for p in crashed] + [stopped.name]))
+        self.assertEqual(result["skipped"], [])
+        self.assertFalse(any(os.path.lexists(p) for p in (*crashed, stopped)))
+        for kept in (drafting, published, running, unrelated, guarded, home / "run-linked", outside / "keep"):
+            self.assertTrue(kept.exists(), kept)
+        self.assertNotIn("leftovers", self.gc(later=3600))

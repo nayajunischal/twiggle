@@ -38,6 +38,7 @@ _bytecode_cache()
 import agents
 import alignment
 import components
+import leftovers
 import processes
 import provisioning
 import selection
@@ -135,6 +136,16 @@ def reusable(reg, key, slot, cold):
                             else (slot.get("npm_stamp"), full))
         if actual != expected:
             raise Refused("managed dependencies changed since Twiggle installed them")
+    for part, mark in slot.get("components", {}).items():
+        kind, _, scope = part.partition(":")
+        venv = path / scope / ".venv"
+        # Like node_modules above: a Python environment set up through Twiggle
+        # must be as setup left it. Once someone deletes it there is nothing to check.
+        if kind == "python" and mark.get("tree") and os.path.lexists(venv):
+            import python_env
+
+            if python_env.tree_stamp(venv) != mark["tree"]:
+                raise Refused("managed Python environment changed since Twiggle set it up")
     return path
 
 
@@ -918,8 +929,16 @@ def main():
                         if row["state"] == "removable" and row["id"] in plan:
                             row["retire_reason"] = plan[row["id"]]
                     output = {"dry_run": True, "worktrees": rows}
+                    found = leftovers.find(reg)
+                    if any(found.values()):
+                        output["leftovers"] = found
         if args.action == "gc" and args.apply:
             output = collect(reg, plan)
+            with reg.locked(load=False):
+                cleared, kept = leftovers.remove(reg)
+            if cleared:
+                output["removed_leftovers"] = cleared
+            output["skipped"].extend(kept)
     print(json.dumps(output, indent=2))
     return 0
 
