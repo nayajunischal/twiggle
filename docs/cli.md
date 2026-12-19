@@ -304,7 +304,7 @@ live limit to two, and `prewarm --count` is capped by the pool limit.
 | `plan TEXT [--base REF]` | Preview the `tier`, `cold` preference and `needs` list for a local commit (default `HEAD`). |
 | `preflight [TEXT] [--base REF \| --lease LEASE] [--level LEVEL] [--needs PARTS \| --cold \| --fresh] [--live] [--services LIST] [--shared LIST] [--isolated] [--routes NAME] [--explain] [--json]` | Estimate setup, workspace selection and live blockers. See [environment preflight](#environment-preflight). |
 | `status [--json] [--port PORT] [--disk]` | Owners, worktrees, processes, listeners, usage, permits, queue, pressure, service reservations and reuse counters. |
-| `doctor [--json]` | Readable prerequisite summary, detected project types, scoped installs and issues. `--json` returns the full profile, registry and executable paths; missing executables are `null`. |
+| `doctor [--json]` | Readable prerequisite summary, detected project types, scoped installs and issues. `--json` returns the full profile, registry and executable paths; missing executables are `null`. `bytecode_cache` is the private folder holding Twiggle's compiled modules, or `null` when it is unusable (writable by others, or not writable and searchable by its owner) and each command compiles afresh. |
 
 Scripts that previously parsed `doctor` should use `doctor --json`. The
 summary can show a lower limit for queued live commands under resource

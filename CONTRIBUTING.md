@@ -15,8 +15,9 @@ is checked locally.
 `./check` prints a summary and exits non-zero if any step fails. The install
 rehearsal installs the last commit, so commit before relying on it. Install Ruff
 with `pip install ruff`; without it, lint is skipped with a note (or fails
-with `--strict`). `ruff.toml` pins the rule set, so every Ruff version checks
-the same rules. Run the suite on macOS too before merging changes to
+with `--strict`). `ruff.toml` pins the rule set and the oldest supported Python, so
+every Ruff version checks the same rules. Fix findings rather than adding
+`noqa` comments or per-file ignores. Run the suite on macOS too before merging changes to
 process, lock or file handling.
 
 `./check` clears the variables that point Git at one repository (such as

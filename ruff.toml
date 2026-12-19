@@ -1,10 +1,7 @@
-# Pin the lint rules so every ruff version checks the same thing: without a
+# Pin the lint rules so every Ruff version checks the same thing: without a
 # config, each release applies its own default rule set.
-[lint]
-select = ["E4", "E7", "E9", "F"]
+target-version = "py39"  # The oldest Python Twiggle supports.
 
-[lint.per-file-ignores]
-# Imports here intentionally follow setup: the bytecode cache location and the
-# import path must be set before these modules load.
-"skills/twiggle/scripts/twiggle.py" = ["E402"]
-"tests/test_endurance.py" = ["E402"]
+[lint]
+# pycodestyle errors, Pyflakes, flake8-bugbear and import order.
+select = ["E4", "E7", "E9", "F", "B", "I"]

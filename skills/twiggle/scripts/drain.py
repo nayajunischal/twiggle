@@ -79,7 +79,7 @@ def main(argv):
     paths, done = {out: argv[5], err: argv[6]}, argv[7]
     kept = {out: bytearray(), err: bytearray()}
     totals = {out: 0, err: 0}
-    for fd, path in paths.items():
+    for path in paths.values():
         publish(path, 0, b"")
     pending, changed, last = {out, err}, set(), 0.0
     while pending:

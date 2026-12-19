@@ -3,6 +3,7 @@ folder, can plant must not run code, rewrite the terminal or redirect files."""
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -56,6 +57,31 @@ class Hardening(RepoCase):
                                 text=True, timeout=60, check=False)
         self.assertIn("\n\nNeeds attention:\n", result.stdout)
         self.assertNotIn("\\x0a", result.stdout)
+
+    def test_bytecode_is_cached_privately_or_not_at_all(self):
+        """The cache folder is set up before the other modules load, so they
+        are cached there; one others can write to, or one its owner cannot
+        write to, is never reported as in use."""
+        cache = self.repo.parent / "cache"
+        self.env["XDG_CACHE_HOME"] = str(cache)
+        report = self.cli("doctor", "--json")
+        # The launcher runs whichever python3 is on PATH, not the test's Python.
+        major, minor = report["python"].split(".")[:2]
+        folder = cache / "twiggle" / f"pycache-{major}.{minor}"
+        self.assertEqual(report["bytecode_cache"], str(folder))
+        compiled = {path.name.split(".")[0] for path in folder.rglob("*.pyc")}
+        self.assertLessEqual({"agents", "registry", "releasing"}, compiled)
+
+        for mode in (0o777, 0o500):
+            with self.subTest(mode=oct(mode)):
+                shutil.rmtree(folder)
+                folder.mkdir(mode=0o700)
+                folder.chmod(mode)
+                try:
+                    self.assertIsNone(self.cli("doctor", "--json")["bytecode_cache"])
+                finally:
+                    folder.chmod(0o700)
+                self.assertEqual(list(folder.iterdir()), [])
 
     def test_owner_must_be_printable(self):
         for owner in ("tool:\x1b[31mred", "tool:\r", "tool:\tcolumn", "", "x" * 1025):
