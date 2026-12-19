@@ -156,14 +156,37 @@ def find(reg):
     return found
 
 
-def empty(fd):
-    """Remove everything inside the folder open at `fd`, never following a link."""
+def mounts(fd, device, where=""):
+    """Paths of folders under the folder open at `fd` on another device
+    (mount points). Nothing below one is ever removed."""
+    found = []
+    for name in sorted(os.listdir(fd)):
+        if not stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+            continue
+        child = safepath.open_directory(name, fd, what="launch folder")
+        try:
+            if os.fstat(child).st_dev != device:
+                found.append(where + name)
+            else:
+                found.extend(mounts(child, device, where + name + "/"))
+        finally:
+            os.close(child)
+    return found
+
+
+def empty(fd, device, keep=()):
+    """Remove everything inside the folder open at `fd` except `keep`, never
+    following a link and never entering another device."""
     for name in os.listdir(fd):
+        if name in keep:
+            continue
         info = os.stat(name, dir_fd=fd, follow_symlinks=False)
         if stat.S_ISDIR(info.st_mode):
             child = safepath.open_directory(name, fd, what="launch folder")
             try:
-                empty(child)
+                if os.fstat(child).st_dev != device:
+                    raise Refused(f"a mount point appeared in the launch folder: {name!a}; left alone")
+                empty(child, device)
             finally:
                 os.close(child)
             os.rmdir(name, dir_fd=fd)
@@ -172,43 +195,63 @@ def empty(fd):
 
 
 def remove(reg):
-    """Remove what `find` names now. Returns (removed, skipped)."""
+    """Remove what `find` names now. Returns (removed, skipped). Both scans
+    finish before anything changes, and every outcome so far is returned."""
     removed, skipped = [], []
-    for name in drafts(reg, time.time()):
+    now = time.time()
+    try:
+        names = drafts(reg, now)
+        stale = launches(reg, now)["stale"]
+    except (OSError, Refused) as error:
+        return removed, [{"leftover": "scan", "reason": str(error)}]
+    for name in names:
         try:
             with hold_folder(reg.home) as holds:
                 HoldFile(holds, name).unlink(missing_ok=True)
             removed.append("holds/" + name)
         except (OSError, Refused) as error:
             skipped.append({"leftover": "holds/" + name, "reason": str(error)})
-    stale = launches(reg, time.time())["stale"]
     if not stale:
         return removed, skipped
-    with safepath.directory(reg.home, what="Twiggle folder") as home:
-        for name, expected in stale.items():
-            try:
-                folder = safepath.open_directory(name, home, what="launch folder")
-            except FileNotFoundError:
-                continue
-            except (OSError, Refused) as error:
-                skipped.append({"leftover": name, "reason": str(error)})
-                continue
-            try:
-                # The folder opened now must be the one inspected, and still unused.
-                if identity(os.fstat(folder)) != expected or HoldFile(folder, "guardian.lock").held():
-                    skipped.append({"leftover": name, "reason": "changed since it was inspected; left alone"})
-                    continue
-                empty(folder)
-            except (OSError, Refused) as error:
-                skipped.append({"leftover": name, "reason": str(error)})
-                continue
-            finally:
-                os.close(folder)
-            try:
-                if identity(os.stat(name, dir_fd=home, follow_symlinks=False)) != expected:
-                    raise Refused("replaced while it was emptied; left alone")
-                os.rmdir(name, dir_fd=home)  # Only an empty folder: a filled replacement never goes.
-                removed.append(name)
-            except (OSError, Refused) as error:
-                skipped.append({"leftover": name, "reason": str(error)})
+    try:
+        with safepath.directory(reg.home, what="Twiggle folder") as home:
+            for name, expected in stale.items():
+                remove_launch(home, name, expected, removed, skipped)
+    except (OSError, Refused) as error:
+        skipped.append({"leftover": "launch folders", "reason": str(error)})
     return removed, skipped
+
+
+def remove_launch(home, name, expected, removed, skipped):
+    try:
+        folder = safepath.open_directory(name, home, what="launch folder")
+    except FileNotFoundError:
+        return
+    except (OSError, Refused) as error:
+        skipped.append({"leftover": name, "reason": str(error)})
+        return
+    try:
+        # The folder opened now must be the one inspected, and still unused.
+        if identity(os.fstat(folder)) != expected or HoldFile(folder, "guardian.lock").held():
+            skipped.append({"leftover": name, "reason": "changed since it was inspected; left alone"})
+            return
+        mounted = mounts(folder, expected[0])
+        if mounted:
+            skipped.append({"leftover": name, "reason": "has mount points inside; unmount and review: "
+                            + ", ".join(ascii(m) for m in mounted)})
+            return
+        # The marker goes last, so an interrupted removal is still recognized next time.
+        empty(folder, expected[0], keep=(MARKER,))
+        os.unlink(MARKER, dir_fd=folder)
+    except (OSError, Refused) as error:
+        skipped.append({"leftover": name, "reason": str(error)})
+        return
+    finally:
+        os.close(folder)
+    try:
+        if identity(os.stat(name, dir_fd=home, follow_symlinks=False)) != expected:
+            raise Refused("replaced while it was emptied; left alone")
+        os.rmdir(name, dir_fd=home)  # Only an empty folder: a filled replacement never goes.
+        removed.append(name)
+    except (OSError, Refused) as error:
+        skipped.append({"leftover": name, "reason": str(error)})

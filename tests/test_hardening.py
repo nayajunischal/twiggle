@@ -3,6 +3,7 @@ folder, can plant must not run code, rewrite the terminal or redirect files."""
 
 import json
 import os
+import stat
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -270,3 +271,56 @@ class Leftovers(RepoCase):
                 patch.object(leftovers.time, "time", return_value=later):
             found = leftovers.find(registry.Registry(str(self.repo)))
         self.assertEqual(found["launches"], [second.name])
+
+    def test_a_mount_point_inside_a_launch_folder_is_never_entered(self):
+        leftovers, registry = self.scripts()
+        self.cli("acquire", "task", "--owner", "tool:task", "--cold")
+        stopped = self.launch("run-abc_1234")
+        mounted = stopped / "cache/volume"
+        mounted.mkdir()
+        (mounted / "data").write_text("keep")
+        (stopped / "cache/other").write_text("left too")
+        names, real_open, real_fstat = {}, leftovers.safepath.open_directory, leftovers.os.fstat
+
+        def opened(name, dir_fd=None, **kwargs):
+            fd = real_open(name, dir_fd, **kwargs)
+            names[fd] = name
+            return fd
+
+        def fstat(fd):
+            info = real_fstat(fd)
+            if names.get(fd) != "volume":
+                return info
+            fields = list(info)
+            fields[stat.ST_DEV] += 1  # As a mounted file system reports it.
+            return os.stat_result(fields)
+
+        later = __import__("time").time() + 3600
+        with patch.object(leftovers.safepath, "open_directory", opened), \
+                patch.object(leftovers.os, "fstat", fstat), \
+                patch.object(leftovers.time, "time", return_value=later):
+            removed, skipped = leftovers.remove(registry.Registry(str(self.repo)))
+        self.assertEqual(removed, [])
+        self.assertIn("mount points inside", skipped[0]["reason"])
+        self.assertIn("cache/volume", skipped[0]["reason"])
+        for kept in (mounted / "data", stopped / "cache/other", stopped / leftovers.MARKER):
+            self.assertTrue(kept.exists(), kept)
+
+    def test_a_failed_scan_changes_nothing_and_says_so(self):
+        leftovers, registry = self.scripts()
+        task = self.cli("acquire", "task", "--owner", "tool:task", "--cold")
+        holds = self.repo / ".git/twiggle/holds"
+        holds.mkdir(exist_ok=True)
+        draft = holds / f".{task['id']}-run-{'0' * 16}.hold"
+        draft.write_text("")
+        later = __import__("time").time() + 3600
+        denied = PermissionError(13, "Permission denied")
+        with patch.object(leftovers, "launches", side_effect=denied), \
+                patch.object(leftovers.time, "time", return_value=later):
+            removed, skipped = leftovers.remove(registry.Registry(str(self.repo)))
+        self.assertEqual((removed, [entry["leftover"] for entry in skipped]), ([], ["scan"]))
+        self.assertTrue(draft.exists())  # The receipt agrees with the disk.
+        with patch.object(leftovers.time, "time", return_value=later):
+            removed, skipped = leftovers.remove(registry.Registry(str(self.repo)))
+        self.assertEqual((removed, skipped), (["holds/" + draft.name], []))
+        self.assertFalse(draft.exists())
