@@ -1,0 +1,315 @@
+{
+ "total": 110.384,
+ "beats": [
+  {
+   "id": "kiosk",
+   "start": 0,
+   "dur": 5.146,
+   "speech": 3.846,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "Sam's one tiny layout change away from finishing the new kiosk.",
+     "start": 0,
+     "end": 3.846
+    }
+   ]
+  },
+  {
+   "id": "requests",
+   "start": 5.146,
+   "dur": 8.338,
+   "speech": 7.038,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "Then checkout breaks.",
+     "start": 0,
+     "end": 1.238
+    },
+    {
+     "text": "Mobile needs an API for tomorrow's beta.",
+     "start": 1.558,
+     "end": 4.345
+    },
+    {
+     "text": "And the fall campaign is waiting on a preview.",
+     "start": 4.665,
+     "end": 7.038
+    }
+   ]
+  },
+  {
+   "id": "installs",
+   "start": 13.484,
+   "dur": 6.2,
+   "speech": 4.698,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "Three different releases.",
+     "start": 0,
+     "end": 1.28
+    },
+    {
+     "text": "And Sam's already watching another install crawl by.",
+     "start": 1.6,
+     "end": 4.698
+    }
+   ]
+  },
+  {
+   "id": "friend",
+   "start": 19.684,
+   "dur": 6,
+   "speech": 0.971,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "Jay notices.",
+     "start": 0,
+     "end": 0.971
+    }
+   ]
+  },
+  {
+   "id": "setup",
+   "start": 25.684,
+   "dur": 5.4,
+   "speech": 2.075,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "Sam asks her agent to set up Twiggle.",
+     "start": 0,
+     "end": 2.075
+    }
+   ]
+  },
+  {
+   "id": "prompt",
+   "start": 31.084,
+   "dur": 6,
+   "speech": 4.367,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "One message.",
+     "start": 0,
+     "end": 0.893
+    },
+    {
+     "text": "Three separate pull requests.",
+     "start": 1.213,
+     "end": 2.785
+    },
+    {
+     "text": "And Sam keeps working.",
+     "start": 3.105,
+     "end": 4.367
+    }
+   ]
+  },
+  {
+   "id": "pool",
+   "start": 37.084,
+   "dur": 14,
+   "speech": 12.429,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "Sure, your agent can already create worktrees.",
+     "start": 0,
+     "end": 2.54
+    },
+    {
+     "text": "But who remembers what's installed in each one?",
+     "start": 2.86,
+     "end": 5.14
+    },
+    {
+     "text": "Twiggle keeps track, across all your agents.",
+     "start": 5.48,
+     "end": 7.857
+    },
+    {
+     "text": "Here, it starts with an empty pool, and gives each job its own workspace.",
+     "start": 8.177,
+     "end": 12.429
+    }
+   ]
+  },
+  {
+   "id": "tests",
+   "start": 51.084,
+   "dur": 4.6,
+   "speech": 2.497,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "While the tests run, Sam finishes the kiosk.",
+     "start": 0,
+     "end": 2.497
+    }
+   ]
+  },
+  {
+   "id": "review",
+   "start": 55.684,
+   "dur": 6.8,
+   "speech": 4.94,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "Checkout can ship now.",
+     "start": 0,
+     "end": 1.259
+    },
+    {
+     "text": "Mobile gets its own review.",
+     "start": 1.579,
+     "end": 3.106
+    },
+    {
+     "text": "The campaign stays in draft.",
+     "start": 3.426,
+     "end": 4.94
+    }
+   ]
+  },
+  {
+   "id": "paused",
+   "start": 62.484,
+   "dur": 9.1,
+   "speech": 7.8,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "Two workspaces are free.",
+     "start": 0,
+     "end": 1.421
+    },
+    {
+     "text": "The third still has a private file with a staging key.",
+     "start": 1.741,
+     "end": 4.609
+    },
+    {
+     "text": "Reusing that folder could hand the key to the next task.",
+     "start": 4.929,
+     "end": 7.8
+    }
+   ]
+  },
+  {
+   "id": "backup",
+   "start": 71.584,
+   "dur": 7.6,
+   "speech": 5.799,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "Twiggle holds the workspace.",
+     "start": 0,
+     "end": 1.516
+    },
+    {
+     "text": "Sam approves a private backup for that file.",
+     "start": 1.836,
+     "end": 4.192
+    },
+    {
+     "text": "Now it's safe to release.",
+     "start": 4.512,
+     "end": 5.799
+    }
+   ]
+  },
+  {
+   "id": "timezone",
+   "start": 79.184,
+   "dur": 5.4,
+   "speech": 1.991,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "And then, one more request from mobile.",
+     "start": 0,
+     "end": 1.991
+    }
+   ]
+  },
+  {
+   "id": "match",
+   "start": 84.584,
+   "dur": 12.6,
+   "speech": 10.994,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "Three workspaces are available.",
+     "start": 0,
+     "end": 1.609
+    },
+    {
+     "text": "Only one already has the packages for the mobile API.",
+     "start": 1.929,
+     "end": 5.487
+    },
+    {
+     "text": "Twiggle checks the lockfile and the local setup.",
+     "start": 5.807,
+     "end": 8.355
+    },
+    {
+     "text": "It's a match. New branch, straight to tests.",
+     "start": 8.675,
+     "end": 10.994
+    }
+   ]
+  },
+  {
+   "id": "done",
+   "start": 97.184,
+   "dur": 5.2,
+   "speech": 3.785,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "The fix is ready for review.",
+     "start": 0,
+     "end": 1.518
+    },
+    {
+     "text": "Nobody had to run another install.",
+     "start": 1.838,
+     "end": 3.785
+    }
+   ]
+  },
+  {
+   "id": "end",
+   "start": 102.384,
+   "dur": 8,
+   "speech": 5.638,
+   "lead": 0.45,
+   "sentences": [
+    {
+     "text": "Give your agents the work.",
+     "start": 0,
+     "end": 1.322
+    },
+    {
+     "text": "Let Twiggle handle the workspaces.",
+     "start": 1.642,
+     "end": 3.482
+    },
+    {
+     "text": "Try it on your next pull request.",
+     "start": 3.802,
+     "end": 5.638
+    }
+   ]
+  }
+ ]
+}

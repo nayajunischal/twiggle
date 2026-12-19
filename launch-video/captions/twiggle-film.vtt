@@ -1,0 +1,106 @@
+WEBVTT
+
+00:00:00.450 --> 00:00:04.596
+Sam's one tiny layout change away from finishing the new kiosk.
+
+00:00:05.596 --> 00:00:07.134
+Then checkout breaks.
+
+00:00:07.154 --> 00:00:10.241
+Mobile needs an API for tomorrow's beta.
+
+00:00:10.261 --> 00:00:12.934
+And the fall campaign is waiting on a preview.
+
+00:00:13.934 --> 00:00:15.514
+Three different releases.
+
+00:00:15.534 --> 00:00:18.932
+And Sam's already watching another install crawl by.
+
+00:00:20.134 --> 00:00:21.405
+Jay notices.
+
+00:00:26.134 --> 00:00:28.509
+Sam asks her agent to set up Twiggle.
+
+00:00:31.534 --> 00:00:32.727
+One message.
+
+00:00:32.747 --> 00:00:34.619
+Three separate pull requests.
+
+00:00:34.639 --> 00:00:36.201
+And Sam keeps working.
+
+00:00:37.534 --> 00:00:40.374
+Sure, your agent can already create worktrees.
+
+00:00:40.394 --> 00:00:42.974
+But who remembers what's installed in each one?
+
+00:00:43.014 --> 00:00:45.691
+Twiggle keeps track, across all your agents.
+
+00:00:45.711 --> 00:00:50.263
+Here, it starts with an empty pool, and gives each job its own workspace.
+
+00:00:51.534 --> 00:00:54.331
+While the tests run, Sam finishes the kiosk.
+
+00:00:56.134 --> 00:00:57.693
+Checkout can ship now.
+
+00:00:57.713 --> 00:00:59.540
+Mobile gets its own review.
+
+00:00:59.560 --> 00:01:01.374
+The campaign stays in draft.
+
+00:01:02.934 --> 00:01:04.655
+Two workspaces are free.
+
+00:01:04.675 --> 00:01:07.843
+The third still has a private file with a staging key.
+
+00:01:07.863 --> 00:01:11.034
+Reusing that folder could hand the key to the next task.
+
+00:01:12.034 --> 00:01:13.850
+Twiggle holds the workspace.
+
+00:01:13.870 --> 00:01:16.526
+Sam approves a private backup for that file.
+
+00:01:16.546 --> 00:01:18.133
+Now it's safe to release.
+
+00:01:19.634 --> 00:01:21.925
+And then, one more request from mobile.
+
+00:01:25.034 --> 00:01:26.943
+Three workspaces are available.
+
+00:01:26.963 --> 00:01:30.821
+Only one already has the packages for the mobile API.
+
+00:01:30.841 --> 00:01:33.689
+Twiggle checks the lockfile and the local setup.
+
+00:01:33.709 --> 00:01:36.328
+It's a match. New branch, straight to tests.
+
+00:01:37.634 --> 00:01:39.452
+The fix is ready for review.
+
+00:01:39.472 --> 00:01:41.719
+Nobody had to run another install.
+
+00:01:42.834 --> 00:01:44.456
+Give your agents the work.
+
+00:01:44.476 --> 00:01:46.616
+Let Twiggle handle the workspaces.
+
+00:01:46.636 --> 00:01:48.772
+Try it on your next pull request.

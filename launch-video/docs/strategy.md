@@ -1,51 +1,44 @@
 # Strategy
 
-## What Twiggle does
+## The message
 
-Twiggle gives each coding-agent task its own Git worktree: a separate folder
-on its own branch. The developer's own checkout stays as they left it.
-Finished folders return to a pool, so a later task can reuse the folder and
-its installed dependencies.
+Give your agents the work. Let Twiggle handle the workspaces.
 
-Agents reach it three ways, and any one is enough:
-
-- **MCP:** `twiggle mcp` serves seven tools to any MCP client.
-- **Skill and instructions:** `twiggle setup` links the skill and adds a rule
-  to the agent's personal instructions.
-- **Plain commands:** any agent that can run a shell command can call
-  `twiggle acquire BRANCH --owner LABEL`, `run`, `release`.
-
-The videos never name a specific agent product. They say "your coding agent"
-and show the MCP and shell routes, which work the same for every agent.
+Any coding agent can create a Git worktree. What it doesn't do is keep track
+of them: which folder has which packages installed, which one still holds a
+secret, which one is free. Twiggle does that across every agent a developer
+uses, so parallel tasks start fast and finish clean.
 
 ## Who it's for
 
-Developers who already hand work to a coding agent on a real project and want
-more than one task in flight without stashing, recloning or reinstalling.
+Developers who already hand work to a coding agent on a real project, and get
+more requests than they can work through one at a time.
 
-## Two videos
+## The film
 
-- **Product demo (about 5 minutes, 14 chapters).** A story, told as a sales
-  pitch: Sam, mid-feature, gets three bug reports at once. The old way
-  (stash, branch, reinstall, test, switch back) works but costs her the
-  afternoon. Her friend Jordan points her to Twiggle and answers the obvious
-  question, "my agent can already make worktrees", by showing what plain
-  worktrees miss: no dependencies, port clashes, folders that pile up, secrets
-  that leak along. Sam sets Twiggle up with one message, three agents fix the
-  three bugs in their own workspaces (two by shell, one by MCP), and she keeps
-  building her badge. One release is refused because an ignored `.env` holds a
-  token; the video explains why that matters and shows the fix (a private
-  backup). The next request gets a released, already-installed workspace.
-- **Launch cut (about 60 seconds).** The same story in eight beats, ending on
-  the call to action.
+One story, about 110 seconds, told as a sales pitch:
 
-## Rules the videos follow
+1. **The squeeze.** Sam is mid-feature. Three unrelated requests arrive, and
+   each would mean another install.
+2. **The tip.** A friend notices and suggests Twiggle. Setup is one message to
+   her agent (skill connected, MCP also supported).
+3. **Why not plain worktrees?** "Sure, your agent can already create
+   worktrees. But who remembers what's installed in each one?" The dashboard
+   answers: an empty pool, then one workspace per job, while Sam keeps working.
+4. **Safe release.** One workspace holds an ignored `.env` with a staging key.
+   Twiggle pauses the release so the key can't reach the next task, and Sam
+   approves a private backup.
+5. **The payoff.** The next request reuses the workspace whose lockfile and
+   setup already match. No install; straight to tests.
+6. **Call to action.** `$ twiggle demo`, try it locally after installation.
 
-- Every command and every line of output on screen comes from one recorded
-  run (`recording/walkthrough.py`). Where output is shortened, the cut is
-  marked with ⋮. Nothing is typed in by hand.
-- No metrics, customer counts, quotes or performance claims.
-- The voice is a real person (you), recorded per cue. The video is timed to
-  the recording.
-- One closing line and a call to action; otherwise the screen is the product.
-- No benchmarks or timings on screen, even ones the recording printed.
+## Rules the film follows
+
+- Every product behaviour on screen is one Twiggle has: per-task worktrees,
+  the `twiggle ui` dashboard, release refusing unreviewed ignored files,
+  `twiggle sensitive set` for a private backup, reuse matched on lockfile,
+  Node environment and installed modules, `twiggle demo`.
+- No specific agent product is named. "Your agent", with the skill and MCP
+  routes, works the same for every agent.
+- No benchmarks, timings, metrics, customer counts or quotes.
+- Original artwork and music; the narration is synthesized locally.

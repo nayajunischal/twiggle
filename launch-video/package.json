@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "studio": "remotion studio",
-    "data": "node scripts/walkthrough-data.mjs",
-    "render:walkthrough": "npm run data && remotion render Walkthrough out/twiggle-walkthrough-1920x1080.mp4",
-    "render:launch": "npm run data && remotion render Launch out/twiggle-launch-1920x1080.mp4",
-    "render": "npm run render:walkthrough && npm run render:launch && npm run master",
+    "voice": "python3 voiceover/synth.py",
+    "data": "node scripts/film-data.mjs",
+    "music": "python3 music/compose.py",
+    "render": "npm run data && remotion render Film out/twiggle-the-next-task.mp4 && npm run master",
     "master": "bash scripts/master-audio.sh",
     "typecheck": "tsc --noEmit"
   },

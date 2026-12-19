@@ -1,11 +1,11 @@
-"""Compose the launch cut's original music bed.
+"""Compose the film's original music bed.
 
-    python compose.py
+    python music/compose.py
 
 Everything here is synthesized from sine waves and noise, so the audio is
-original to this project with no third-party samples. Writes to
-../public/audio/: music.wav (62 s, 90 BPM, D major, quiet problem section
-that opens up around 12 s).
+original to this project with no third-party samples. Writes
+public/film/music.ogg (90 BPM, D major): a quiet problem section that opens
+up when Sam sets up Twiggle, as long as src/film/timing.json says the film is.
 """
 
 import json
@@ -21,8 +21,7 @@ RATE = 44100
 BPM = 90
 BEAT = 60 / BPM
 BAR = 4 * BEAT
-LENGTH = 62.0
-OUT = Path(__file__).resolve().parent.parent / "public" / "audio"
+ROOT = Path(__file__).resolve().parent.parent
 rng = np.random.default_rng(7)
 
 
@@ -74,10 +73,10 @@ CHORDS = [
     (43, [59, 62, 66, 71, 74]),
     (45, [57, 62, 64, 66, 69]),
 ]
-LIFT = 12.0  # seconds: the product appears; the arrangement opens up
 
 
-def compose(length=LENGTH, lift=LIFT):
+def compose(length, lift):
+    """`length` seconds of music; the arrangement opens up at `lift`."""
     track = np.zeros((int(length * RATE), 2))
     bars = int(length // BAR) + 1
     for b in range(bars):
@@ -108,16 +107,15 @@ def compose(length=LENGTH, lift=LIFT):
 
 
 if __name__ == "__main__":
-    OUT.mkdir(parents=True, exist_ok=True)
-    sf.write(OUT / "music.wav", compose(), RATE)
-    # The demo's bed is as long as the walkthrough and opens up when Twiggle
-    # enters the story (the "A tip from a friend" chapter).
-    timing = json.loads((OUT.parent.parent / "src" / "walkthrough" / "timings.json").read_text())["walkthrough"]
-    tip = next(ch["start"] for ch in timing["chapters"] if ch["title"] == "A tip from a friend")
-    # Compressed with FFmpeg: a five-minute WAV is too large to keep in Git.
+    # The film's bed is as long as the film and opens up when Twiggle is set up.
+    timing = json.loads((ROOT / "src" / "film" / "timing.json").read_text())
+    lift = next(b["start"] for b in timing["beats"] if b["id"] == "setup")
+    film = ROOT / "public" / "film"
+    film.mkdir(parents=True, exist_ok=True)
+    # Compressed with FFmpeg: a long WAV is too large to keep in Git.
     with tempfile.TemporaryDirectory() as tmp:
-        wav = Path(tmp) / "demo.wav"
-        sf.write(wav, compose(timing["total"] + 1, tip), RATE)
+        wav = Path(tmp) / "film.wav"
+        sf.write(wav, compose(timing["total"] + 1, lift), RATE)
         subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(wav), "-c:a", "libvorbis", "-q:a", "5",
-                        str(OUT / "music-demo.ogg")], check=True)
-    print("wrote", sorted(p.name for p in OUT.glob("*.wav")))
+                        str(film / "music.ogg")], check=True)
+    print("wrote", film / "music.ogg")
