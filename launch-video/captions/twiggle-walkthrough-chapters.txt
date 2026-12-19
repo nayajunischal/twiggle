@@ -1,16 +1,14 @@
-0:00 What Twiggle does
-0:32 Install
-1:13 Try the demo
-1:32 Connect your agent
-2:16 Turn it on for a project
-2:38 Your first task
-3:29 Several tasks at once
-3:54 Watch everything
-4:27 Preview a task
-4:58 Finish and review
-5:21 Reuse
-5:38 Databases and app settings
-6:02 Private files and build output
-6:32 Capacity
-6:42 Lost chats
-7:00 Clean up
+0:00 Meet Sam
+0:11 Three bugs land at once
+0:31 The old way
+0:52 A tip from a friend
+1:05 Why not a plain worktree?
+1:44 Set up in one message
+2:03 Three bugs, three workspaces
+2:35 Sam never stopped
+2:54 Preview and release
+3:14 Why was it blocked?
+3:51 Ship it
+4:08 The next request
+4:31 Built for real projects
+4:48 Twiggle

@@ -1,14 +1,27 @@
-# Twiggle walkthrough and launch cut
+# Twiggle product demo and launch cut
 
 A Remotion project, separate from Twiggle itself, that renders two videos from
 one real, recorded Twiggle run. Nothing here changes how Twiggle works.
 
 | Output | Composition | Size | Length |
 | --- | --- | --- | --- |
-| Step-by-step walkthrough, 16 chapters | `Walkthrough` | 1920×1080, 30 fps | about 7 min |
+| Story-driven product demo, 14 chapters | `Walkthrough` | 1920×1080, 30 fps | about 5 min |
 | Launch cut | `Launch` | 1920×1080, 30 fps | about 60 s |
 
 Lengths follow your voice recording; until you record, they use estimates.
+
+**The story.** Sam is halfway through a feature when three bugs land in the
+team chat at once. Fixing them the old way means stashing, reinstalling and
+switching back, three times. Her friend Jordan suggests Twiggle. She sets it
+up with one message to her coding agent, hands each bug to its own agent in
+its own workspace, and keeps working on her feature. One release is refused
+because of a secret `.env` file; the video shows why, and how Twiggle backs
+it up privately. The fixes merge, and the next request gets a workspace that
+is already prepared, with no install.
+
+Every command, output, screen and screenshot is from one real recorded run.
+The team chat is drawn by the video (its messages are the story's script),
+but every command an agent runs in it is a recorded step.
 
 Docs: [strategy](docs/strategy.md) · [recording script](docs/recording-script.md).
 Captions (SRT and WebVTT) and YouTube chapter markers are in [`captions/`](captions).
@@ -16,7 +29,7 @@ Captions (SRT and WebVTT) and YouTube chapter markers are in [`captions/`](capti
 ## Record your voice
 
 1. Open [docs/recording-script.md](docs/recording-script.md). Each row is one
-   file to record, named by its cue ID (`c06c.wav`, `L04.wav`).
+   file to record, named by its cue ID (`s06c.wav`, `L04.wav`).
 2. Put the WAVs in `public/voice/`.
 3. Run `npm run data`, then `npm run render`.
 
@@ -35,12 +48,14 @@ cd launch-video
 npm ci
 
 # 1. Record: installs Twiggle from GitHub into a disposable home folder, builds
-#    a copy of examples/finch with one visible bug, and runs every step.
+#    a copy of examples/finch with three planted bugs, and runs every step:
+#    the manual fix, plain git worktrees, then the Twiggle story.
 #    DEMO_HOME is wiped and recreated. pyte draws the terminal screen captures.
 python3 -m venv .venv && .venv/bin/pip install pyte numpy scipy soundfile
 PYTE_PYTHON=.venv/bin/python DEMO_HOME=/home/sam python3 recording/walkthrough.py
 
-# 2. Music bed for the launch cut, synthesized from scratch.
+# 2. Music beds (launch cut, and the demo's full-length bed), synthesized from
+#    scratch. Run after `npm run data` so the demo bed matches its length.
 .venv/bin/python music/compose.py
 
 # 3. Timings, captions, recording script; then preview and render.
@@ -66,14 +81,19 @@ Shell: `REMOTION_BROWSER=/path/to/chrome-headless-shell npm run render`.
 - **`scripts/walkthrough-data.mjs`** times every cue (from `public/voice/`
   or an estimate), and writes `src/walkthrough/timings.json`, the captions,
   chapter markers and `docs/recording-script.md`.
-- **`src/walkthrough/`** draws it: a terminal that types the recorded
-  commands, a panel for what your agent did, dashboard captures, and
-  highlights on the lines that matter.
+- **`src/walkthrough/`** draws it: a team chat with channels and direct
+  messages, three agent lanes side by side, a terminal that types the
+  recorded commands, a comparison table, the blocked-release diagram,
+  dashboard captures and browser screenshots. Scenes cross-fade; chat history
+  carries over between chapters; music ducks under the voice.
 
 ## Things to change
 
 - **Words:** edit `say` in `voiceover/walkthrough.json`, then `npm run data`.
-- **What a cue shows:** its `items`. `show` trims output (`head:N`, `tail:N`,
+- **What a cue shows:** its `view` (`chat`, `lanes`, `term`, `compare`,
+  `explain`, `screen`, `browser`, `title`) and its `items`: `msg` for a chat
+  message, `say` for Sam's request to an agent, `run`/`mcp` for a recorded
+  command or MCP call shown as the agent's reply, `lane` for which agent. `show` trims output (`head:N`, `tail:N`,
   `grep:REGEX`, `keys:a,b`), and every trim is marked ⋮ on screen. `hl`
   highlights lines by regex.
 - **Pacing without a recording:** `WORDS_PER_SECOND` and the gaps at the top

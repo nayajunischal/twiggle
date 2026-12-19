@@ -1,0 +1,30 @@
+{
+ "server": {
+  "name": "twiggle",
+  "version": "1"
+ },
+ "tools": [
+  "twiggle_acquire",
+  "twiggle_check",
+  "twiggle_run",
+  "twiggle_release",
+  "twiggle_list",
+  "twiggle_status",
+  "twiggle_preflight"
+ ],
+ "calls": [
+  {
+   "tool": "twiggle_release",
+   "arguments": {
+    "receipt": "‹receipt›"
+   },
+   "error": false,
+   "result": {
+    "action": "released",
+    "id": "f8d39c8e16ac8cd7",
+    "branch": "task/order-notes",
+    "commit": "361c0730207965b60e9111dadafce1bfac78fa69"
+   }
+  }
+ ]
+}

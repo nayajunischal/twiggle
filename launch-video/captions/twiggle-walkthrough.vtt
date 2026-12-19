@@ -1,271 +1,244 @@
 WEBVTT
 
-00:00:00.850 --> 00:00:10.665
-When two coding agents work in one folder, they edit the same files, switch the same branch, and fight over the same dev server port.
+00:00:00.850 --> 00:00:01.453
+Meet Sam.
 
-00:00:11.415 --> 00:00:17.436
-Twiggle gives every task its own Git worktree: a separate folder on its own branch.
+00:00:01.503 --> 00:00:06.313
+She's building a rush badge for Finch, her team's coffee-order app.
 
-00:00:17.486 --> 00:00:21.196
-Your main checkout stays exactly as you left it.
+00:00:06.363 --> 00:00:09.827
+It's half done, and nothing is committed yet.
 
-00:00:21.946 --> 00:00:25.062
-This video covers all of it, step by step.
+00:00:11.477 --> 00:00:13.985
+Then the shop floor starts posting.
 
-00:00:25.112 --> 00:00:31.342
-Install, connect your agent, run tasks side by side, preview them, and clean up.
+00:00:14.735 --> 00:00:16.748
+Iced drinks show a hot cup.
 
-00:00:32.992 --> 00:00:35.444
-Twiggle is one command-line tool.
+00:00:16.798 --> 00:00:20.285
+Order notes have vanished from the tickets.
 
-00:00:35.494 --> 00:00:40.850
-You need Git 2.35 or newer, Python 3.9 or newer, and macOS or Linux.
+00:00:21.035 --> 00:00:26.020
+And the counter can't take an order for anyone with a long name.
 
-00:00:41.600 --> 00:00:51.031
-Clone the repository, link the twiggle command into a folder on your PATH, and add that folder to PATH if it isn't there yet.
+00:00:26.070 --> 00:00:30.046
+Three bugs, in three different parts of the app.
 
-00:00:51.781 --> 00:00:54.178
-Now type twiggle on its own.
+00:00:31.696 --> 00:00:35.442
+Fixing them the usual way means parking her work.
 
-00:00:54.228 --> 00:00:56.189
-You get a small picker.
+00:00:35.492 --> 00:00:36.139
+Stash it.
 
-00:00:56.239 --> 00:01:02.296
-Each action shows the command it runs, so you learn them as you go.
+00:00:36.189 --> 00:00:37.223
+Make a branch.
 
-00:01:03.046 --> 00:01:05.276
-Prefer not to do it yourself?
+00:00:37.273 --> 00:00:39.100
+Reinstall everything.
 
-00:01:05.326 --> 00:01:12.442
-Paste the setup prompt from the README into your agent, and it runs these steps for you.
+00:00:39.850 --> 00:00:43.124
+Fix, test, commit, switch back, unstash.
 
-00:01:14.092 --> 00:01:17.348
-Before you touch your own code, run twiggle demo.
+00:00:43.174 --> 00:00:46.281
+Then do it all again for the next bug.
 
-00:01:17.398 --> 00:01:23.873
-It builds a throwaway repository, runs two tasks through one workspace, and deletes it again.
+00:00:46.331 --> 00:00:48.442
+And the one after that.
 
-00:01:24.623 --> 00:01:28.365
-No agent and no account are needed for this.
+00:00:49.192 --> 00:00:50.931
+There goes the afternoon.
 
-00:01:28.415 --> 00:01:30.942
-It just shows you the idea.
+00:00:53.042 --> 00:00:56.704
+Her friend Jordan sees the message, and jumps in.
 
-00:01:32.592 --> 00:01:34.921
-Next, connect your coding agent.
+00:00:57.454 --> 00:00:58.445
+Fair question.
 
-00:01:34.971 --> 00:01:40.450
-There are three ways in, and you only need the one your agent supports.
+00:00:58.495 --> 00:01:02.758
+Coding agents can already make Git worktrees on their own.
 
-00:01:41.200 --> 00:01:45.054
-If your agent supports MCP, add Twiggle as a server.
+00:01:02.808 --> 00:01:04.123
+So why Twiggle?
 
-00:01:45.104 --> 00:01:49.058
-The command is twiggle mcp, run from your project.
+00:01:05.773 --> 00:01:08.459
+A plain worktree is an empty checkout.
 
-00:01:49.808 --> 00:01:55.392
-Your agent then has seven tools: acquire, check, run, release, list, status and preflight.
+00:01:08.509 --> 00:01:12.092
+No dependencies, so the tests can't even start.
 
-00:01:56.142 --> 00:02:01.212
-If your agent reads skills and personal instructions, run twiggle setup once.
+00:01:12.842 --> 00:01:16.119
+So every agent reinstalls everything, in every folder.
 
-00:02:01.262 --> 00:02:03.007
-Then twiggle setup --check.
+00:01:16.892 --> 00:01:22.862
+And the moment two of them start the app, they fight over the same port.
 
-00:02:03.057 --> 00:02:05.119
-Every line should say Ready.
+00:01:23.612 --> 00:01:27.213
+Nobody tracks which folder belongs to which agent.
 
-00:02:05.869 --> 00:02:14.915
-And any agent that can run a shell command can call the CLI directly. twiggle acquire, a branch name, and an owner label.
+00:01:27.263 --> 00:01:28.777
+They just pile up.
 
-00:02:16.565 --> 00:02:20.813
-Open a terminal in your project and run twiggle enable.
+00:01:29.527 --> 00:01:32.698
+Twiggle turns worktrees into a managed pool.
 
-00:02:20.863 --> 00:02:24.955
-It only sets a flag in this clone's local Git config.
+00:01:32.748 --> 00:01:35.699
+Workspaces come prepared, and get reused.
 
-00:02:25.005 --> 00:02:27.081
-No tracked file changes.
+00:01:35.749 --> 00:01:38.042
+Every preview gets its own port.
 
-00:02:27.831 --> 00:02:29.799
-twiggle status shows the pool.
+00:01:38.092 --> 00:01:40.165
+Every workspace has an owner.
 
-00:02:29.849 --> 00:02:36.842
-Zero of eight worktrees in use, zero of three live previews, and your main checkout marked protected.
+00:01:40.215 --> 00:01:43.050
+And your own checkout is off limits.
 
-00:02:38.492 --> 00:02:41.177
-This is Finch, a small coffee-order app.
+00:01:44.700 --> 00:01:48.612
+So Sam pastes one setup prompt into her coding agent.
 
-00:02:41.227 --> 00:02:46.350
-My own unfinished change to the stylesheet is still uncommitted in main.
+00:01:48.662 --> 00:01:52.050
+It installs Twiggle and turns it on for Finch.
 
-00:02:47.100 --> 00:02:49.533
-Iced orders show a hot cup.
+00:01:52.100 --> 00:01:55.215
+Nothing in the project's files changes.
 
-00:02:49.583 --> 00:02:53.211
-I ask my agent to fix it in plain words.
+00:01:55.965 --> 00:02:02.319
+It works with the coding agent you already use, through MCP, its skill, or plain commands.
 
-00:02:53.261 --> 00:02:57.231
-I don't mention Twiggle or pick a branch.
+00:02:03.969 --> 00:02:10.323
+Now she hands each bug to its own agent, and gets straight back to her badge.
 
-00:02:57.981 --> 00:03:00.283
-The agent reserves a workspace.
+00:02:11.073 --> 00:02:17.427
+Each agent asks Twiggle for a workspace, and gets its own branch, in its own folder.
 
-00:03:00.333 --> 00:03:06.223
-It gets a new branch, task iced cup, in its own folder outside my checkout.
+00:02:18.177 --> 00:02:19.858
+Dependencies get installed once.
 
-00:03:06.973 --> 00:03:13.712
-It installs dependencies with twiggle deps, so the install is recorded and later tasks can reuse it.
+00:02:19.908 --> 00:02:24.112
+The next workspace restores them, instead of downloading everything again.
 
-00:03:14.462 --> 00:03:19.218
-It makes the fix in that folder and runs the tests there.
+00:02:24.862 --> 00:02:28.523
+Three fixes, side by side, in three separate folders.
 
-00:03:19.268 --> 00:03:20.396
-Three pass.
+00:02:30.012 --> 00:02:32.487
+Each one runs its own tests.
 
-00:03:21.146 --> 00:03:24.684
-Back in main, git status is exactly what it was.
+00:02:32.537 --> 00:02:33.638
+All green.
 
-00:03:24.734 --> 00:03:27.850
-My unfinished change was never touched.
+00:02:36.062 --> 00:02:36.630
+And Sam?
 
-00:03:29.500 --> 00:03:30.937
-Now send more work.
+00:02:36.680 --> 00:02:38.564
+Her checkout never moved.
 
-00:03:30.987 --> 00:03:36.588
-Here a second agent connects over MCP and asks for its own workspace.
+00:02:38.614 --> 00:02:42.431
+Same branch, same change, right where she left it.
 
-00:03:37.338 --> 00:03:40.304
-It installs and tests through twiggle run.
+00:02:42.481 --> 00:02:45.388
+She finishes the badge and commits.
 
-00:03:40.354 --> 00:03:45.581
-The receipt it got back is the only thing that unlocks that workspace.
+00:02:46.138 --> 00:02:52.877
+One look at the Twiggle dashboard shows every task, who owns it, and what state it's in.
 
-00:03:46.331 --> 00:03:53.454
-A third agent reserves one more. twiggle status lists every task, its owner, its branch, and its folder.
+00:02:54.527 --> 00:02:58.431
+Any fix can run live, each on its own port.
 
-00:03:55.104 --> 00:04:01.458
-In your project, twiggle on its own now shows a live summary: four worktrees, three reserved.
+00:02:58.481 --> 00:02:59.692
+No clashes.
 
-00:04:02.208 --> 00:04:04.703
-For the full view, run twiggle ui.
+00:03:00.442 --> 00:03:01.735
+Here's the bug.
 
-00:04:04.753 --> 00:04:09.296
-Worktrees lists every branch, who holds it, and its state.
+00:03:01.785 --> 00:03:03.685
+And here's the fix.
 
-00:04:10.046 --> 00:04:16.785
-Press Enter on a task to see its folder, its slot, and what's already prepared in it.
+00:03:04.492 --> 00:03:04.801
+Done.
 
-00:04:17.535 --> 00:04:24.147
-Press 2 for Activity: CPU, memory, free disk, and how often folders and installs were reused.
+00:03:04.851 --> 00:03:08.249
+The agents commit, and release their workspaces.
 
-00:04:24.197 --> 00:04:26.546
-Press w to keep it refreshing.
+00:03:08.299 --> 00:03:10.332
+The branches stay for review.
 
-00:04:28.196 --> 00:04:36.473
-To see a task running, start it as a live command. twiggle run --live, the lease, then your usual start command.
+00:03:10.382 --> 00:03:12.665
+But one release gets refused.
 
-00:04:37.223 --> 00:04:42.093
-Every preview gets its own port, so several can run side by side.
+00:03:14.315 --> 00:03:21.167
+While testing, the long-names agent left a .env file in its workspace, with a token in it.
 
-00:04:42.143 --> 00:04:44.312
-Status shows each address.
+00:03:21.217 --> 00:03:25.635
+Git ignores the file, so no commit would ever catch it.
 
-00:04:45.062 --> 00:04:49.019
-Here's main, still showing the hot cup on iced orders.
+00:03:26.385 --> 00:03:33.117
+If that folder went back to the pool as it is, the next agent would inherit the token.
 
-00:04:49.069 --> 00:04:52.535
-And here's the task's preview, with the fix.
+00:03:33.167 --> 00:03:37.704
+So Twiggle stops the release, and names the exact file.
 
-00:04:53.285 --> 00:04:56.946
-twiggle stop ends the preview and frees its slot.
+00:03:38.454 --> 00:03:40.269
+Sam approves that one path.
 
-00:04:58.596 --> 00:05:04.565
-When the work is done, the agent commits on its branch and releases the workspace.
+00:03:40.319 --> 00:03:49.773
+Now the release moves the file into a private backup outside the project, archives the build output, and hands back a clean workspace.
 
-00:05:05.315 --> 00:05:06.550
-The branch stays.
+00:03:51.423 --> 00:03:54.705
+Sam merges all three branches in one go.
 
-00:05:06.600 --> 00:05:11.635
-Review it like any other branch, and merge it when you're happy.
+00:03:54.755 --> 00:03:56.204
+The tests pass.
 
-00:05:12.385 --> 00:05:19.892
-The folder goes back to the pool, ready for the next task, with its installed dependencies still in place.
+00:03:56.954 --> 00:03:59.510
+Iced cups, order notes, long names.
 
-00:05:21.542 --> 00:05:27.127
-The next task picks up that prepared folder instead of creating a new one.
+00:03:59.560 --> 00:04:02.888
+All fixed, and her badge got finished too.
 
-00:05:27.877 --> 00:05:30.065
-Its dependencies are reused too.
+00:04:03.638 --> 00:04:07.300
+Back on the floor, the team has its fixes.
 
-00:05:30.115 --> 00:05:31.504
-No fresh install.
+00:04:08.950 --> 00:04:11.458
+Then the next request comes in.
 
-00:05:32.254 --> 00:05:37.069
-Expecting a batch of tasks? twiggle prewarm prepares folders ahead of time.
+00:04:12.208 --> 00:04:15.017
+This time the agent doesn't start from zero.
 
-00:05:38.719 --> 00:05:41.388
-Does your app need Postgres or Redis?
+00:04:15.067 --> 00:04:19.296
+Twiggle hands it a released workspace that's already prepared.
 
-00:05:41.438 --> 00:05:43.814
-Add --services to a live command.
+00:04:20.046 --> 00:04:23.761
+The dependencies are already there, and checked unchanged.
 
-00:05:43.864 --> 00:05:51.927
-Twiggle starts a shared engine in your local Docker, and each launch gets its own login and empty database.
+00:04:23.811 --> 00:04:26.487
+Nothing to download, nothing to reinstall.
 
-00:05:52.677 --> 00:05:56.234
-The command reads TWIGGLE_POSTGRES_URL and TWIGGLE_REDIS_URL.
+00:04:26.537 --> 00:04:30.177
+It owns a ready workspace, and gets straight to work.
 
-00:05:56.284 --> 00:06:00.919
-If your app uses its own variable names, map them once with twiggle routes.
+00:04:31.827 --> 00:04:33.408
+Need Postgres or Redis?
 
-00:06:02.569 --> 00:06:08.839
-Twiggle won't hand a folder to the next task while it holds an ignored .env file.
+00:04:33.458 --> 00:04:39.685
+Every live preview gets its own login and empty database, on one shared local engine.
 
-00:06:08.889 --> 00:06:11.196
-Release stops and says why.
+00:04:40.435 --> 00:04:43.669
+Did a chat close in the middle of a task?
 
-00:06:11.946 --> 00:06:15.795
-Approve that exact path once with twiggle sensitive set.
+00:04:43.719 --> 00:04:47.523
+Recover its workspace from your own terminal.
 
-00:06:15.845 --> 00:06:19.804
-The next release moves the file into a private backup.
+00:04:49.173 --> 00:04:49.729
+Twiggle.
 
-00:06:20.554 --> 00:06:31.523
-Ignored build folders, like dist, build or coverage, are archived on release too, so the next task starts clean. sensitive list and outputs list show what was kept.
+00:04:49.779 --> 00:04:52.533
+Your agents get their own workspaces.
 
-00:06:33.173 --> 00:06:38.414
-By default each project keeps up to eight worktrees and three live previews.
+00:04:52.583 --> 00:04:53.919
+You keep yours.
 
-00:06:38.464 --> 00:06:41.031
-Change either one with git config.
+00:04:54.669 --> 00:04:56.632
+It's free and open source.
 
-00:06:42.681 --> 00:06:50.188
-If a chat closes and leaves a task reserved, run twiggle recover with the branch, in your own terminal.
-
-00:06:50.938 --> 00:06:52.536
-It shows who held it.
-
-00:06:52.586 --> 00:06:57.791
-Close anything still writing there, then type the owner to confirm.
-
-00:06:57.841 --> 00:06:59.531
-The branch is kept.
-
-00:07:01.181 --> 00:07:05.077
-twiggle gc previews which idle folders can be removed.
-
-00:07:05.127 --> 00:07:07.885
-Run it with --apply to remove them.
-
-00:07:08.635 --> 00:07:12.211
-To stop using Twiggle in a project, run twiggle disable.
-
-00:07:12.261 --> 00:07:18.031
-Tasks already running can still finish. twiggle setup --remove undoes the agent setup.
-
-00:07:18.781 --> 00:07:19.808
-That's everything.
-
-00:07:19.858 --> 00:07:23.946
-Twiggle is open source, on GitHub at nayajunischal slash twiggle.
+00:04:56.682 --> 00:05:01.373
+Paste one prompt into your coding agent, and try it today.

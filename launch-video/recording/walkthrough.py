@@ -1,8 +1,9 @@
-"""Record every step of the Twiggle walkthrough from a real run.
+"""Record every command in the Twiggle product demo from a real run.
 
-Installs Twiggle from GitHub into a disposable home folder, builds a copy of
-examples/finch with one visible bug, and then runs each command the video
-shows, in order, the way a person or a coding agent would. Agents appear
+Builds a copy of examples/finch with three independent bugs and Sam's
+unfinished feature, then runs each command the video shows, in order: the
+manual fix, a bare `git worktree`, and Twiggle installed and used by coding
+agents, the way a person or an agent would. Agents appear
 only through generic routes: the MCP server (driven by mcp_client.py, the
 same JSON-RPC any MCP client sends) and plain CLI commands with an owner
 label. No agent-specific setup runs.
@@ -10,8 +11,8 @@ label. No agent-specific setup runs.
     python3 launch-video/recording/walkthrough.py
 
 Writes launch-video/public/walkthrough/: steps.json (command, output and
-exit code of every step), screen captures of the picker, dashboard and
-recovery prompt as JSON, and two browser screenshots.
+exit code of every step), MCP sessions, screen captures of the dashboard and
+recovery prompt as JSON, and browser screenshots.
 
 DEMO_HOME (default /home/sam) is deleted and recreated. Commands run with a
 clean environment, so no session variable from the calling agent leaks in.
@@ -20,6 +21,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -113,167 +115,224 @@ class Screen:
         subprocess.run(["tmux", "-L", "walk", "kill-server"], capture_output=True)
 
 
+RECEIPTS = HOME / ".mcp-receipts.json"  # The client's own memory, outside the project.
+
+
 def mcp(script, name):
     """Drive `twiggle mcp` as an MCP client would; returns the logged calls."""
     plan = OUT / f".{name}-plan.json"
     plan.write_text(json.dumps(script))
-    subprocess.run([sys.executable, "-I", str(REC / "mcp_client.py"), str(plan), str(OUT / f"{name}.json")],
-                   cwd=FINCH, env=ENV, check=True)
+    subprocess.run([sys.executable, "-I", str(REC / "mcp_client.py"), str(plan), str(OUT / f"{name}.json"),
+                    str(RECEIPTS)], cwd=FINCH, env=ENV, check=True)
     plan.unlink()
     return json.loads((OUT / f"{name}.json").read_text())
+
+
+def finch_url(log):
+    for _ in range(100):
+        m = re.search(r"http://127\.0\.0\.1:\d+", log.read_text())
+        if m:
+            return m.group(0)
+        time.sleep(0.2)
+    sys.exit(f"no URL in {log}:\n{log.read_text()}")
 
 
 # Git identity for the person in the video.
 sh('git config --global user.name "Sam Rivera" && git config --global user.email sam@finch.example'
    ' && git config --global init.defaultBranch main && git config --global advice.detachedHead false')
 
-# ── 02 Install ─────────────────────────────────────────────────────────────
-step("install.clone", f"git clone {REPO_URL} ~/.local/share/twiggle", cwd=HOME)
-step("install.link", "mkdir -p ~/.local/bin\n"
-     "ln -s ~/.local/share/twiggle/skills/twiggle/scripts/twiggle.py ~/.local/bin/twiggle", cwd=HOME)
-step("install.path", 'export PATH="$HOME/.local/bin:$PATH"', cwd=HOME)
-step("install.version", "twiggle --help | head -4", cwd=HOME)
-scr = Screen(HOME)
-scr.type("twiggle")
-scr.shot("picker-home")
-scr.keys("Escape")
-scr.close()
-
-# ── 03 Demo ────────────────────────────────────────────────────────────────
-step("demo", "twiggle demo", cwd=HOME)
-
-# Finch: a small coffee-order app with one visible bug (iced tickets show the
-# hot cup) and Sam's unfinished rush-badge styling left uncommitted in main.
+# Finch with three independent bugs, each in a different place:
+#   iced tickets show the hot cup        public/app.js (render)
+#   order notes vanish from tickets      public/app.js (a typo: ticket.notes)
+#   long customer names are refused      orders.js (name limit cut to 8)
 sh(f"git init -q '{FINCH}' && git -C '{ROOT}' archive HEAD:examples/finch | tar -x -C '{FINCH}'")
-sh("sed -i 's/card.className = ticket.style.toLowerCase();/card.className = \"hot\";/' public/app.js"
-   " && grep -q 'card.className = \"hot\";' public/app.js"
-   " && printf '.env\\ndist/\\n' >> .gitignore && git add . && git commit -qm 'Order rail with ticket cups'",
-   cwd=FINCH)
+BUGS = [("public/app.js", "card.className = ticket.style.toLowerCase();", 'card.className = "hot";'),
+        ("public/app.js", 'card.querySelector("p").textContent = ticket.note;',
+         'card.querySelector("p").textContent = ticket.notes;'),
+        ("orders.js", "name: z.string().trim().min(1).max(32),", "name: z.string().trim().min(1).max(8),")]
+for rel, good, bad in BUGS:
+    f = FINCH / rel
+    assert good in f.read_text(), (rel, good)
+    f.write_text(f.read_text().replace(good, bad))
+sh("printf '.env\\ndist/\\n' >> .gitignore && git add . && git commit -qm 'Order rail with ticket cups'", cwd=FINCH)
+
+
+def fix(path, n):
+    rel, good, bad = BUGS[n]
+    f = Path(path) / rel
+    f.write_text(f.read_text().replace(bad, good))
+
+
+# Sam's unfinished feature: a rush badge, uncommitted in her checkout.
 css = FINCH / "public/style.css"
 old = "article b { color: var(--accent); font-weight: bold; }"
 assert old in css.read_text()
 css.write_text(css.read_text().replace(old, old + "\narticle.rush { outline: 3px solid var(--accent); }"))
+step("sam.diff", "git diff")
+step("sam.status", "git status --short")
 
-# ── 05 Enable ──────────────────────────────────────────────────────────────
+# The bug in main, as the shift lead sees it.
+sh("npm ci --ignore-scripts --silent", cwd=FINCH)
+log = OUT / ".main.log"
+main = subprocess.Popen(["bash", "-c", "PORT=0 FINCH_DB=:memory: exec node server.js"], cwd=FINCH, env=ENV,
+                        stdout=open(log, "w"), stderr=subprocess.STDOUT)
+main_url = finch_url(log)
+subprocess.run(["node", str(REC / "browser.mjs"), main_url, str(OUT / "finch-main.png")], check=True)
+main.terminate()
+main.wait()
+log.unlink()
+shutil.rmtree(FINCH / "node_modules")
+
+# ── The manual route, for one of the three bugs ────────────────────────────
+step("manual.stash", "git stash")
+step("manual.branch", "git switch -c fix/iced-cup")
+step("manual.install", "npm ci")
+fix(FINCH, 0)
+step("manual.test", "npm test 2>&1 | tail -8")
+step("manual.commit", 'git commit -qam "Show the iced cup on iced tickets"')
+step("manual.back", "git switch main")
+step("manual.pop", "git stash pop")
+sh("git branch -qD fix/iced-cup && rm -rf node_modules && git status --short | grep -q style.css", cwd=FINCH)
+
+# ── What an agent gets from a bare `git worktree add` ──────────────────────
+step("bare.add", "git worktree add -q ../finch-iced -b agent/iced-cup")
+step("bare.test", "cd ../finch-iced && npm test 2>&1 | grep -m2 -E 'ERR_MODULE_NOT_FOUND|Cannot find'", expect=None)
+step("bare.add2", "git worktree add -q ../finch-notes -b agent/order-notes")
+step("bare.install", "cd ../finch-iced && npm ci\ncd ../finch-notes && npm ci")
+log1, log2 = OUT / ".bare1.log", OUT / ".bare2.log"
+s1 = subprocess.Popen(["bash", "-c", "exec npm start"], cwd=HOME / "Code/finch-iced", env=ENV,
+                      stdout=open(log1, "w"), stderr=subprocess.STDOUT, start_new_session=True)
+finch_url(log1)
+res = subprocess.run(["bash", "-c", "npm start 2>&1"], cwd=HOME / "Code/finch-notes", env=ENV,
+                     capture_output=True, text=True, timeout=60)
+clash = [line for line in res.stdout.splitlines() if "EADDRINUSE" in line][:1]
+assert clash, res.stdout
+steps["bare.start"] = {"cwd": "~/Code/finch-iced", "cmd": "npm start", "out": log1.read_text().rstrip("\n"), "code": None}
+steps["bare.clash"] = {"cwd": "~/Code/finch-notes", "cmd": "npm start", "out": "\n".join(clash), "code": res.returncode}
+os.killpg(s1.pid, signal.SIGTERM)  # npm and the node server it started
+s1.wait()
+log1.unlink()
+log2.unlink(missing_ok=True)
+step("bare.list", "git worktree list")
+sh("git worktree remove --force ../finch-iced && git worktree remove --force ../finch-notes"
+   " && git branch -qD agent/iced-cup agent/order-notes", cwd=FINCH)
+
+# ── Sam's agent installs Twiggle and turns it on ───────────────────────────
+step("install.clone", f"git clone -q {REPO_URL} ~/.local/share/twiggle", cwd=HOME)
+step("install.link", "mkdir -p ~/.local/bin && ln -s ~/.local/share/twiggle/skills/twiggle/scripts/twiggle.py"
+     " ~/.local/bin/twiggle", cwd=HOME)
 step("enable", "twiggle enable")
-step("status.empty", "twiggle status")
+step("status.empty", "twiggle status | head -4")
 
-# ── 06 First task: an agent that runs shell commands ───────────────────────
-step("main.status", "git status --short")
-A1 = {"OWNER": "agent:chat-1"}
-out = step("a1.acquire", 'twiggle acquire task/iced-cup --owner agent:chat-1 --task "fix the iced cup icon"')
-L1, W1 = field(out, "lease"), field(out, "path")
-E1 = {**A1, "LEASE": L1}
-step("a1.deps", "twiggle deps $LEASE", env=E1)
-sh("sed -i 's/card.className = \"hot\";/card.className = ticket.style.toLowerCase();/' public/app.js", cwd=W1)
-step("a1.diff", "git diff -U1", cwd=W1)
-step("a1.test", "twiggle run $LEASE -- npm test", env=E1)
-step("a1.commit", 'git commit -qam "Show the iced cup on iced tickets" && git log --oneline -1', cwd=W1)
-step("main.status.after", "git status --short")
+# ── Three bugs, three agents, three workspaces ─────────────────────────────
+out = step("a.acquire", 'twiggle acquire task/iced-cup --owner agent:iced-cup --task "fix the iced cup icon"')
+LA, WA = field(out, "lease"), field(out, "path")
+m = mcp([{"tool": "twiggle_acquire", "arguments": {"branch": "task/order-notes",
+                                                    "task": "show order notes on tickets"}}], "mcp-b1")
+WB = m["calls"][0]["result"]["path"]
+out = step("c.acquire", 'twiggle acquire task/long-names --owner agent:long-names --task "allow long customer names"')
+LC, WC = field(out, "lease"), field(out, "path")
+EA, EC = {"LEASE": LA}, {"LEASE": LC}
+step("a.deps", "twiggle deps $LEASE", env=EA)
+step("c.deps", "twiggle deps $LEASE", env=EC)
+mcp([{"tool": "twiggle_run", "arguments": {"receipt": "$receipt:task/order-notes",
+                                           "command": ["npm", "ci", "--ignore-scripts"], "prepare": True}}], "mcp-b2")
+fix(WA, 0)
+fix(WB, 1)
+fix(WC, 2)
+test = FINCH.joinpath("test/orders.test.js").read_text()
+anchor = 'assert.equal(newOrder.parse(ticket).name, "Bee");'
+Path(WC, "test/orders.test.js").write_text(test.replace(
+    anchor, anchor + '\n  assert.equal(newOrder.parse({ ...ticket, name: "Christopher Alexander" }).name,'
+    ' "Christopher Alexander");'))
+step("a.diff", "git diff -U0 | tail -2", cwd=WA)
+step("c.diff", "git diff -U0 | grep '^[-+] '", cwd=WC)
+step("a.test", "twiggle run $LEASE -- npm test", env=EA)
+step("c.test", "twiggle run $LEASE -- npm test", env=EC)
+mcp([{"tool": "twiggle_run", "arguments": {"receipt": "$receipt:task/order-notes",
+                                           "command": ["git", "diff", "-U0"]}},
+     {"tool": "twiggle_run", "arguments": {"receipt": "$receipt:task/order-notes", "command": ["npm", "test"]}},
+     {"tool": "twiggle_run", "arguments": {"receipt": "$receipt:task/order-notes",
+                                           "command": ["git", "commit", "-qam", "Show order notes on tickets"]}}],
+    "mcp-b3")
+step("a.commit", 'git commit -qam "Show the iced cup on iced tickets" && git log --oneline -1', cwd=WA)
+step("c.commit", 'git commit -qam "Accept customer names up to 32 characters" && git log --oneline -1', cwd=WC)
+step("status.three", "twiggle status | head -7")
 
-# ── 07 Parallel: an MCP agent and a second shell agent ─────────────────────
-m = mcp([{"tool": "twiggle_acquire", "arguments": {"branch": "task/order-history",
-                                                    "task": "add an order history page"}},
-         {"tool": "twiggle_run", "arguments": {"receipt": "$receipt:task/order-history",
-                                               "command": ["npm", "ci", "--ignore-scripts"], "prepare": True}},
-         {"tool": "twiggle_run", "arguments": {"receipt": "$receipt:task/order-history",
-                                               "command": ["npm", "test"]}},
-         {"tool": "twiggle_list", "arguments": {}}], "mcp-parallel")
-assert not any(c["error"] for c in m["calls"]), m
-out = step("a3.acquire", "twiggle acquire task/setup-docs --owner agent:chat-3 --cold")
-L3 = field(out, "lease")
-step("status.three", "twiggle status")
+# ── Sam never stopped ──────────────────────────────────────────────────────
+step("sam.status.after", "git status --short")
+css.write_text(css.read_text().replace(
+    "article.rush { outline: 3px solid var(--accent); }",
+    'article.rush { outline: 3px solid var(--accent); }\narticle.rush b::after { content: " · RUSH"; }'))
+step("sam.commit", 'git commit -qam "Add a rush badge to urgent tickets" && git log --oneline -1')
 
-# ── 08 Watch ───────────────────────────────────────────────────────────────
 scr = Screen(FINCH)
-scr.type("twiggle")
-scr.shot("picker-project")
-scr.keys("Escape")
 scr.type("twiggle ui", wait=2.5)
 scr.keys("1", wait=1.2)
 scr.shot("ui-worktrees")
-scr.keys("Down", wait=0.6)
-scr.keys("Enter", wait=1.2)
-scr.shot("ui-details")
-scr.keys("Escape", "2", wait=1.2)
-scr.shot("ui-activity")
 scr.keys("q")
 scr.close()
 
-# ── 09 Preview ─────────────────────────────────────────────────────────────
-live_log = OUT / ".live.log"
-live = subprocess.Popen(["bash", "-c", "twiggle run --live $LEASE -- npm start"], cwd=FINCH,
-                        env={**ENV, **E1}, stdout=open(live_log, "w"), stderr=subprocess.STDOUT)
-for _ in range(100):
-    if re.search(r"http://127\.0\.0\.1:\d+", live_log.read_text()):
-        break
-    time.sleep(0.2)
-task_url = re.search(r"http://127\.0\.0\.1:\d+", live_log.read_text()).group(0)
+# ── Previews: every task on its own port ───────────────────────────────────
+live = {}
+for name, lease in (("a", LA), ("c", LC)):
+    lg = OUT / f".live-{name}.log"
+    live[name] = (subprocess.Popen(["bash", "-c", "twiggle run --live $LEASE -- npm start"], cwd=FINCH,
+                                   env={**ENV, "LEASE": lease}, stdout=open(lg, "w"), stderr=subprocess.STDOUT), lg)
+urls = {k: finch_url(lg) for k, (_, lg) in live.items()}
 time.sleep(0.5)
-steps["a1.live"] = {"cwd": "~/Code/finch", "cmd": "twiggle run --live $LEASE -- npm start",
-                    "out": live_log.read_text().rstrip("\n"), "code": None}
+steps["a.live"] = {"cwd": "~/Code/finch", "cmd": "twiggle run --live $LEASE -- npm start",
+                   "out": live["a"][1].read_text().rstrip("\n"), "code": None}
 step("status.live", "twiggle status | head -7")
-# The bug in main, for comparison: a plain server in the primary checkout.
-sh("npm ci --ignore-scripts --silent", cwd=FINCH)
-main_log = OUT / ".main.log"
-main = subprocess.Popen(["bash", "-c", "PORT=0 FINCH_DB=:memory: exec node server.js"], cwd=FINCH, env=ENV,
-                        stdout=open(main_log, "w"), stderr=subprocess.STDOUT)
-for _ in range(100):
-    if re.search(r"http://127\.0\.0\.1:\d+", main_log.read_text()):
-        break
-    time.sleep(0.2)
-main_url = re.search(r"http://127\.0\.0\.1:\d+", main_log.read_text()).group(0)
-subprocess.run(["node", str(REC / "browser.mjs"), main_url, str(OUT / "finch-main.png"),
-                task_url, str(OUT / "finch-task.png")], check=True)
-main.terminate()
-main.wait()
-shutil.rmtree(FINCH / "node_modules")
-step("a1.stop", "twiggle stop $LEASE", env=E1)
-live.wait(timeout=30)
-live_log.unlink()
-main_log.unlink()
+subprocess.run(["node", str(REC / "browser.mjs"), urls["a"], str(OUT / "finch-task.png")], check=True)
+step("a.stop", "twiggle stop $LEASE", env=EA)
+step("c.stop", "twiggle stop $LEASE", env=EC)
+for proc, lg in live.values():
+    proc.wait(timeout=30)
+    lg.unlink()
 
-# ── 10 Finish and review ───────────────────────────────────────────────────
-step("a1.release", "twiggle release $LEASE", env=E1)
-step("review.log", "git log --oneline main..task/iced-cup")
-step("review.merge", "git merge --ff-only task/iced-cup")
-step("status.released", "twiggle status | head -8")
-
-# ── 11 Reuse ───────────────────────────────────────────────────────────────
-out = step("a4.acquire", 'twiggle acquire task/rush-badge --owner agent:chat-4 --task "style rush tickets"')
-L4, W4 = field(out, "lease"), field(out, "path")
-E4 = {"LEASE": L4}
-step("a4.deps", "twiggle deps $LEASE", env=E4)
-step("prewarm", "twiggle prewarm --count 2")
-
-# ── 12 Services and routes ─────────────────────────────────────────────────
-step("a4.services", "twiggle run --live --services postgres,redis $LEASE -- sh -c '\n"
-     '  psql "$TWIGGLE_POSTGRES_URL" -Atc "select current_user, current_database()"\n'
-     '  redis-cli -u "$TWIGGLE_REDIS_URL/0" set "$TWIGGLE_NAMESPACE:hello" world 2>/dev/null\'', env=E4)
-step("routes.set", "twiggle routes set local PORT=port FINCH_DB=sqlite")
-
-# ── 13 .env backups and build outputs ──────────────────────────────────────
-sh("printf 'PAYMENTS_KEY=test_only\\n' > .env && mkdir -p dist && cp -r public/. dist/", cwd=W4)
-step("env.release.refused", "twiggle release $LEASE", env=E4, expect=1)
+# ── Ship: release, review, merge ───────────────────────────────────────────
+step("a.release", "twiggle release $LEASE", env=EA)
+mcp([{"tool": "twiggle_release", "arguments": {"receipt": "$receipt:task/order-notes"}}], "mcp-b4")
+# The long-names agent tried the order form with a local token and a build.
+sh("printf 'FINCH_ADMIN_TOKEN=local-test-token\\n' > .env && mkdir -p dist && cp -r public/. dist/", cwd=WC)
+step("c.release.refused", "twiggle release $LEASE", env=EC, expect=1)
+step("c.ignored", "git status --short --ignored | grep '^!!'", cwd=WC)
 step("env.set", "twiggle sensitive set .env")
-step("env.release", "twiggle release $LEASE", env=E4)
-step("env.list", "twiggle sensitive list")
-step("outputs.list", "twiggle outputs list")
+step("c.release", "twiggle release $LEASE", env=EC)
+step("merge", "git merge --no-edit task/iced-cup task/order-notes task/long-names")
+step("main.test", "npm ci --silent && npm test 2>&1 | grep -E '^# (tests|pass|fail)'")
+log = OUT / ".fixed.log"
+fixed = subprocess.Popen(["bash", "-c", "PORT=0 FINCH_DB=:memory: exec node server.js"], cwd=FINCH, env=ENV,
+                         stdout=open(log, "w"), stderr=subprocess.STDOUT)
+subprocess.run(["node", str(REC / "browser.mjs"), finch_url(log), str(OUT / "finch-fixed.png")], check=True)
+fixed.terminate()
+fixed.wait()
+log.unlink()
+sh("rm -rf node_modules", cwd=FINCH)
 
-# ── 15 Capacity ────────────────────────────────────────────────────────────
-step("capacity", "git config twiggle.poolLimit 12\ngit config twiggle.liveLimit 4\ntwiggle status | head -1")
+# ── The next request lands in a prepared workspace ─────────────────────────
+out = step("d.acquire", 'twiggle acquire task/newest-first --owner agent:newest-first --task "sort ready tickets"')
+LD, WD = field(out, "lease"), field(out, "path")
+ED = {"LEASE": LD}
+step("d.check", "ls -d node_modules && git log --oneline -1", cwd=WD)
+step("d.deps", "twiggle deps $LEASE", env=ED)
+step("d.test", "twiggle run $LEASE -- npm test 2>&1 | grep -E '^# (tests|pass)'", env=ED)
+step("status.reuse", "twiggle status | sed -n '1p;/^Worktrees/,/^npm/p'")
 
-# ── 16 Recovery and cleanup ────────────────────────────────────────────────
+# ── And the rest ───────────────────────────────────────────────────────────
+step("d.services", "twiggle run --live --services postgres $LEASE -- \\\n"
+     '  sh -c \'psql "$TWIGGLE_POSTGRES_URL" -Atc "select current_database()"\'', env=ED)
+mcp([{"tool": "twiggle_acquire", "arguments": {"branch": "task/receipt-printer", "task": "print receipts"}}], "mcp-e1")
 owner = next(r["owner"] for r in json.loads(sh("twiggle status --json", cwd=FINCH))["worktrees"]
-             if r.get("branch") == "task/order-history")
+             if r.get("branch") == "task/receipt-printer")
 scr = Screen(FINCH, cols=112, rows=16)
-scr.type("twiggle recover task/order-history", wait=3)
-scr.shot("recover-ask")
+scr.type("twiggle recover task/receipt-printer", wait=3)
 scr.type(owner, wait=3)
 scr.shot("recover-done")
 scr.close()
-step("gc", "twiggle gc")
-step("disable", "twiggle disable")
+step("gc", "twiggle gc | grep -c removable")
 
+RECEIPTS.unlink(missing_ok=True)
 (OUT / "steps.json").write_text(json.dumps(steps, indent=1, ensure_ascii=False))
 print(f"Recorded {len(steps)} steps to {OUT}")

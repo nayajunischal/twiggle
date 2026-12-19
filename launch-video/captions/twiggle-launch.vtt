@@ -1,46 +1,49 @@
 WEBVTT
 
-00:00:00.850 --> 00:00:07.479
-Two coding agents in one folder edit the same files, and fight over one branch and one port.
+00:00:00.850 --> 00:00:04.979
+You're halfway through a feature, and the bug reports start landing.
 
-00:00:08.029 --> 00:00:12.153
-Twiggle gives every task its own Git worktree, on its own branch.
+00:00:05.529 --> 00:00:06.243
+Three bugs.
 
-00:00:12.203 --> 00:00:14.650
-Your main checkout stays untouched.
+00:00:06.293 --> 00:00:11.079
+Fixing them by hand means parking your own work for the afternoon.
 
-00:00:15.550 --> 00:00:18.964
-Ask your agent for a fix, in plain words.
+00:00:11.979 --> 00:00:14.129
+Agents can make plain worktrees.
 
-00:00:19.514 --> 00:00:23.643
-It reserves a workspace: a new branch, in its own folder.
+00:00:14.179 --> 00:00:17.886
+But they start empty, and fight over the same port.
 
-00:00:24.193 --> 00:00:27.607
-It makes the fix and runs the tests there.
+00:00:18.786 --> 00:00:25.414
+Twiggle gives every task a prepared, tracked workspace with its own port, and keeps your checkout off limits.
 
-00:00:28.157 --> 00:00:31.571
-Your own unfinished work in main is never touched.
+00:00:26.314 --> 00:00:28.756
+Hand each bug to its own agent.
 
-00:00:32.471 --> 00:00:37.314
-Run more agents side by side, connected over MCP or plain shell commands.
+00:00:28.806 --> 00:00:32.221
+Each one gets its own branch and folder.
 
-00:00:38.214 --> 00:00:41.116
-Preview each task on its own port.
+00:00:32.771 --> 00:00:35.114
+Three fixes, tested, side by side.
 
-00:00:41.166 --> 00:00:43.113
-Main still has the bug.
+00:00:37.131 --> 00:00:39.117
+Your own work never moves.
 
-00:00:43.163 --> 00:00:45.186
-The task has the fix.
+00:00:40.611 --> 00:00:44.740
+And Twiggle won't hand a leftover secret to the next task.
 
-00:00:46.086 --> 00:00:50.929
-The branch stays, so you review it and merge it when you're ready.
+00:00:45.640 --> 00:00:49.166
+The next task gets a workspace that's already set up.
 
-00:00:51.829 --> 00:00:55.957
-The next task reuses the same folder and its installed dependencies.
+00:00:49.216 --> 00:00:50.833
+Nothing to reinstall.
 
-00:00:56.857 --> 00:00:58.566
-Twiggle is open source.
+00:00:51.733 --> 00:00:52.273
+Twiggle.
 
-00:00:58.616 --> 00:01:04.550
-Get it on GitHub, and watch the full walkthrough to set it up step by step.
+00:00:52.323 --> 00:00:53.821
+Free and open source.
+
+00:00:53.871 --> 00:00:58.347
+Paste one prompt into your coding agent, and try it today.

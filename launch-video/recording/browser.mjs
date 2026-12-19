@@ -1,13 +1,14 @@
-// Screenshot the Finch order rail in two real previews with Playwright.
-//   node browser.mjs MAIN_URL MAIN_PNG TASK_URL TASK_PNG
-// MAIN_URL serves the primary checkout (with the bug); TASK_URL serves the
-// agent's task folder (with the fix). Both use fictional seed tickets.
+// Screenshot the Finch order rail in real previews with Playwright.
+//   node browser.mjs URL PNG [URL PNG ...]
+// Each URL is a running Finch server. All use fictional seed tickets.
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 
-const [mainUrl, mainPng, taskUrl, taskPng] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const shots = [];
+for (let i = 0; i + 1 < args.length; i += 2) shots.push([args[i], args[i + 1]]);
 const browser = await chromium.launch();
 const page = await browser.newPage({
   viewport: { width: 1280, height: 800 },
@@ -15,7 +16,7 @@ const page = await browser.newPage({
   colorScheme: "light",
 });
 
-for (const [url, file] of [[mainUrl, mainPng], [taskUrl, taskPng]]) {
+for (const [url, file] of shots) {
   await page.goto(url);
   await page.waitForSelector("#rail article");
   await page.evaluate(() => document.fonts.ready);

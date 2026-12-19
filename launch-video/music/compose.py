@@ -8,6 +8,9 @@ original to this project with no third-party samples. Writes to
 that opens up around 12 s).
 """
 
+import json
+import subprocess
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -74,13 +77,13 @@ CHORDS = [
 LIFT = 12.0  # seconds: the product appears; the arrangement opens up
 
 
-def compose():
-    track = np.zeros((int(LENGTH * RATE), 2))
-    bars = int(LENGTH // BAR) + 1
+def compose(length=LENGTH, lift=LIFT):
+    track = np.zeros((int(length * RATE), 2))
+    bars = int(length // BAR) + 1
     for b in range(bars):
         start = b * BAR
         bass, notes = CHORDS[b % 4]
-        lifted = start >= LIFT
+        lifted = start >= lift
         for k, n in enumerate(notes):
             add(track, start, pad_voice(n, BAR + 1.5), 0.10 if lifted else 0.075, pan=(k - 2) * 0.25)
         if lifted:
@@ -107,4 +110,14 @@ def compose():
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     sf.write(OUT / "music.wav", compose(), RATE)
+    # The demo's bed is as long as the walkthrough and opens up when Twiggle
+    # enters the story (the "A tip from a friend" chapter).
+    timing = json.loads((OUT.parent.parent / "src" / "walkthrough" / "timings.json").read_text())["walkthrough"]
+    tip = next(ch["start"] for ch in timing["chapters"] if ch["title"] == "A tip from a friend")
+    # Compressed with FFmpeg: a five-minute WAV is too large to keep in Git.
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = Path(tmp) / "demo.wav"
+        sf.write(wav, compose(timing["total"] + 1, tip), RATE)
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(wav), "-c:a", "libvorbis", "-q:a", "5",
+                        str(OUT / "music-demo.ogg")], check=True)
     print("wrote", sorted(p.name for p in OUT.glob("*.wav")))

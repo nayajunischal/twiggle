@@ -25,15 +25,19 @@ more than one task in flight without stashing, recloning or reinstalling.
 
 ## Two videos
 
-- **Walkthrough (about 7 minutes, 16 chapters).** Everything a new user needs,
-  in the order they need it: install, demo, connect an agent, enable a
-  project, first task, parallel tasks, dashboard, live previews, review and
-  merge, reuse and prewarm, Postgres and Redis, app routes, `.env` backups and
-  build outputs, capacity, recovery, cleanup. Chapter markers are in
-  `captions/twiggle-walkthrough-chapters.txt` for YouTube.
-- **Launch cut (about 60 seconds).** Problem, one task end to end, several
-  tasks, preview, review, reuse, call to action. Same look, same recordings.
-  It points to the walkthrough.
+- **Product demo (about 5 minutes, 14 chapters).** A story, told as a sales
+  pitch: Sam, mid-feature, gets three bug reports at once. The old way
+  (stash, branch, reinstall, test, switch back) works but costs her the
+  afternoon. Her friend Jordan points her to Twiggle and answers the obvious
+  question, "my agent can already make worktrees", by showing what plain
+  worktrees miss: no dependencies, port clashes, folders that pile up, secrets
+  that leak along. Sam sets Twiggle up with one message, three agents fix the
+  three bugs in their own workspaces (two by shell, one by MCP), and she keeps
+  building her badge. One release is refused because an ignored `.env` holds a
+  token; the video explains why that matters and shows the fix (a private
+  backup). The next request gets a released, already-installed workspace.
+- **Launch cut (about 60 seconds).** The same story in eight beats, ending on
+  the call to action.
 
 ## Rules the videos follow
 
@@ -43,4 +47,5 @@ more than one task in flight without stashing, recloning or reinstalling.
 - No metrics, customer counts, quotes or performance claims.
 - The voice is a real person (you), recorded per cue. The video is timed to
   the recording.
-- No slogan slides. The screen is the product; captions say what's happening.
+- One closing line and a call to action; otherwise the screen is the product.
+- No benchmarks or timings on screen, even ones the recording printed.

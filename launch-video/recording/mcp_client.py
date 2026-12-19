@@ -1,9 +1,11 @@
 """Drive `twiggle mcp` over stdio the way any MCP client does.
 
-Usage: mcp_client.py SCRIPT.json OUT.json
+Usage: mcp_client.py SCRIPT.json OUT.json [RECEIPTS.json]
 SCRIPT is a list of {"tool": name, "arguments": {...}}. A string value
 "$receipt:BRANCH" is replaced by the receipt twiggle_acquire returned for
 BRANCH. Every request and reply is saved to OUT, receipts redacted.
+RECEIPTS, if given, keeps receipts between runs, as a client that restarts
+would: the server keeps no state, so a saved receipt keeps working.
 """
 import json
 import subprocess
@@ -31,7 +33,12 @@ init = call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                            "clientInfo": {"name": "your-agent", "version": "1"}})
 call("notifications/initialized", notify=True)
 tools = call("tools/list")
-receipts, log = {}, []
+store = sys.argv[3] if len(sys.argv) > 3 else None
+try:
+    receipts = json.load(open(store)) if store else {}
+except FileNotFoundError:
+    receipts = {}
+log = []
 for step in script:
     args = {k: (receipts[v.split(":", 1)[1]] if isinstance(v, str) and v.startswith("$receipt:") else v)
             for k, v in step["arguments"].items()}
@@ -48,6 +55,8 @@ for step in script:
     if isinstance(data, dict) and "receipt" in data:
         data = {**data, "receipt": "‹receipt›"}
     log.append({"tool": step["tool"], "arguments": shown, "error": bool(result.get("isError")), "result": data})
+if store:
+    json.dump(receipts, open(store, "w"))
 proc.stdin.close()
 proc.wait(timeout=30)
 json.dump({"server": init.get("result", {}).get("serverInfo"),

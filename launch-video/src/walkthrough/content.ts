@@ -14,17 +14,20 @@ export const rec = recJson as unknown as { steps: Record<string, Step>; screens:
 export const screen = (name: string) => rec.screens[name] as Screen;
 export const mcpLog = (name: string) => rec.screens[name] as McpLog;
 
+export type Msg = { who: string; text: string; time: string; img?: string; ring?: string };
 export type Item = {
-  term?: string; run?: string; mcp?: number; screen?: string; say?: string; note?: string;
-  title?: string; sub?: string; image?: string; label?: string; code?: string; caption?: string;
-  ways?: string[]; facts?: boolean; from?: number; tools?: string; show?: string; hl?: (string | number)[]; rows?: number;
+  term?: string; run?: string; mcp?: string; call?: number; lane?: number; screen?: string; say?: string; note?: string;
+  msg?: Msg; title?: string; sub?: string; end?: boolean; image?: string; label?: string; ring?: string; tone?: string; wide?: boolean;
+  compare?: string[][]; explain?: string[]; stop?: number; from?: number; show?: string; hl?: (string | number)[]; rows?: number;
 };
-export type View = "title" | "term" | "agent" | "split" | "card" | "screen" | "browser";
-export type Cue = { id: string; view: View; say: string; items: Item[] };
+export type View = "title" | "term" | "chat" | "lanes" | "compare" | "explain" | "screen" | "browser";
+export type Cue = { id: string; view: View; channel?: string; say: string; items: Item[] };
 export type Chapter = { id: string; title: string; cues: Cue[] };
-type Raw = { chapters: Chapter[]; launch: { id: string; title: string; cues: (Partial<Cue> & { id: string; from: string })[] }[] };
+export type Person = { name: string; color: string };
+type Raw = { people: Record<string, Person>; chapters: Chapter[]; launch: { id: string; title: string; cues: (Partial<Cue> & { id: string; from: string })[] }[] };
 
 const raw = script as unknown as Raw;
+export const people = raw.people;
 const byId = Object.fromEntries(raw.chapters.flatMap((c) => c.cues.map((q) => [q.id, q])));
 export const cuts: Record<"walkthrough" | "launch", Chapter[]> = {
   walkthrough: raw.chapters,
@@ -103,10 +106,15 @@ export function outputLines(stepId: string, show?: string, hl?: (string | number
   return s.out ? highlight(pick(s.out, show), hl) : [];
 }
 
-export function mcpCall(index: number, show?: string, hl?: (string | number)[]) {
-  const call = mcpLog("mcp-parallel").calls[index];
-  const text = JSON.stringify(call.result, null, 2);
-  return { tool: call.tool, args: JSON.stringify(call.arguments), lines: highlight(pick(text, show), hl) };
+export function mcpCall(session: string, index: number, show?: string, hl?: (string | number)[]) {
+  const call = mcpLog(session).calls[index];
+  const result = call.result as Record<string, unknown>;
+  // "stdout:RULE" shows the command's own output; otherwise the JSON reply.
+  const lines = show?.startsWith("stdout:")
+    ? highlight(pick(String(result.stdout ?? "").replace(/\n$/, ""), show.slice(7)), hl)
+    : highlight(pick(JSON.stringify(result, null, 2), show), hl);
+  const args = { ...call.arguments } as Record<string, unknown>;
+  return { tool: call.tool, args: JSON.stringify(args), lines };
 }
 
 /** First `rows` rows of a captured terminal screen, blank tail rows dropped. */

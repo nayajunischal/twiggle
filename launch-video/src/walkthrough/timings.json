@@ -5,1039 +5,874 @@
   "chapters": [
    {
     "id": "01",
-    "title": "What Twiggle does",
+    "title": "Meet Sam",
     "start": 0.6
    },
    {
     "id": "02",
-    "title": "Install",
-    "start": 32.74230769230768
+    "title": "Three bugs land at once",
+    "start": 11.226923076923075
    },
    {
     "id": "03",
-    "title": "Try the demo",
-    "start": 73.84230769230768
+    "title": "The old way",
+    "start": 31.44615384615384
    },
    {
     "id": "04",
-    "title": "Connect your agent",
-    "start": 92.34230769230768
+    "title": "A tip from a friend",
+    "start": 52.79230769230769
    },
    {
     "id": "05",
-    "title": "Turn it on for a project",
-    "start": 136.3153846153846
+    "title": "Why not a plain worktree?",
+    "start": 65.52307692307693
    },
    {
     "id": "06",
-    "title": "Your first task",
-    "start": 158.2423076923077
+    "title": "Set up in one message",
+    "start": 104.45
    },
    {
     "id": "07",
-    "title": "Several tasks at once",
-    "start": 209.24999999999997
+    "title": "Three bugs, three workspaces",
+    "start": 123.71923076923078
    },
    {
     "id": "08",
-    "title": "Watch everything",
-    "start": 234.85384615384612
+    "title": "Sam never stopped",
+    "start": 155.8115384615385
    },
    {
     "id": "09",
-    "title": "Preview a task",
-    "start": 267.9461538461538
+    "title": "Preview and release",
+    "start": 174.2769230769231
    },
    {
     "id": "10",
-    "title": "Finish and review",
-    "start": 298.34615384615375
+    "title": "Why was it blocked?",
+    "start": 194.0653846153847
    },
    {
     "id": "11",
-    "title": "Reuse",
-    "start": 321.2923076923076
+    "title": "Ship it",
+    "start": 231.17307692307696
    },
    {
     "id": "12",
-    "title": "Databases and app settings",
-    "start": 338.46923076923065
+    "title": "The next request",
+    "start": 248.70000000000005
    },
    {
     "id": "13",
-    "title": "Private files and build output",
-    "start": 362.3192307692306
+    "title": "Built for real projects",
+    "start": 271.5769230769231
    },
    {
     "id": "14",
-    "title": "Capacity",
-    "start": 392.92307692307674
-   },
-   {
-    "id": "15",
-    "title": "Lost chats",
-    "start": 402.43076923076904
-   },
-   {
-    "id": "16",
-    "title": "Clean up",
-    "start": 420.93076923076904
+    "title": "Twiggle",
+    "start": 288.92307692307696
    }
   ],
   "cues": [
    {
-    "id": "c01a",
+    "id": "s01a",
     "chapter": 0,
     "start": 0.6,
-    "dur": 10.115384615384615,
-    "speech": 9.615384615384615,
-    "voice": null,
-    "lines": [
-     {
-      "text": "When two coding agents work in one folder, they edit the same files, switch the same branch, and fight over the same dev server port.",
-      "start": 0.25,
-      "end": 9.865384615384615
-     }
-    ]
-   },
-   {
-    "id": "c01b",
-    "chapter": 0,
-    "start": 11.165384615384614,
-    "dur": 10.08076923076923,
-    "speech": 9.58076923076923,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Twiggle gives every task its own Git worktree: a separate folder on its own branch.",
-      "start": 0.25,
-      "end": 6.320258367586611
-     },
-     {
-      "text": "Your main checkout stays exactly as you left it.",
-      "start": 6.320258367586611,
-      "end": 9.83076923076923
-     }
-    ]
-   },
-   {
-    "id": "c01c",
-    "chapter": 0,
-    "start": 21.69615384615384,
-    "dur": 9.696153846153846,
-    "speech": 9.196153846153846,
-    "voice": null,
-    "lines": [
-     {
-      "text": "This video covers all of it, step by step.",
-      "start": 0.25,
-      "end": 3.415889029003783
-     },
-     {
-      "text": "Install, connect your agent, run tasks side by side, preview them, and clean up.",
-      "start": 3.415889029003783,
-      "end": 9.446153846153846
-     }
-    ]
-   },
-   {
-    "id": "c02a",
-    "chapter": 1,
-    "start": 32.74230769230768,
-    "dur": 8.157692307692308,
-    "speech": 7.657692307692307,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Twiggle is one command-line tool.",
-      "start": 0.25,
-      "end": 2.7520182787509517
-     },
-     {
-      "text": "You need Git 2.35 or newer, Python 3.9 or newer, and macOS or Linux.",
-      "start": 2.7520182787509517,
-      "end": 7.907692307692307
-     }
-    ]
-   },
-   {
-    "id": "c02b",
-    "chapter": 1,
-    "start": 41.349999999999994,
-    "dur": 9.73076923076923,
-    "speech": 9.23076923076923,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Clone the repository, link the twiggle command into a folder on your PATH, and add that folder to PATH if it isn't there yet.",
-      "start": 0.25,
-      "end": 9.48076923076923
-     }
-    ]
-   },
-   {
-    "id": "c02c",
-    "chapter": 1,
-    "start": 51.530769230769224,
-    "dur": 10.815384615384614,
-    "speech": 10.315384615384614,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Now type twiggle on its own.",
-      "start": 0.25,
-      "end": 2.6977183833116034
-     },
-     {
-      "text": "You get a small picker.",
-      "start": 2.6977183833116034,
-      "end": 4.708344198174706
-     },
-     {
-      "text": "Each action shows the command it runs, so you learn them as you go.",
-      "start": 4.708344198174706,
-      "end": 10.565384615384614
-     }
-    ]
-   },
-   {
-    "id": "c02d",
-    "chapter": 1,
-    "start": 62.796153846153835,
-    "dur": 9.696153846153846,
-    "speech": 9.196153846153846,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Prefer not to do it yourself?",
-      "start": 0.25,
-      "end": 2.529388560157791
-     },
-     {
-      "text": "Paste the setup prompt from the README into your agent, and it runs these steps for you.",
-      "start": 2.529388560157791,
-      "end": 9.446153846153846
-     }
-    ]
-   },
-   {
-    "id": "c03a",
-    "chapter": 2,
-    "start": 73.84230769230768,
-    "dur": 10.08076923076923,
-    "speech": 9.58076923076923,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Before you touch your own code, run twiggle demo.",
-      "start": 0.25,
-      "end": 3.556040086673889
-     },
-     {
-      "text": "It builds a throwaway repository, runs two tasks through one workspace, and deletes it again.",
-      "start": 3.556040086673889,
-      "end": 9.83076923076923
-     }
-    ]
-   },
-   {
-    "id": "c03b",
-    "chapter": 2,
-    "start": 84.37307692307691,
-    "dur": 6.619230769230769,
-    "speech": 6.119230769230769,
-    "voice": null,
-    "lines": [
-     {
-      "text": "No agent and no account are needed for this.",
-      "start": 0.25,
-      "end": 4.042199349945829
-     },
-     {
-      "text": "It just shows you the idea.",
-      "start": 4.042199349945829,
-      "end": 6.36923076923077
-     }
-    ]
-   },
-   {
-    "id": "c04a",
-    "chapter": 3,
-    "start": 92.34230769230768,
-    "dur": 8.157692307692308,
-    "speech": 7.657692307692307,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Next, connect your coding agent.",
-      "start": 0.25,
-      "end": 2.6290888722927557
-     },
-     {
-      "text": "There are three ways in, and you only need the one your agent supports.",
-      "start": 2.6290888722927557,
-      "end": 7.907692307692307
-     }
-    ]
-   },
-   {
-    "id": "c04b",
-    "chapter": 3,
-    "start": 100.94999999999999,
-    "dur": 8.157692307692308,
-    "speech": 7.657692307692307,
-    "voice": null,
-    "lines": [
-     {
-      "text": "If your agent supports MCP, add Twiggle as a server.",
-      "start": 0.25,
-      "end": 4.153921568627451
-     },
-     {
-      "text": "The command is twiggle mcp, run from your project.",
-      "start": 4.153921568627451,
-      "end": 7.907692307692308
-     }
-    ]
-   },
-   {
-    "id": "c04c",
-    "chapter": 3,
-    "start": 109.55769230769229,
-    "dur": 5.884615384615384,
-    "speech": 5.384615384615384,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Your agent then has seven tools: acquire, check, run, release, list, status and preflight.",
-      "start": 0.25,
-      "end": 5.634615384615384
-     }
-    ]
-   },
-   {
-    "id": "c04d",
-    "chapter": 3,
-    "start": 115.89230769230768,
     "dur": 9.276923076923076,
     "speech": 8.776923076923076,
     "voice": null,
     "lines": [
      {
-      "text": "If your agent reads skills and personal instructions, run twiggle setup once.",
+      "text": "Meet Sam.",
       "start": 0.25,
-      "end": 5.369871794871795
+      "end": 0.9028289891926256
      },
      {
-      "text": "Then twiggle setup --check.",
-      "start": 5.369871794871795,
-      "end": 7.165151515151515
+      "text": "She's building a rush badge for Finch, her team's coffee-order app.",
+      "start": 0.9028289891926256,
+      "end": 5.762778130959948
      },
      {
-      "text": "Every line should say Ready.",
-      "start": 7.165151515151515,
+      "text": "It's half done, and nothing is committed yet.",
+      "start": 5.762778130959948,
       "end": 9.026923076923076
      }
     ]
    },
    {
-    "id": "c04e",
+    "id": "s02a",
+    "chapter": 1,
+    "start": 11.226923076923075,
+    "dur": 2.8076923076923075,
+    "speech": 2.3076923076923075,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Then the shop floor starts posting.",
+      "start": 0.25,
+      "end": 2.5576923076923075
+     }
+    ]
+   },
+   {
+    "id": "s02b",
+    "chapter": 1,
+    "start": 14.484615384615383,
+    "dur": 5.85,
+    "speech": 5.35,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Iced drinks show a hot cup.",
+      "start": 0.25,
+      "end": 2.3135714285714286
+     },
+     {
+      "text": "Order notes have vanished from the tickets.",
+      "start": 2.3135714285714286,
+      "end": 5.6
+     }
+    ]
+   },
+   {
+    "id": "s02c",
+    "chapter": 1,
+    "start": 20.784615384615382,
+    "dur": 9.311538461538461,
+    "speech": 8.811538461538461,
+    "voice": null,
+    "lines": [
+     {
+      "text": "And the counter can't take an order for anyone with a long name.",
+      "start": 0.25,
+      "end": 5.285164835164835
+     },
+     {
+      "text": "Three bugs, in three different parts of the app.",
+      "start": 5.285164835164835,
+      "end": 9.061538461538461
+     }
+    ]
+   },
+   {
+    "id": "s03a",
+    "chapter": 2,
+    "start": 31.44615384615384,
+    "dur": 7.703846153846153,
+    "speech": 7.203846153846153,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Fixing them the usual way means parking her work.",
+      "start": 0.25,
+      "end": 4.045574855252275
+     },
+     {
+      "text": "Stash it.",
+      "start": 4.045574855252275,
+      "end": 4.7427212572373865
+     },
+     {
+      "text": "Make a branch.",
+      "start": 4.7427212572373865,
+      "end": 5.8271712158808935
+     },
+     {
+      "text": "Reinstall everything.",
+      "start": 5.8271712158808935,
+      "end": 7.453846153846154
+     }
+    ]
+   },
+   {
+    "id": "s03b",
+    "chapter": 2,
+    "start": 39.599999999999994,
+    "dur": 8.892307692307691,
+    "speech": 8.392307692307691,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Fix, test, commit, switch back, unstash.",
+      "start": 0.25,
+      "end": 3.573686214775323
+     },
+     {
+      "text": "Then do it all again for the next bug.",
+      "start": 3.573686214775323,
+      "end": 6.731188118811879
+     },
+     {
+      "text": "And the one after that.",
+      "start": 6.731188118811879,
+      "end": 8.64230769230769
+     }
+    ]
+   },
+   {
+    "id": "s03c",
+    "chapter": 2,
+    "start": 48.942307692307686,
+    "dur": 2.5,
+    "speech": 1.5384615384615383,
+    "voice": null,
+    "lines": [
+     {
+      "text": "There goes the afternoon.",
+      "start": 0.25,
+      "end": 1.7884615384615383
+     }
+    ]
+   },
+   {
+    "id": "s04a",
     "chapter": 3,
-    "start": 125.61923076923075,
-    "dur": 9.346153846153847,
-    "speech": 8.846153846153847,
-    "voice": null,
-    "lines": [
-     {
-      "text": "And any agent that can run a shell command can call the CLI directly. twiggle acquire, a branch name, and an owner label.",
-      "start": 0.25,
-      "end": 9.096153846153847
-     }
-    ]
-   },
-   {
-    "id": "c05a",
-    "chapter": 4,
-    "start": 136.3153846153846,
-    "dur": 10.815384615384614,
-    "speech": 10.315384615384614,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Open a terminal in your project and run twiggle enable.",
-      "start": 0.25,
-      "end": 4.5480769230769225
-     },
-     {
-      "text": "It only sets a flag in this clone's local Git config.",
-      "start": 4.5480769230769225,
-      "end": 8.689860139860139
-     },
-     {
-      "text": "No tracked file changes.",
-      "start": 8.689860139860139,
-      "end": 10.565384615384614
-     }
-    ]
-   },
-   {
-    "id": "c05b",
-    "chapter": 4,
-    "start": 147.58076923076922,
-    "dur": 9.311538461538461,
-    "speech": 8.811538461538461,
-    "voice": null,
-    "lines": [
-     {
-      "text": "twiggle status shows the pool.",
-      "start": 0.25,
-      "end": 2.2679095713446857
-     },
-     {
-      "text": "Zero of eight worktrees in use, zero of three live previews, and your main checkout marked protected.",
-      "start": 2.2679095713446857,
-      "end": 9.061538461538461
-     }
-    ]
-   },
-   {
-    "id": "c06a",
-    "chapter": 5,
-    "start": 158.2423076923077,
-    "dur": 8.157692307692308,
-    "speech": 7.657692307692307,
-    "voice": null,
-    "lines": [
-     {
-      "text": "This is Finch, a small coffee-order app.",
-      "start": 0.25,
-      "end": 2.9848901098901095
-     },
-     {
-      "text": "My own unfinished change to the stylesheet is still uncommitted in main.",
-      "start": 2.9848901098901095,
-      "end": 7.907692307692307
-     }
-    ]
-   },
-   {
-    "id": "c06b",
-    "chapter": 5,
-    "start": 166.85,
-    "dur": 10.43076923076923,
-    "speech": 9.93076923076923,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Iced orders show a hot cup.",
-      "start": 0.25,
-      "end": 2.7326923076923073
-     },
-     {
-      "text": "I ask my agent to fix it in plain words.",
-      "start": 2.7326923076923073,
-      "end": 6.410754985754984
-     },
-     {
-      "text": "I don't mention Twiggle or pick a branch.",
-      "start": 6.410754985754984,
-      "end": 10.18076923076923
-     }
-    ]
-   },
-   {
-    "id": "c06c",
-    "chapter": 5,
-    "start": 177.73076923076923,
-    "dur": 8.542307692307691,
-    "speech": 8.042307692307691,
-    "voice": null,
-    "lines": [
-     {
-      "text": "The agent reserves a workspace.",
-      "start": 0.25,
-      "end": 2.60199564586357
-     },
-     {
-      "text": "It gets a new branch, task iced cup, in its own folder outside my checkout.",
-      "start": 2.60199564586357,
-      "end": 8.292307692307691
-     }
-    ]
-   },
-   {
-    "id": "c06d",
-    "chapter": 5,
-    "start": 186.72307692307692,
-    "dur": 7.038461538461538,
-    "speech": 6.538461538461538,
-    "voice": null,
-    "lines": [
-     {
-      "text": "It installs dependencies with twiggle deps, so the install is recorded and later tasks can reuse it.",
-      "start": 0.25,
-      "end": 6.788461538461538
-     }
-    ]
-   },
-   {
-    "id": "c06e",
-    "chapter": 5,
-    "start": 194.21153846153845,
-    "dur": 6.234615384615384,
-    "speech": 5.734615384615384,
-    "voice": null,
-    "lines": [
-     {
-      "text": "It makes the fix in that folder and runs the tests there.",
-      "start": 0.25,
-      "end": 5.05695701357466
-     },
-     {
-      "text": "Three pass.",
-      "start": 5.05695701357466,
-      "end": 5.984615384615384
-     }
-    ]
-   },
-   {
-    "id": "c06f",
-    "chapter": 5,
-    "start": 200.89615384615382,
-    "dur": 7.003846153846153,
-    "speech": 6.503846153846153,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Back in main, git status is exactly what it was.",
-      "start": 0.25,
-      "end": 3.8383289124668427
-     },
-     {
-      "text": "My unfinished change was never touched.",
-      "start": 3.8383289124668427,
-      "end": 6.753846153846153
-     }
-    ]
-   },
-   {
-    "id": "c07a",
-    "chapter": 6,
-    "start": 209.24999999999997,
-    "dur": 7.388461538461538,
-    "speech": 6.888461538461538,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Now send more work.",
-      "start": 0.25,
-      "end": 1.7372814685314686
-     },
-     {
-      "text": "Here a second agent connects over MCP and asks for its own workspace.",
-      "start": 1.7372814685314686,
-      "end": 7.138461538461538
-     }
-    ]
-   },
-   {
-    "id": "c07b",
-    "chapter": 6,
-    "start": 217.0884615384615,
-    "dur": 8.542307692307691,
-    "speech": 8.042307692307691,
-    "voice": null,
-    "lines": [
-     {
-      "text": "It installs and tests through twiggle run.",
-      "start": 0.25,
-      "end": 3.2658653846153842
-     },
-     {
-      "text": "The receipt it got back is the only thing that unlocks that workspace.",
-      "start": 3.2658653846153842,
-      "end": 8.292307692307691
-     }
-    ]
-   },
-   {
-    "id": "c07c",
-    "chapter": 6,
-    "start": 226.0807692307692,
-    "dur": 7.4230769230769225,
-    "speech": 6.9230769230769225,
-    "voice": null,
-    "lines": [
-     {
-      "text": "A third agent reserves one more. twiggle status lists every task, its owner, its branch, and its folder.",
-      "start": 0.25,
-      "end": 7.173076923076922
-     }
-    ]
-   },
-   {
-    "id": "c08a",
-    "chapter": 7,
-    "start": 234.85384615384612,
-    "dur": 6.653846153846153,
-    "speech": 6.153846153846153,
-    "voice": null,
-    "lines": [
-     {
-      "text": "In your project, twiggle on its own now shows a live summary: four worktrees, three reserved.",
-      "start": 0.25,
-      "end": 6.403846153846153
-     }
-    ]
-   },
-   {
-    "id": "c08b",
-    "chapter": 7,
-    "start": 241.95769230769227,
-    "dur": 7.388461538461538,
-    "speech": 6.888461538461538,
-    "voice": null,
-    "lines": [
-     {
-      "text": "For the full view, run twiggle ui.",
-      "start": 0.25,
-      "end": 2.7957357859531773
-     },
-     {
-      "text": "Worktrees lists every branch, who holds it, and its state.",
-      "start": 2.7957357859531773,
-      "end": 7.138461538461538
-     }
-    ]
-   },
-   {
-    "id": "c08c",
-    "chapter": 7,
-    "start": 249.7961538461538,
-    "dur": 7.038461538461538,
-    "speech": 6.538461538461538,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Press Enter on a task to see its folder, its slot, and what's already prepared in it.",
-      "start": 0.25,
-      "end": 6.788461538461537
-     }
-    ]
-   },
-   {
-    "id": "c08d",
-    "chapter": 7,
-    "start": 257.28461538461534,
-    "dur": 9.311538461538461,
-    "speech": 8.811538461538461,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Press 2 for Activity: CPU, memory, free disk, and how often folders and installs were reused.",
-      "start": 0.25,
-      "end": 6.912382739212007
-     },
-     {
-      "text": "Press w to keep it refreshing.",
-      "start": 6.912382739212007,
-      "end": 9.061538461538461
-     }
-    ]
-   },
-   {
-    "id": "c09a",
-    "chapter": 8,
-    "start": 267.9461538461538,
-    "dur": 8.576923076923077,
-    "speech": 8.076923076923077,
-    "voice": null,
-    "lines": [
-     {
-      "text": "To see a task running, start it as a live command. twiggle run --live, the lease, then your usual start command.",
-      "start": 0.25,
-      "end": 8.326923076923077
-     }
-    ]
-   },
-   {
-    "id": "c09b",
-    "chapter": 8,
-    "start": 276.97307692307686,
-    "dur": 7.388461538461538,
-    "speech": 6.888461538461538,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Every preview gets its own port, so several can run side by side.",
-      "start": 0.25,
-      "end": 5.17032967032967
-     },
-     {
-      "text": "Status shows each address.",
-      "start": 5.17032967032967,
-      "end": 7.138461538461538
-     }
-    ]
-   },
-   {
-    "id": "c09c",
-    "chapter": 8,
-    "start": 284.8115384615384,
-    "dur": 7.773076923076922,
-    "speech": 7.273076923076922,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Here's main, still showing the hot cup on iced orders.",
-      "start": 0.25,
-      "end": 4.257613814756671
-     },
-     {
-      "text": "And here's the task's preview, with the fix.",
-      "start": 4.257613814756671,
-      "end": 7.523076923076921
-     }
-    ]
-   },
-   {
-    "id": "c09d",
-    "chapter": 8,
-    "start": 293.03461538461534,
+    "start": 52.79230769230769,
     "dur": 3.9615384615384612,
     "speech": 3.4615384615384612,
     "voice": null,
     "lines": [
      {
-      "text": "twiggle stop ends the preview and frees its slot.",
+      "text": "Her friend Jordan sees the message, and jumps in.",
       "start": 0.25,
       "end": 3.7115384615384617
      }
     ]
    },
    {
-    "id": "c10a",
-    "chapter": 9,
-    "start": 298.34615384615375,
+    "id": "s04b",
+    "chapter": 3,
+    "start": 57.20384615384615,
+    "dur": 6.969230769230769,
+    "speech": 6.469230769230769,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Fair question.",
+      "start": 0.25,
+      "end": 1.291025641025641
+     },
+     {
+      "text": "Coding agents can already make Git worktrees on their own.",
+      "start": 1.291025641025641,
+      "end": 5.6038461538461535
+     },
+     {
+      "text": "So why Twiggle?",
+      "start": 5.6038461538461535,
+      "end": 6.719230769230769
+     }
+    ]
+   },
+   {
+    "id": "s05a",
+    "chapter": 4,
+    "start": 65.52307692307693,
+    "dur": 6.619230769230769,
+    "speech": 6.119230769230769,
+    "voice": null,
+    "lines": [
+     {
+      "text": "A plain worktree is an empty checkout.",
+      "start": 0.25,
+      "end": 2.985656108597285
+     },
+     {
+      "text": "No dependencies, so the tests can't even start.",
+      "start": 2.985656108597285,
+      "end": 6.369230769230769
+     }
+    ]
+   },
+   {
+    "id": "s05b",
+    "chapter": 4,
+    "start": 72.5923076923077,
+    "dur": 3.6,
+    "speech": 3.0769230769230766,
+    "voice": null,
+    "lines": [
+     {
+      "text": "So every agent reinstalls everything, in every folder.",
+      "start": 0.25,
+      "end": 3.3269230769230766
+     }
+    ]
+   },
+   {
+    "id": "s05c",
+    "chapter": 4,
+    "start": 76.6423076923077,
     "dur": 6.269230769230769,
     "speech": 5.769230769230769,
     "voice": null,
     "lines": [
      {
-      "text": "When the work is done, the agent commits on its branch and releases the workspace.",
+      "text": "And the moment two of them start the app, they fight over the same port.",
       "start": 0.25,
       "end": 6.019230769230769
      }
     ]
    },
    {
-    "id": "c10b",
-    "chapter": 9,
-    "start": 305.0653846153845,
-    "dur": 6.619230769230769,
-    "speech": 6.119230769230769,
-    "voice": null,
-    "lines": [
-     {
-      "text": "The branch stays.",
-      "start": 0.25,
-      "end": 1.5342830009496675
-     },
-     {
-      "text": "Review it like any other branch, and merge it when you're happy.",
-      "start": 1.5342830009496675,
-      "end": 6.369230769230769
-     }
-    ]
-   },
-   {
-    "id": "c10c",
-    "chapter": 9,
-    "start": 312.1346153846153,
-    "dur": 7.8076923076923075,
-    "speech": 7.3076923076923075,
-    "voice": null,
-    "lines": [
-     {
-      "text": "The folder goes back to the pool, ready for the next task, with its installed dependencies still in place.",
-      "start": 0.25,
-      "end": 7.557692307692308
-     }
-    ]
-   },
-   {
-    "id": "c11a",
-    "chapter": 10,
-    "start": 321.2923076923076,
-    "dur": 5.884615384615384,
-    "speech": 5.384615384615384,
-    "voice": null,
-    "lines": [
-     {
-      "text": "The next task picks up that prepared folder instead of creating a new one.",
-      "start": 0.25,
-      "end": 5.634615384615384
-     }
-    ]
-   },
-   {
-    "id": "c11b",
-    "chapter": 10,
-    "start": 327.626923076923,
-    "dur": 3.9269230769230767,
-    "speech": 3.4269230769230767,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Its dependencies are reused too.",
-      "start": 0.25,
-      "end": 2.4879905808477236
-     },
-     {
-      "text": "No fresh install.",
-      "start": 2.4879905808477236,
-      "end": 3.6769230769230767
-     }
-    ]
-   },
-   {
-    "id": "c11c",
-    "chapter": 10,
-    "start": 332.00384615384604,
-    "dur": 5.115384615384615,
-    "speech": 4.615384615384615,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Expecting a batch of tasks? twiggle prewarm prepares folders ahead of time.",
-      "start": 0.25,
-      "end": 4.865384615384615
-     }
-    ]
-   },
-   {
-    "id": "c12a",
-    "chapter": 11,
-    "start": 338.46923076923065,
-    "dur": 13.507692307692306,
-    "speech": 13.007692307692306,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Does your app need Postgres or Redis?",
-      "start": 0.25,
-      "end": 2.969122120817036
-     },
-     {
-      "text": "Add --services to a live command.",
-      "start": 2.969122120817036,
-      "end": 5.394285093437635
-     },
-     {
-      "text": "Twiggle starts a shared engine in your local Docker, and each launch gets its own login and empty database.",
-      "start": 5.394285093437635,
-      "end": 13.257692307692306
-     }
-    ]
-   },
-   {
-    "id": "c12b",
-    "chapter": 11,
-    "start": 352.42692307692295,
-    "dur": 8.542307692307691,
-    "speech": 8.042307692307691,
-    "voice": null,
-    "lines": [
-     {
-      "text": "The command reads TWIGGLE_POSTGRES_URL and TWIGGLE_REDIS_URL.",
-      "start": 0.25,
-      "end": 3.857211538461538
-     },
-     {
-      "text": "If your app uses its own variable names, map them once with twiggle routes.",
-      "start": 3.857211538461538,
-      "end": 8.292307692307691
-     }
-    ]
-   },
-   {
-    "id": "c13a",
-    "chapter": 12,
-    "start": 362.3192307692306,
-    "dur": 8.926923076923076,
-    "speech": 8.426923076923076,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Twiggle won't hand a folder to the next task while it holds an ignored .env file.",
-      "start": 0.25,
-      "end": 6.570192307692308
-     },
-     {
-      "text": "Release stops and says why.",
-      "start": 6.570192307692308,
-      "end": 8.676923076923076
-     }
-    ]
-   },
-   {
-    "id": "c13b",
-    "chapter": 12,
-    "start": 371.69615384615366,
-    "dur": 8.157692307692308,
-    "speech": 7.657692307692307,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Approve that exact path once with twiggle sensitive set.",
-      "start": 0.25,
-      "end": 4.148461538461538
-     },
-     {
-      "text": "The next release moves the file into a private backup.",
-      "start": 4.148461538461538,
-      "end": 7.907692307692306
-     }
-    ]
-   },
-   {
-    "id": "c13c",
-    "chapter": 12,
-    "start": 380.303846153846,
-    "dur": 11.269230769230768,
-    "speech": 10.769230769230768,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Ignored build folders, like dist, build or coverage, are archived on release too, so the next task starts clean. sensitive list and outputs list show what was kept.",
-      "start": 0.25,
-      "end": 11.019230769230768
-     }
-    ]
-   },
-   {
-    "id": "c14a",
-    "chapter": 13,
-    "start": 392.92307692307674,
-    "dur": 8.157692307692308,
-    "speech": 7.657692307692307,
-    "voice": null,
-    "lines": [
-     {
-      "text": "By default each project keeps up to eight worktrees and three live previews.",
-      "start": 0.25,
-      "end": 5.5407692307692304
-     },
-     {
-      "text": "Change either one with git config.",
-      "start": 5.5407692307692304,
-      "end": 7.907692307692307
-     }
-    ]
-   },
-   {
-    "id": "c15a",
-    "chapter": 14,
-    "start": 402.43076923076904,
-    "dur": 7.8076923076923075,
-    "speech": 7.3076923076923075,
-    "voice": null,
-    "lines": [
-     {
-      "text": "If a chat closes and leaves a task reserved, run twiggle recover with the branch, in your own terminal.",
-      "start": 0.25,
-      "end": 7.557692307692307
-     }
-    ]
-   },
-   {
-    "id": "c15b",
-    "chapter": 14,
-    "start": 410.68846153846135,
-    "dur": 8.892307692307691,
-    "speech": 8.392307692307691,
-    "voice": null,
-    "lines": [
-     {
-      "text": "It shows who held it.",
-      "start": 0.25,
-      "end": 1.8970884255930982
-     },
-     {
-      "text": "Close anything still writing there, then type the owner to confirm.",
-      "start": 1.8970884255930982,
-      "end": 7.1520848310567935
-     },
-     {
-      "text": "The branch is kept.",
-      "start": 7.1520848310567935,
-      "end": 8.642307692307693
-     }
-    ]
-   },
-   {
-    "id": "c16a",
-    "chapter": 15,
-    "start": 420.93076923076904,
-    "dur": 7.003846153846153,
-    "speech": 6.503846153846153,
-    "voice": null,
-    "lines": [
-     {
-      "text": "twiggle gc previews which idle folders can be removed.",
-      "start": 0.25,
-      "end": 4.1961538461538455
-     },
-     {
-      "text": "Run it with --apply to remove them.",
-      "start": 4.1961538461538455,
-      "end": 6.753846153846153
-     }
-    ]
-   },
-   {
-    "id": "c16b",
-    "chapter": 15,
-    "start": 428.3846153846152,
-    "dur": 9.696153846153846,
-    "speech": 9.196153846153846,
-    "voice": null,
-    "lines": [
-     {
-      "text": "To stop using Twiggle in a project, run twiggle disable.",
-      "start": 0.25,
-      "end": 3.876652221018418
-     },
-     {
-      "text": "Tasks already running can still finish. twiggle setup --remove undoes the agent setup.",
-      "start": 3.876652221018418,
-      "end": 9.446153846153846
-     }
-    ]
-   },
-   {
-    "id": "c16c",
-    "chapter": 15,
-    "start": 438.530769230769,
+    "id": "s05d",
+    "chapter": 4,
+    "start": 83.36153846153846,
     "dur": 5.465384615384615,
     "speech": 4.965384615384615,
     "voice": null,
     "lines": [
      {
-      "text": "That's everything.",
+      "text": "Nobody tracks which folder belongs to which agent.",
       "start": 0.25,
-      "end": 1.3268303985171452
+      "end": 3.9010180995475103
      },
      {
-      "text": "Twiggle is open source, on GitHub at nayajunischal slash twiggle.",
-      "start": 1.3268303985171452,
+      "text": "They just pile up.",
+      "start": 3.9010180995475103,
       "end": 5.215384615384615
+     }
+    ]
+   },
+   {
+    "id": "s05e",
+    "chapter": 4,
+    "start": 89.27692307692307,
+    "dur": 13.823076923076924,
+    "speech": 13.323076923076924,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Twiggle turns worktrees into a managed pool.",
+      "start": 0.25,
+      "end": 3.4709636517328826
+     },
+     {
+      "text": "Workspaces come prepared, and get reused.",
+      "start": 3.4709636517328826,
+      "end": 6.472316145393069
+     },
+     {
+      "text": "Every preview gets its own port.",
+      "start": 6.472316145393069,
+      "end": 8.814835164835166
+     },
+     {
+      "text": "Every workspace has an owner.",
+      "start": 8.814835164835166,
+      "end": 10.937743026204567
+     },
+     {
+      "text": "And your own checkout is off limits.",
+      "start": 10.937743026204567,
+      "end": 13.573076923076925
+     }
+    ]
+   },
+   {
+    "id": "s06a",
+    "chapter": 5,
+    "start": 104.45,
+    "dur": 10.815384615384614,
+    "speech": 10.315384615384614,
+    "voice": null,
+    "lines": [
+     {
+      "text": "So Sam pastes one setup prompt into her coding agent.",
+      "start": 0.25,
+      "end": 4.211705685618728
+     },
+     {
+      "text": "It installs Twiggle and turns it on for Finch.",
+      "start": 4.211705685618728,
+      "end": 7.650167224080267
+     },
+     {
+      "text": "Nothing in the project's files changes.",
+      "start": 7.650167224080267,
+      "end": 10.565384615384614
+     }
+    ]
+   },
+   {
+    "id": "s06b",
+    "chapter": 5,
+    "start": 115.71538461538462,
+    "dur": 6.653846153846153,
+    "speech": 6.153846153846153,
+    "voice": null,
+    "lines": [
+     {
+      "text": "It works with the coding agent you already use, through MCP, its skill, or plain commands.",
+      "start": 0.25,
+      "end": 6.403846153846153
+     }
+    ]
+   },
+   {
+    "id": "s07a",
+    "chapter": 6,
+    "start": 123.71923076923078,
+    "dur": 6.653846153846153,
+    "speech": 6.153846153846153,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Now she hands each bug to its own agent, and gets straight back to her badge.",
+      "start": 0.25,
+      "end": 6.403846153846153
+     }
+    ]
+   },
+   {
+    "id": "s07b",
+    "chapter": 6,
+    "start": 130.82307692307694,
+    "dur": 6.653846153846153,
+    "speech": 6.153846153846153,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Each agent asks Twiggle for a workspace, and gets its own branch, in its own folder.",
+      "start": 0.25,
+      "end": 6.403846153846153
+     }
+    ]
+   },
+   {
+    "id": "s07c",
+    "chapter": 6,
+    "start": 137.9269230769231,
+    "dur": 6.234615384615384,
+    "speech": 5.734615384615384,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Dependencies get installed once.",
+      "start": 0.25,
+      "end": 1.9812046444121914
+     },
+     {
+      "text": "The next workspace restores them, instead of downloading everything again.",
+      "start": 1.9812046444121914,
+      "end": 5.984615384615383
+     }
+    ]
+   },
+   {
+    "id": "s07d",
+    "chapter": 6,
+    "start": 144.6115384615385,
+    "dur": 4.7,
+    "speech": 3.4615384615384612,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Three fixes, side by side, in three separate folders.",
+      "start": 0.25,
+      "end": 3.7115384615384612
+     }
+    ]
+   },
+   {
+    "id": "s07e",
+    "chapter": 6,
+    "start": 149.7615384615385,
+    "dur": 4.7,
+    "speech": 3.4269230769230767,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Each one runs its own tests.",
+      "start": 0.25,
+      "end": 2.7751012145748986
+     },
+     {
+      "text": "All green.",
+      "start": 2.7751012145748986,
+      "end": 3.6769230769230767
+     }
+    ]
+   },
+   {
+    "id": "s08a",
+    "chapter": 7,
+    "start": 155.8115384615385,
+    "dur": 9.626923076923077,
+    "speech": 9.126923076923077,
+    "voice": null,
+    "lines": [
+     {
+      "text": "And Sam?",
+      "start": 0.25,
+      "end": 0.8687744458930899
+     },
+     {
+      "text": "Her checkout never moved.",
+      "start": 0.8687744458930899,
+      "end": 2.802444589308996
+     },
+     {
+      "text": "Same branch, same change, right where she left it.",
+      "start": 2.802444589308996,
+      "end": 6.669784876140809
+     },
+     {
+      "text": "She finishes the badge and commits.",
+      "start": 6.669784876140809,
+      "end": 9.376923076923077
+     }
+    ]
+   },
+   {
+    "id": "s08b",
+    "chapter": 7,
+    "start": 165.88846153846157,
+    "dur": 7.038461538461538,
+    "speech": 6.538461538461538,
+    "voice": null,
+    "lines": [
+     {
+      "text": "One look at the Twiggle dashboard shows every task, who owns it, and what state it's in.",
+      "start": 0.25,
+      "end": 6.788461538461538
+     }
+    ]
+   },
+   {
+    "id": "s09a",
+    "chapter": 8,
+    "start": 174.2769230769231,
+    "dur": 5.465384615384615,
+    "speech": 4.965384615384615,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Any fix can run live, each on its own port.",
+      "start": 0.25,
+      "end": 4.203917378917378
+     },
+     {
+      "text": "No clashes.",
+      "start": 4.203917378917378,
+      "end": 5.215384615384615
+     }
+    ]
+   },
+   {
+    "id": "s09b",
+    "chapter": 8,
+    "start": 180.19230769230774,
+    "dur": 3.6,
+    "speech": 3.042307692307692,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Here's the bug.",
+      "start": 0.25,
+      "end": 1.5921945701357465
+     },
+     {
+      "text": "And here's the fix.",
+      "start": 1.5921945701357465,
+      "end": 3.292307692307692
+     }
+    ]
+   },
+   {
+    "id": "s09c",
+    "chapter": 8,
+    "start": 184.24230769230775,
+    "dur": 8.473076923076922,
+    "speech": 7.973076923076922,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Done.",
+      "start": 0.25,
+      "end": 0.6091476091476091
+     },
+     {
+      "text": "The agents commit, and release their workspaces.",
+      "start": 0.6091476091476091,
+      "end": 4.056964656964657
+     },
+     {
+      "text": "The branches stay for review.",
+      "start": 4.056964656964657,
+      "end": 6.14002079002079
+     },
+     {
+      "text": "But one release gets refused.",
+      "start": 6.14002079002079,
+      "end": 8.223076923076922
+     }
+    ]
+   },
+   {
+    "id": "s10a",
+    "chapter": 9,
+    "start": 194.0653846153847,
+    "dur": 11.619230769230768,
+    "speech": 11.119230769230768,
+    "voice": null,
+    "lines": [
+     {
+      "text": "While testing, the long-names agent left a .env file in its workspace, with a token in it.",
+      "start": 0.25,
+      "end": 7.1515915119363385
+     },
+     {
+      "text": "Git ignores the file, so no commit would ever catch it.",
+      "start": 7.1515915119363385,
+      "end": 11.369230769230768
+     }
+    ]
+   },
+   {
+    "id": "s10b",
+    "chapter": 9,
+    "start": 206.13461538461544,
+    "dur": 11.619230769230768,
+    "speech": 11.119230769230768,
+    "voice": null,
+    "lines": [
+     {
+      "text": "If that folder went back to the pool as it is, the next agent would inherit the token.",
+      "start": 0.25,
+      "end": 7.031942171303873
+     },
+     {
+      "text": "So Twiggle stops the release, and names the exact file.",
+      "start": 7.031942171303873,
+      "end": 11.369230769230768
+     }
+    ]
+   },
+   {
+    "id": "s10c",
+    "chapter": 9,
+    "start": 218.2038461538462,
+    "dur": 11.619230769230768,
+    "speech": 11.119230769230768,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Sam approves that one path.",
+      "start": 0.25,
+      "end": 2.114715719063545
+     },
+     {
+      "text": "Now the release moves the file into a private backup outside the project, archives the build output, and hands back a clean workspace.",
+      "start": 2.114715719063545,
+      "end": 11.369230769230768
+     }
+    ]
+   },
+   {
+    "id": "s11a",
+    "chapter": 10,
+    "start": 231.17307692307696,
+    "dur": 5.0807692307692305,
+    "speech": 4.5807692307692305,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Sam merges all three branches in one go.",
+      "start": 0.25,
+      "end": 3.5814685314685315
+     },
+     {
+      "text": "The tests pass.",
+      "start": 3.5814685314685315,
+      "end": 4.8307692307692305
+     }
+    ]
+   },
+   {
+    "id": "s11b",
+    "chapter": 10,
+    "start": 236.7038461538462,
+    "dur": 6.234615384615384,
+    "speech": 5.734615384615384,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Iced cups, order notes, long names.",
+      "start": 0.25,
+      "end": 2.8566433566433562
+     },
+     {
+      "text": "All fixed, and her badge got finished too.",
+      "start": 2.8566433566433562,
+      "end": 5.984615384615384
+     }
+    ]
+   },
+   {
+    "id": "s11c",
+    "chapter": 10,
+    "start": 243.38846153846157,
+    "dur": 3.9615384615384612,
+    "speech": 3.4615384615384612,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Back on the floor, the team has its fixes.",
+      "start": 0.25,
+      "end": 3.711538461538461
+     }
+    ]
+   },
+   {
+    "id": "s12a",
+    "chapter": 11,
+    "start": 248.70000000000005,
+    "dur": 2.8076923076923075,
+    "speech": 2.3076923076923075,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Then the next request comes in.",
+      "start": 0.25,
+      "end": 2.5576923076923075
+     }
+    ]
+   },
+   {
+    "id": "s12b",
+    "chapter": 11,
+    "start": 251.95769230769235,
+    "dur": 7.388461538461538,
+    "speech": 6.888461538461538,
+    "voice": null,
+    "lines": [
+     {
+      "text": "This time the agent doesn't start from zero.",
+      "start": 0.25,
+      "end": 3.109361393323657
+     },
+     {
+      "text": "Twiggle hands it a released workspace that's already prepared.",
+      "start": 3.109361393323657,
+      "end": 7.138461538461538
+     }
+    ]
+   },
+   {
+    "id": "s12c",
+    "chapter": 11,
+    "start": 259.7961538461539,
+    "dur": 10.43076923076923,
+    "speech": 9.93076923076923,
+    "voice": null,
+    "lines": [
+     {
+      "text": "The dependencies are already there, and checked unchanged.",
+      "start": 0.25,
+      "end": 4.014605329311211
+     },
+     {
+      "text": "Nothing to download, nothing to reinstall.",
+      "start": 4.014605329311211,
+      "end": 6.740698843640018
+     },
+     {
+      "text": "It owns a ready workspace, and gets straight to work.",
+      "start": 6.740698843640018,
+      "end": 10.18076923076923
+     }
+    ]
+   },
+   {
+    "id": "s13a",
+    "chapter": 12,
+    "start": 271.5769230769231,
+    "dur": 8.157692307692308,
+    "speech": 7.657692307692307,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Need Postgres or Redis?",
+      "start": 0.25,
+      "end": 1.8808048433048432
+     },
+     {
+      "text": "Every live preview gets its own login and empty database, on one shared local engine.",
+      "start": 1.8808048433048432,
+      "end": 7.907692307692307
+     }
+    ]
+   },
+   {
+    "id": "s13b",
+    "chapter": 12,
+    "start": 280.1846153846154,
+    "dur": 7.388461538461538,
+    "speech": 6.888461538461538,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Did a chat close in the middle of a task?",
+      "start": 0.25,
+      "end": 3.5340339892665473
+     },
+     {
+      "text": "Recover its workspace from your own terminal.",
+      "start": 3.5340339892665473,
+      "end": 7.138461538461538
+     }
+    ]
+   },
+   {
+    "id": "s14a",
+    "chapter": 13,
+    "start": 288.92307692307696,
+    "dur": 5.046153846153846,
+    "speech": 4.546153846153846,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Twiggle.",
+      "start": 0.25,
+      "end": 0.8561538461538462
+     },
+     {
+      "text": "Your agents get their own workspaces.",
+      "start": 0.8561538461538462,
+      "end": 3.6596153846153845
+     },
+     {
+      "text": "You keep yours.",
+      "start": 3.6596153846153845,
+      "end": 4.796153846153846
+     }
+    ]
+   },
+   {
+    "id": "s14b",
+    "chapter": 13,
+    "start": 294.4192307692308,
+    "dur": 7.003846153846153,
+    "speech": 6.503846153846153,
+    "voice": null,
+    "lines": [
+     {
+      "text": "It's free and open source.",
+      "start": 0.25,
+      "end": 2.2630952380952376
+     },
+     {
+      "text": "Paste one prompt into your coding agent, and try it today.",
+      "start": 2.2630952380952376,
+      "end": 6.753846153846153
      }
     ]
    }
   ],
-  "total": 445.2461538461536,
-  "recorded": "0/50"
+  "total": 302.67307692307696,
+  "recorded": "0/39"
  },
  "launch": {
   "cut": "launch",
@@ -1045,38 +880,43 @@
   "chapters": [
    {
     "id": "L1",
-    "title": "The problem",
+    "title": "Mid-feature",
     "start": 0.6
    },
    {
     "id": "L2",
-    "title": "One task",
-    "start": 15.299999999999999
+    "title": "Plain worktrees",
+    "start": 11.728571428571428
    },
    {
     "id": "L3",
-    "title": "Many tasks",
-    "start": 32.221428571428575
+    "title": "Twiggle",
+    "start": 18.535714285714285
    },
    {
     "id": "L4",
-    "title": "Preview",
-    "start": 37.96428571428572
+    "title": "Three workspaces",
+    "start": 26.064285714285717
    },
    {
     "id": "L5",
-    "title": "Review",
-    "start": 45.835714285714296
+    "title": "Your work stays put",
+    "start": 36.88142857142857
    },
    {
     "id": "L6",
-    "title": "Reuse",
-    "start": 51.57857142857144
+    "title": "Safe release",
+    "start": 40.361428571428576
    },
    {
     "id": "L7",
-    "title": "Get it",
-    "start": 56.607142857142875
+    "title": "Ready to go",
+    "start": 45.39000000000001
+   },
+   {
+    "id": "L8",
+    "title": "Twiggle",
+    "start": 51.48285714285715
    }
   ],
   "cues": [
@@ -1084,189 +924,184 @@
     "id": "L01",
     "chapter": 0,
     "start": 0.6,
-    "dur": 6.928571428571429,
-    "speech": 6.428571428571429,
+    "dur": 4.428571428571429,
+    "speech": 3.928571428571429,
     "voice": null,
     "lines": [
      {
-      "text": "Two coding agents in one folder edit the same files, and fight over one branch and one port.",
+      "text": "You're halfway through a feature, and the bug reports start landing.",
       "start": 0.25,
-      "end": 6.678571428571429
+      "end": 4.178571428571429
      }
     ]
    },
    {
     "id": "L02",
     "chapter": 0,
-    "start": 7.7785714285714285,
-    "dur": 6.921428571428572,
-    "speech": 6.421428571428572,
+    "start": 5.2785714285714285,
+    "dur": 5.85,
+    "speech": 5.35,
     "voice": null,
     "lines": [
      {
-      "text": "Twiggle gives every task its own Git worktree, on its own branch.",
+      "text": "Three bugs.",
       "start": 0.25,
-      "end": 4.423928571428572
+      "end": 1.0142857142857142
      },
      {
-      "text": "Your main checkout stays untouched.",
-      "start": 4.423928571428572,
-      "end": 6.671428571428573
+      "text": "Fixing them by hand means parking your own work for the afternoon.",
+      "start": 1.0142857142857142,
+      "end": 5.6
      }
     ]
    },
    {
     "id": "L03",
     "chapter": 1,
-    "start": 15.299999999999999,
-    "dur": 3.7142857142857144,
-    "speech": 3.2142857142857144,
+    "start": 11.728571428571428,
+    "dur": 6.207142857142857,
+    "speech": 5.707142857142857,
     "voice": null,
     "lines": [
      {
-      "text": "Ask your agent for a fix, in plain words.",
+      "text": "Agents can make plain worktrees.",
       "start": 0.25,
-      "end": 3.464285714285714
+      "end": 2.4503442340791737
+     },
+     {
+      "text": "But they start empty, and fight over the same port.",
+      "start": 2.4503442340791737,
+      "end": 5.957142857142857
      }
     ]
    },
    {
     "id": "L04",
-    "chapter": 1,
-    "start": 19.264285714285712,
-    "dur": 4.428571428571429,
-    "speech": 3.928571428571429,
+    "chapter": 2,
+    "start": 18.535714285714285,
+    "dur": 6.928571428571429,
+    "speech": 6.428571428571429,
     "voice": null,
     "lines": [
      {
-      "text": "It reserves a workspace: a new branch, in its own folder.",
+      "text": "Twiggle gives every task a prepared, tracked workspace with its own port, and keeps your checkout off limits.",
       "start": 0.25,
-      "end": 4.178571428571429
+      "end": 6.678571428571429
      }
     ]
    },
    {
     "id": "L05",
-    "chapter": 1,
-    "start": 23.942857142857143,
-    "dur": 3.7142857142857144,
-    "speech": 3.2142857142857144,
+    "chapter": 3,
+    "start": 26.064285714285717,
+    "dur": 6.207142857142857,
+    "speech": 5.707142857142857,
     "voice": null,
     "lines": [
      {
-      "text": "It makes the fix and runs the tests there.",
+      "text": "Hand each bug to its own agent.",
       "start": 0.25,
-      "end": 3.4642857142857144
+      "end": 2.741851106639839
+     },
+     {
+      "text": "Each one gets its own branch and folder.",
+      "start": 2.741851106639839,
+      "end": 5.957142857142857
      }
     ]
    },
    {
     "id": "L06",
-    "chapter": 1,
-    "start": 27.90714285714286,
-    "dur": 3.7142857142857144,
-    "speech": 3.2142857142857144,
+    "chapter": 3,
+    "start": 32.52142857142857,
+    "dur": 3.7600000000000002,
+    "speech": 2.142857142857143,
     "voice": null,
     "lines": [
      {
-      "text": "Your own unfinished work in main is never touched.",
+      "text": "Three fixes, tested, side by side.",
       "start": 0.25,
-      "end": 3.4642857142857144
+      "end": 2.392857142857143
      }
     ]
    },
    {
     "id": "L07",
-    "chapter": 2,
-    "start": 32.221428571428575,
-    "dur": 5.142857142857143,
-    "speech": 4.642857142857143,
+    "chapter": 4,
+    "start": 36.88142857142857,
+    "dur": 2.8800000000000003,
+    "speech": 1.7857142857142858,
     "voice": null,
     "lines": [
      {
-      "text": "Run more agents side by side, connected over MCP or plain shell commands.",
+      "text": "Your own work never moves.",
       "start": 0.25,
-      "end": 4.892857142857143
+      "end": 2.0357142857142856
      }
     ]
    },
    {
     "id": "L08",
-    "chapter": 3,
-    "start": 37.96428571428572,
-    "dur": 7.271428571428572,
-    "speech": 6.771428571428572,
-    "voice": null,
-    "lines": [
-     {
-      "text": "Preview each task on its own port.",
-      "start": 0.25,
-      "end": 3.201648351648352
-     },
-     {
-      "text": "Main still has the bug.",
-      "start": 3.201648351648352,
-      "end": 5.1983516483516485
-     },
-     {
-      "text": "The task has the fix.",
-      "start": 5.1983516483516485,
-      "end": 7.021428571428572
-     }
-    ]
-   },
-   {
-    "id": "L09",
-    "chapter": 4,
-    "start": 45.835714285714296,
-    "dur": 5.142857142857143,
-    "speech": 4.642857142857143,
-    "voice": null,
-    "lines": [
-     {
-      "text": "The branch stays, so you review it and merge it when you're ready.",
-      "start": 0.25,
-      "end": 4.892857142857143
-     }
-    ]
-   },
-   {
-    "id": "L10",
     "chapter": 5,
-    "start": 51.57857142857144,
+    "start": 40.361428571428576,
     "dur": 4.428571428571429,
     "speech": 3.928571428571429,
     "voice": null,
     "lines": [
      {
-      "text": "The next task reuses the same folder and its installed dependencies.",
+      "text": "And Twiggle won't hand a leftover secret to the next task.",
       "start": 0.25,
       "end": 4.178571428571429
      }
     ]
    },
    {
-    "id": "L11",
+    "id": "L09",
     "chapter": 6,
-    "start": 56.607142857142875,
-    "dur": 7.992857142857143,
-    "speech": 7.492857142857143,
+    "start": 45.39000000000001,
+    "dur": 5.492857142857143,
+    "speech": 4.992857142857143,
     "voice": null,
     "lines": [
      {
-      "text": "Twiggle is open source.",
+      "text": "The next task gets a workspace that's already set up.",
       "start": 0.25,
-      "end": 2.008527696793003
+      "end": 3.825965250965251
      },
      {
-      "text": "Get it on GitHub, and watch the full walkthrough to set it up step by step.",
-      "start": 2.008527696793003,
-      "end": 7.742857142857142
+      "text": "Nothing to reinstall.",
+      "start": 3.825965250965251,
+      "end": 5.242857142857143
+     }
+    ]
+   },
+   {
+    "id": "L10",
+    "chapter": 7,
+    "start": 51.48285714285715,
+    "dur": 6.914285714285715,
+    "speech": 6.414285714285715,
+    "voice": null,
+    "lines": [
+     {
+      "text": "Twiggle.",
+      "start": 0.25,
+      "end": 0.8398193760262727
+     },
+     {
+      "text": "Free and open source.",
+      "start": 0.8398193760262727,
+      "end": 2.3880952380952385
+     },
+     {
+      "text": "Paste one prompt into your coding agent, and try it today.",
+      "start": 2.3880952380952385,
+      "end": 6.6642857142857155
      }
     ]
    }
   ],
-  "total": 65.65000000000002,
-  "recorded": "0/11"
+  "total": 59.447142857142865,
+  "recorded": "0/10"
  }
 }

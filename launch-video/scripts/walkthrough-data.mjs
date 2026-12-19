@@ -133,7 +133,7 @@ const md = [
   "",
   "## How to record",
   "",
-  "1. Record each cue as its own file, named by its ID: `c06c.wav`, `L04.wav`. Read the text as written. Small rewordings are fine; the captions use the script text, so tell the editor (or edit the JSON) if you change words.",
+  "1. Record each cue as its own file, named by its ID: `s06c.wav`, `L04.wav`. Read the text as written. Small rewordings are fine; the captions use the script text, so tell the editor (or edit the JSON) if you change words.",
   "2. WAV, mono or stereo, 44.1 or 48 kHz, 16 or 24 bit. Quiet room, same mic distance throughout. Leave a short pause at each end: the measuring step finds where speech starts and ends.",
   "3. Put the files in `launch-video/public/voice/` and run `npm run data`. Each cue is then timed to your take, captions and chapter markers are rewritten, and `npm run render` builds both videos with your voice.",
   "4. Missing files are fine: those cues fall back to an estimated length and stay silent, so you can record and check one chapter at a time.",

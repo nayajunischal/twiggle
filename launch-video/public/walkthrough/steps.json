@@ -1,32 +1,110 @@
 {
+ "sam.diff": {
+  "cwd": "~/Code/finch",
+  "cmd": "git diff",
+  "out": "diff --git a/public/style.css b/public/style.css\nindex 856b08f..db2d55c 100644\n--- a/public/style.css\n+++ b/public/style.css\n@@ -64,6 +64,7 @@ article {\n }\n article .top { padding-bottom: var(--l); border-bottom: 1px dashed var(--rule); }\n article b { color: var(--accent); font-weight: bold; }\n+article.rush { outline: 3px solid var(--accent); }\n .detail { flex: 1; position: relative; padding: var(--xl) 4.5rem var(--xl) 0; overflow-wrap: anywhere; }\n .detail h2 { margin-bottom: var(--s); }\n .detail p { color: var(--muted); min-height: var(--label); }",
+  "code": 0
+ },
+ "sam.status": {
+  "cwd": "~/Code/finch",
+  "cmd": "git status --short",
+  "out": " M public/style.css",
+  "code": 0
+ },
+ "manual.stash": {
+  "cwd": "~/Code/finch",
+  "cmd": "git stash",
+  "out": "Saved working directory and index state WIP on main: 4000c4b Order rail with ticket cups",
+  "code": 0
+ },
+ "manual.branch": {
+  "cwd": "~/Code/finch",
+  "cmd": "git switch -c fix/iced-cup",
+  "out": "Switched to a new branch 'fix/iced-cup'",
+  "code": 0
+ },
+ "manual.install": {
+  "cwd": "~/Code/finch",
+  "cmd": "npm ci",
+  "out": "\nadded 67 packages, and audited 68 packages in 759ms\n\n33 packages are looking for funding\n  run `npm fund` for details\n\nfound 0 vulnerabilities",
+  "code": 0
+ },
+ "manual.test": {
+  "cwd": "~/Code/finch",
+  "cmd": "npm test 2>&1 | tail -8",
+  "out": "# tests 3\n# suites 0\n# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 234.311159",
+  "code": 0
+ },
+ "manual.commit": {
+  "cwd": "~/Code/finch",
+  "cmd": "git commit -qam \"Show the iced cup on iced tickets\"",
+  "out": "",
+  "code": 0
+ },
+ "manual.back": {
+  "cwd": "~/Code/finch",
+  "cmd": "git switch main",
+  "out": "Switched to branch 'main'",
+  "code": 0
+ },
+ "manual.pop": {
+  "cwd": "~/Code/finch",
+  "cmd": "git stash pop",
+  "out": "On branch main\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n  (use \"git restore <file>...\" to discard changes in working directory)\n\tmodified:   public/style.css\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")\nDropped refs/stash@{0} (62f136eaae9aae21695781483819833ed57c9f7b)",
+  "code": 0
+ },
+ "bare.add": {
+  "cwd": "~/Code/finch",
+  "cmd": "git worktree add -q ../finch-iced -b agent/iced-cup",
+  "out": "",
+  "code": 0
+ },
+ "bare.test": {
+  "cwd": "~/Code/finch",
+  "cmd": "cd ../finch-iced && npm test 2>&1 | grep -m2 -E 'ERR_MODULE_NOT_FOUND|Cannot find'",
+  "out": "#   throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);\n# Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'express' imported from /home/sam/Code/finch-iced/server.js",
+  "code": 0
+ },
+ "bare.add2": {
+  "cwd": "~/Code/finch",
+  "cmd": "git worktree add -q ../finch-notes -b agent/order-notes",
+  "out": "",
+  "code": 0
+ },
+ "bare.install": {
+  "cwd": "~/Code/finch",
+  "cmd": "cd ../finch-iced && npm ci\ncd ../finch-notes && npm ci",
+  "out": "\nadded 67 packages, and audited 68 packages in 755ms\n\n33 packages are looking for funding\n  run `npm fund` for details\n\nfound 0 vulnerabilities\n\nadded 67 packages, and audited 68 packages in 673ms\n\n33 packages are looking for funding\n  run `npm fund` for details\n\nfound 0 vulnerabilities",
+  "code": 0
+ },
+ "bare.start": {
+  "cwd": "~/Code/finch-iced",
+  "cmd": "npm start",
+  "out": "\n> start\n> node server.js\n\n(node:4751) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\nhttp://127.0.0.1:4310",
+  "code": null
+ },
+ "bare.clash": {
+  "cwd": "~/Code/finch-notes",
+  "cmd": "npm start",
+  "out": "Error: listen EADDRINUSE: address already in use 127.0.0.1:4310",
+  "code": 1
+ },
+ "bare.list": {
+  "cwd": "~/Code/finch",
+  "cmd": "git worktree list",
+  "out": "/home/sam/Code/finch        4000c4b [main]\n/home/sam/Code/finch-iced   4000c4b [agent/iced-cup]\n/home/sam/Code/finch-notes  4000c4b [agent/order-notes]",
+  "code": 0
+ },
  "install.clone": {
   "cwd": "~",
-  "cmd": "git clone https://github.com/nayajunischal/twiggle.git ~/.local/share/twiggle",
-  "out": "Cloning into '/home/sam/.local/share/twiggle'...",
+  "cmd": "git clone -q https://github.com/nayajunischal/twiggle.git ~/.local/share/twiggle",
+  "out": "",
   "code": 0
  },
  "install.link": {
   "cwd": "~",
-  "cmd": "mkdir -p ~/.local/bin\nln -s ~/.local/share/twiggle/skills/twiggle/scripts/twiggle.py ~/.local/bin/twiggle",
+  "cmd": "mkdir -p ~/.local/bin && ln -s ~/.local/share/twiggle/skills/twiggle/scripts/twiggle.py ~/.local/bin/twiggle",
   "out": "",
-  "code": 0
- },
- "install.path": {
-  "cwd": "~",
-  "cmd": "export PATH=\"$HOME/.local/bin:$PATH\"",
-  "out": "",
-  "code": 0
- },
- "install.version": {
-  "cwd": "~",
-  "cmd": "twiggle --help | head -4",
-  "out": "usage: twiggle [-h] [-C DIRECTORY] [--brief] [--timings]\n               {demo,ui,mcp,setup,enable,disable,sensitive,outputs,align,current,recover,work,inspect,plan,preflight,start,resume,pause,status,doctor,acquire,check,adopt,deps,prewarm,run,release,stop,routes,services,gc,help} ...\n\nTwiggle: reusable Git workspaces for parallel coding agents.",
-  "code": 0
- },
- "demo": {
-  "cwd": "~",
-  "cmd": "twiggle demo",
-  "out": "1. Inspecting a disposable repository with uncommitted notes.\n2. Created slot d688872e5f868644. Preparing a local Python environment.\n3. Released task/one. Commit dc2f28d5a6 stays on its branch.\n4. Reused the same environment on task/two. Verified clean main code.\nDone: two tasks, one workspace, one setup. Notes preserved. Temporary repo removed.",
   "code": 0
  },
  "enable": {
@@ -37,141 +115,129 @@
  },
  "status.empty": {
   "cwd": "~/Code/finch",
-  "cmd": "twiggle status",
-  "out": "Twiggle   pool 0/8   available 0   live 0/3\nScheduled limit 3   pressure: none detected   queued 0\nOWNER                  BRANCH                         STATE          LOCATION\nprimary                main                           protected      /home/sam/Code/finch\nWorktrees reused: 0   released: 0   component matches: 0/0\nnpm requests: 0 installed, 0 restored, 0 reused\nVolume: 11.2 GiB used, 57.6 GiB free",
+  "cmd": "twiggle status | head -4",
+  "out": "Twiggle   pool 0/8   available 0   live 0/3\nScheduled limit 3   pressure: none detected   queued 0\nOWNER                  BRANCH                         STATE          LOCATION\nprimary                main                           protected      /home/sam/Code/finch",
   "code": 0
  },
- "main.status": {
+ "a.acquire": {
   "cwd": "~/Code/finch",
-  "cmd": "git status --short",
-  "out": " M public/style.css",
+  "cmd": "twiggle acquire task/iced-cup --owner agent:iced-cup --task \"fix the iced cup icon\"",
+  "out": "{\n  \"action\": \"created\",\n  \"id\": \"4d1d6841756277cf\",\n  \"path\": \"/home/sam/Code/.twiggle-821bc89f4334/4d1d6841756277cf\",\n  \"lease\": \"a3af7c5d9588b57a215301f2b443b1c7\",\n  \"branch\": \"task/iced-cup\",\n  \"base\": \"4000c4b8c012a7fd096833b9f31aceefb5e4cdb3\",\n  \"profile\": {\n    \"fingerprint\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\",\n    \"component_fingerprints\": {\n      \"node\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\"\n    },\n    \"inputs\": [\n      \"package-lock.json\",\n      \"package.json\"\n    ],\n    \"detected\": [\n      \"node\"\n    ],\n    \"scripts\": {\n      \"package.json\": [\n        \"start\",\n        \"test\"\n      ]\n    },\n    \"modified_inputs\": []\n  },\n  \"plan\": {\n    \"tier\": \"unspecified\",\n    \"cold\": false,\n    \"needs\": []\n  },\n  \"python_alignment\": [],\n  \"requested_components\": [],\n  \"components\": {\n    \"node\": \"missing\"\n  },\n  \"matching_components\": [],\n  \"invalidated\": {},\n  \"python_checks\": {},\n  \"preparation_matches\": false\n}",
   "code": 0
  },
- "a1.acquire": {
+ "c.acquire": {
   "cwd": "~/Code/finch",
-  "cmd": "twiggle acquire task/iced-cup --owner agent:chat-1 --task \"fix the iced cup icon\"",
-  "out": "{\n  \"action\": \"created\",\n  \"id\": \"e34feae99c6951f3\",\n  \"path\": \"/home/sam/Code/.twiggle-821bc89f4334/e34feae99c6951f3\",\n  \"lease\": \"987d0e110038d60cfb6f9ae2b97e1e7c\",\n  \"branch\": \"task/iced-cup\",\n  \"base\": \"f559b864c6cdcc2c0423d4d8bc48ac4949a5ea61\",\n  \"profile\": {\n    \"fingerprint\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\",\n    \"component_fingerprints\": {\n      \"node\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\"\n    },\n    \"inputs\": [\n      \"package-lock.json\",\n      \"package.json\"\n    ],\n    \"detected\": [\n      \"node\"\n    ],\n    \"scripts\": {\n      \"package.json\": [\n        \"start\",\n        \"test\"\n      ]\n    },\n    \"modified_inputs\": []\n  },\n  \"plan\": {\n    \"tier\": \"unspecified\",\n    \"cold\": false,\n    \"needs\": []\n  },\n  \"python_alignment\": [],\n  \"requested_components\": [],\n  \"components\": {\n    \"node\": \"missing\"\n  },\n  \"matching_components\": [],\n  \"invalidated\": {},\n  \"python_checks\": {},\n  \"preparation_matches\": false\n}",
+  "cmd": "twiggle acquire task/long-names --owner agent:long-names --task \"allow long customer names\"",
+  "out": "{\n  \"action\": \"created\",\n  \"id\": \"4fd440fe85ff0c89\",\n  \"path\": \"/home/sam/Code/.twiggle-821bc89f4334/4fd440fe85ff0c89\",\n  \"lease\": \"9f145530b0dba85c9c115223024c2ca5\",\n  \"branch\": \"task/long-names\",\n  \"base\": \"4000c4b8c012a7fd096833b9f31aceefb5e4cdb3\",\n  \"profile\": {\n    \"component_fingerprints\": {\n      \"node\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\"\n    },\n    \"detected\": [\n      \"node\"\n    ],\n    \"fingerprint\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\",\n    \"inputs\": [\n      \"package-lock.json\",\n      \"package.json\"\n    ],\n    \"scripts\": {\n      \"package.json\": [\n        \"start\",\n        \"test\"\n      ]\n    },\n    \"modified_inputs\": []\n  },\n  \"plan\": {\n    \"tier\": \"unspecified\",\n    \"cold\": false,\n    \"needs\": []\n  },\n  \"python_alignment\": [],\n  \"requested_components\": [],\n  \"components\": {\n    \"node\": \"missing\"\n  },\n  \"matching_components\": [],\n  \"invalidated\": {},\n  \"python_checks\": {},\n  \"preparation_matches\": false\n}",
   "code": 0
  },
- "a1.deps": {
+ "a.deps": {
   "cwd": "~/Code/finch",
   "cmd": "twiggle deps $LEASE",
-  "out": "\nadded 67 packages in 933ms\n{\n  \"action\": \"installed\",\n  \"cloned\": 0,\n  \"copied\": 0,\n  \"published\": false,\n  \"reason\": \"single workspace\"\n}",
+  "out": "\nadded 67 packages in 734ms\n{\n  \"action\": \"installed\",\n  \"cloned\": 0,\n  \"copied\": 1432,\n  \"published\": true,\n  \"reason\": \"shared demand\"\n}",
   "code": 0
  },
- "a1.diff": {
-  "cwd": "~/Code/.twiggle-821bc89f4334/e34feae99c6951f3",
-  "cmd": "git diff -U1",
-  "out": "diff --git a/public/app.js b/public/app.js\nindex 8ed03e7..786b946 100644\n--- a/public/app.js\n+++ b/public/app.js\n@@ -26,3 +26,3 @@ function render() {\n     const card = $(\"template\").content.firstElementChild.cloneNode(true);\n-    card.className = \"hot\";\n+    card.className = ticket.style.toLowerCase();\n     card.querySelector(\"b\").textContent = `#${String(ticket.id).padStart(3, \"0\")}`;",
+ "c.deps": {
+  "cwd": "~/Code/finch",
+  "cmd": "twiggle deps $LEASE",
+  "out": "{\n  \"action\": \"restored\",\n  \"cloned\": 0,\n  \"copied\": 1432\n}",
   "code": 0
  },
- "a1.test": {
+ "a.diff": {
+  "cwd": "~/Code/.twiggle-821bc89f4334/4d1d6841756277cf",
+  "cmd": "git diff -U0 | tail -2",
+  "out": "-    card.className = \"hot\";\n+    card.className = ticket.style.toLowerCase();",
+  "code": 0
+ },
+ "c.diff": {
+  "cwd": "~/Code/.twiggle-821bc89f4334/4fd440fe85ff0c89",
+  "cmd": "git diff -U0 | grep '^[-+] '",
+  "out": "-  name: z.string().trim().min(1).max(8),\n+  name: z.string().trim().min(1).max(32),\n+  assert.equal(newOrder.parse({ ...ticket, name: \"Christopher Alexander\" }).name, \"Christopher Alexander\");",
+  "code": 0
+ },
+ "a.test": {
   "cwd": "~/Code/finch",
   "cmd": "twiggle run $LEASE -- npm test",
-  "out": "\n> test\n> node --test\n\nTAP version 13\n# (node:4183) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: create, complete and reject a conflicting update over HTTP\nok 1 - create, complete and reject a conflicting update over HTTP\n  ---\n  duration_ms: 65.948603\n  type: 'test'\n  ...\n# (node:4184) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: validates a ticket before writing to SQLite\nok 2 - validates a ticket before writing to SQLite\n  ---\n  duration_ms: 2.192699\n  type: 'test'\n  ...\n# Subtest: rejects stale edits and preserves ready tickets across restarts\nok 3 - rejects stale edits and preserves ready tickets across restarts\n  ---\n  duration_ms: 15.299595\n  type: 'test'\n  ...\n1..3\n# tests 3\n# suites 0\n# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 240.77201",
+  "out": "\n> test\n> node --test\n\nTAP version 13\n# (node:5019) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: create, complete and reject a conflicting update over HTTP\nok 1 - create, complete and reject a conflicting update over HTTP\n  ---\n  duration_ms: 53.131896\n  type: 'test'\n  ...\n# (node:5020) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: validates a ticket before writing to SQLite\nok 2 - validates a ticket before writing to SQLite\n  ---\n  duration_ms: 2.148508\n  type: 'test'\n  ...\n# Subtest: rejects stale edits and preserves ready tickets across restarts\nok 3 - rejects stale edits and preserves ready tickets across restarts\n  ---\n  duration_ms: 16.788786\n  type: 'test'\n  ...\n1..3\n# tests 3\n# suites 0\n# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 234.457228",
   "code": 0
  },
- "a1.commit": {
-  "cwd": "~/Code/.twiggle-821bc89f4334/e34feae99c6951f3",
+ "c.test": {
+  "cwd": "~/Code/finch",
+  "cmd": "twiggle run $LEASE -- npm test",
+  "out": "\n> test\n> node --test\n\nTAP version 13\n# (node:5060) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: create, complete and reject a conflicting update over HTTP\nok 1 - create, complete and reject a conflicting update over HTTP\n  ---\n  duration_ms: 65.296677\n  type: 'test'\n  ...\n# (node:5061) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n# (Use `node --trace-warnings ...` to show where the warning was created)\n# Subtest: validates a ticket before writing to SQLite\nok 2 - validates a ticket before writing to SQLite\n  ---\n  duration_ms: 2.022908\n  type: 'test'\n  ...\n# Subtest: rejects stale edits and preserves ready tickets across restarts\nok 3 - rejects stale edits and preserves ready tickets across restarts\n  ---\n  duration_ms: 12.795155\n  type: 'test'\n  ...\n1..3\n# tests 3\n# suites 0\n# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 231.229362",
+  "code": 0
+ },
+ "a.commit": {
+  "cwd": "~/Code/.twiggle-821bc89f4334/4d1d6841756277cf",
   "cmd": "git commit -qam \"Show the iced cup on iced tickets\" && git log --oneline -1",
-  "out": "3e0bc9c Show the iced cup on iced tickets",
+  "out": "8009188 Show the iced cup on iced tickets",
   "code": 0
  },
- "main.status.after": {
-  "cwd": "~/Code/finch",
-  "cmd": "git status --short",
-  "out": " M public/style.css",
-  "code": 0
- },
- "a3.acquire": {
-  "cwd": "~/Code/finch",
-  "cmd": "twiggle acquire task/setup-docs --owner agent:chat-3 --cold",
-  "out": "{\n  \"action\": \"created\",\n  \"id\": \"ff7e8d00eceb810f\",\n  \"path\": \"/home/sam/Code/.twiggle-821bc89f4334/ff7e8d00eceb810f\",\n  \"lease\": \"9ae3511d3576b12eb845d0229844b2b4\",\n  \"branch\": \"task/setup-docs\",\n  \"base\": \"f559b864c6cdcc2c0423d4d8bc48ac4949a5ea61\",\n  \"profile\": {\n    \"component_fingerprints\": {\n      \"node\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\"\n    },\n    \"detected\": [\n      \"node\"\n    ],\n    \"fingerprint\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\",\n    \"inputs\": [\n      \"package-lock.json\",\n      \"package.json\"\n    ],\n    \"scripts\": {\n      \"package.json\": [\n        \"start\",\n        \"test\"\n      ]\n    },\n    \"modified_inputs\": []\n  },\n  \"plan\": null,\n  \"python_alignment\": [],\n  \"requested_components\": [],\n  \"components\": {\n    \"node\": \"missing\"\n  },\n  \"matching_components\": [],\n  \"invalidated\": {},\n  \"python_checks\": {},\n  \"preparation_matches\": false\n}",
+ "c.commit": {
+  "cwd": "~/Code/.twiggle-821bc89f4334/4fd440fe85ff0c89",
+  "cmd": "git commit -qam \"Accept customer names up to 32 characters\" && git log --oneline -1",
+  "out": "55c451d Accept customer names up to 32 characters",
   "code": 0
  },
  "status.three": {
   "cwd": "~/Code/finch",
-  "cmd": "twiggle status",
-  "out": "Twiggle   pool 3/8   available 0   live 0/3\nScheduled limit 3   pressure: none detected   queued 0\nOWNER                  BRANCH                         STATE          LOCATION\nmcp:3249f591           task/order-history             reserved       /home/sam/Code/.twiggle-821bc89f4334/2675f68f3e48321f\nagent:chat-1           task/iced-cup                  reserved       /home/sam/Code/.twiggle-821bc89f4334/e34feae99c6951f3\nagent:chat-3           task/setup-docs                reserved       /home/sam/Code/.twiggle-821bc89f4334/ff7e8d00eceb810f\nprimary                main                           protected      /home/sam/Code/finch\nWorktrees reused: 0   released: 0   component matches: 0/0\nnpm requests: 1 installed, 0 restored, 0 reused\nVolume: 11.2 GiB used, 57.5 GiB free",
+  "cmd": "twiggle status | head -7",
+  "out": "Twiggle   pool 3/8   available 0   live 0/3\nScheduled limit 3   pressure: none detected   queued 0\nOWNER                  BRANCH                         STATE          LOCATION\nagent:iced-cup         task/iced-cup                  reserved       /home/sam/Code/.twiggle-821bc89f4334/4d1d6841756277cf\nagent:long-names       task/long-names                reserved       /home/sam/Code/.twiggle-821bc89f4334/4fd440fe85ff0c89\nmcp:7a164209           task/order-notes               reserved       /home/sam/Code/.twiggle-821bc89f4334/f8d39c8e16ac8cd7\nprimary                main                           protected      /home/sam/Code/finch",
   "code": 0
  },
- "a1.live": {
+ "sam.status.after": {
+  "cwd": "~/Code/finch",
+  "cmd": "git status --short",
+  "out": " M public/style.css",
+  "code": 0
+ },
+ "sam.commit": {
+  "cwd": "~/Code/finch",
+  "cmd": "git commit -qam \"Add a rush badge to urgent tickets\" && git log --oneline -1",
+  "out": "e973a69 Add a rush badge to urgent tickets",
+  "code": 0
+ },
+ "a.live": {
   "cwd": "~/Code/finch",
   "cmd": "twiggle run --live $LEASE -- npm start",
-  "out": "\n> start\n> node server.js\n\n(node:4463) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\nhttp://127.0.0.1:39259",
+  "out": "\n> start\n> node server.js\n\n(node:5300) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\nhttp://127.0.0.1:43705",
   "code": null
  },
  "status.live": {
   "cwd": "~/Code/finch",
   "cmd": "twiggle status | head -7",
-  "out": "Twiggle   pool 3/8   available 0   live 1/3\nScheduled limit 3   pressure: none detected   queued 0\nOWNER                  BRANCH                         STATE          LOCATION\nmcp:3249f591           task/order-history             reserved       /home/sam/Code/.twiggle-821bc89f4334/2675f68f3e48321f\nagent:chat-1           task/iced-cup                  live           http://127.0.0.1:39259\nagent:chat-3           task/setup-docs                reserved       /home/sam/Code/.twiggle-821bc89f4334/ff7e8d00eceb810f\nprimary                main                           protected      /home/sam/Code/finch",
+  "out": "Twiggle   pool 3/8   available 0   live 2/3\nScheduled limit 3   pressure: none detected   queued 0\nOWNER                  BRANCH                         STATE          LOCATION\nagent:iced-cup         task/iced-cup                  live           http://127.0.0.1:43705\nagent:long-names       task/long-names                live           http://127.0.0.1:40145\nmcp:7a164209           task/order-notes               reserved       /home/sam/Code/.twiggle-821bc89f4334/f8d39c8e16ac8cd7\nprimary                main                           protected      /home/sam/Code/finch",
   "code": 0
  },
- "a1.stop": {
+ "a.stop": {
   "cwd": "~/Code/finch",
   "cmd": "twiggle stop $LEASE",
-  "out": "{\n  \"action\": \"stop_requested\",\n  \"id\": \"e34feae99c6951f3\",\n  \"slot\": 1\n}",
+  "out": "{\n  \"action\": \"stop_requested\",\n  \"id\": \"4d1d6841756277cf\",\n  \"slot\": 2\n}",
   "code": 0
  },
- "a1.release": {
+ "c.stop": {
+  "cwd": "~/Code/finch",
+  "cmd": "twiggle stop $LEASE",
+  "out": "{\n  \"action\": \"stop_requested\",\n  \"id\": \"4fd440fe85ff0c89\",\n  \"slot\": 1\n}",
+  "code": 0
+ },
+ "a.release": {
   "cwd": "~/Code/finch",
   "cmd": "twiggle release $LEASE",
-  "out": "{\n  \"action\": \"released\",\n  \"id\": \"e34feae99c6951f3\",\n  \"branch\": \"task/iced-cup\",\n  \"commit\": \"3e0bc9c48b19adf683f028e1983919d5cd770a92\"\n}",
+  "out": "{\n  \"action\": \"released\",\n  \"id\": \"4d1d6841756277cf\",\n  \"branch\": \"task/iced-cup\",\n  \"commit\": \"800918860a2712daa226bb1cbcdbc82e6920b9c4\"\n}",
   "code": 0
  },
- "review.log": {
-  "cwd": "~/Code/finch",
-  "cmd": "git log --oneline main..task/iced-cup",
-  "out": "3e0bc9c Show the iced cup on iced tickets",
-  "code": 0
- },
- "review.merge": {
-  "cwd": "~/Code/finch",
-  "cmd": "git merge --ff-only task/iced-cup",
-  "out": "Updating f559b86..3e0bc9c\nFast-forward\n public/app.js | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)",
-  "code": 0
- },
- "status.released": {
-  "cwd": "~/Code/finch",
-  "cmd": "twiggle status | head -8",
-  "out": "Twiggle   pool 3/8   available 1   live 0/3\nScheduled limit 3   pressure: none detected   queued 0\nOWNER                  BRANCH                         STATE          LOCATION\nmcp:3249f591           task/order-history             reserved       /home/sam/Code/.twiggle-821bc89f4334/2675f68f3e48321f\npool                   task/iced-cup                  available      /home/sam/Code/.twiggle-821bc89f4334/e34feae99c6951f3\nagent:chat-3           task/setup-docs                reserved       /home/sam/Code/.twiggle-821bc89f4334/ff7e8d00eceb810f\nprimary                main                           protected      /home/sam/Code/finch\nWorktrees reused: 0   released: 1   component matches: 0/0",
-  "code": 0
- },
- "a4.acquire": {
-  "cwd": "~/Code/finch",
-  "cmd": "twiggle acquire task/rush-badge --owner agent:chat-4 --task \"style rush tickets\"",
-  "out": "{\n  \"action\": \"reused\",\n  \"id\": \"e34feae99c6951f3\",\n  \"path\": \"/home/sam/Code/.twiggle-821bc89f4334/e34feae99c6951f3\",\n  \"lease\": \"6af2475d431c44792fecac57642fd98f\",\n  \"branch\": \"task/rush-badge\",\n  \"base\": \"3e0bc9c48b19adf683f028e1983919d5cd770a92\",\n  \"profile\": {\n    \"component_fingerprints\": {\n      \"node\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\"\n    },\n    \"detected\": [\n      \"node\"\n    ],\n    \"fingerprint\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\",\n    \"inputs\": [\n      \"package-lock.json\",\n      \"package.json\"\n    ],\n    \"scripts\": {\n      \"package.json\": [\n        \"start\",\n        \"test\"\n      ]\n    },\n    \"modified_inputs\": []\n  },\n  \"plan\": {\n    \"tier\": \"unspecified\",\n    \"cold\": false,\n    \"needs\": []\n  },\n  \"python_alignment\": [],\n  \"requested_components\": [],\n  \"components\": {\n    \"node\": \"matched\"\n  },\n  \"matching_components\": [\n    \"node\"\n  ],\n  \"invalidated\": {},\n  \"python_checks\": {},\n  \"preparation_matches\": true\n}",
-  "code": 0
- },
- "a4.deps": {
-  "cwd": "~/Code/finch",
-  "cmd": "twiggle deps $LEASE",
-  "out": "{\n  \"action\": \"reused\",\n  \"cloned\": 0,\n  \"copied\": 0\n}",
-  "code": 0
- },
- "prewarm": {
-  "cwd": "~/Code/finch",
-  "cmd": "twiggle prewarm --count 2",
-  "out": "\nadded 67 packages in 764ms\n{\n  \"base\": \"3e0bc9c48b19adf683f028e1983919d5cd770a92\",\n  \"target\": 2,\n  \"source\": \"explicit\",\n  \"worktrees\": [\n    {\n      \"id\": \"997411a6a047edd5\",\n      \"action\": \"installed\",\n      \"cloned\": 0,\n      \"copied\": 1432,\n      \"published\": true,\n      \"reason\": \"shared demand\"\n    },\n    {\n      \"id\": \"72130655f8f53017\",\n      \"action\": \"restored\",\n      \"cloned\": 0,\n      \"copied\": 1432\n    }\n  ]\n}",
-  "code": 0
- },
- "a4.services": {
-  "cwd": "~/Code/finch",
-  "cmd": "twiggle run --live --services postgres,redis $LEASE -- sh -c '\n  psql \"$TWIGGLE_POSTGRES_URL\" -Atc \"select current_user, current_database()\"\n  redis-cli -u \"$TWIGGLE_REDIS_URL/0\" set \"$TWIGGLE_NAMESPACE:hello\" world 2>/dev/null'",
-  "out": "tw8a893475e72bf2597e6f212d|tw8a893475e72bf2597e6f212d\nOK",
-  "code": 0
- },
- "routes.set": {
-  "cwd": "~/Code/finch",
-  "cmd": "twiggle routes set local PORT=port FINCH_DB=sqlite",
-  "out": "{\n  \"action\": \"set\",\n  \"name\": \"local\",\n  \"routes\": {\n    \"PORT\": \"port\",\n    \"FINCH_DB\": \"sqlite\"\n  }\n}",
-  "code": 0
- },
- "env.release.refused": {
+ "c.release.refused": {
   "cwd": "~/Code/finch",
   "cmd": "twiggle release $LEASE",
   "out": "twiggle: ignored files need review before reuse or removal; unapproved environment file: '.env'\nRelease troubleshooting: twiggle release --help",
   "code": 1
+ },
+ "c.ignored": {
+  "cwd": "~/Code/.twiggle-821bc89f4334/4fd440fe85ff0c89",
+  "cmd": "git status --short --ignored | grep '^!!'",
+  "out": "!! .env\n!! dist/\n!! node_modules/",
+  "code": 0
  },
  "env.set": {
   "cwd": "~/Code/finch",
@@ -179,40 +245,64 @@
   "out": "{\n  \"scope\": \"clone\",\n  \"paths\": [\n    \".env\"\n  ]\n}",
   "code": 0
  },
- "env.release": {
+ "c.release": {
   "cwd": "~/Code/finch",
   "cmd": "twiggle release $LEASE",
-  "out": "twiggle: private backups saved for branch 'task/rush-badge': 3e0bc9c48b19-33602b6bb672315a-e79a7fda8cad34c2; see twiggle sensitive list\ntwiggle: preserved ignored outputs at '/home/sam/Code/finch/.git/twiggle/outputs-3e0bc9c48b19-imgmcb4d'\n{\n  \"action\": \"released\",\n  \"id\": \"e34feae99c6951f3\",\n  \"branch\": \"task/rush-badge\",\n  \"commit\": \"3e0bc9c48b19adf683f028e1983919d5cd770a92\",\n  \"output_archive\": \"/home/sam/Code/finch/.git/twiggle/outputs-3e0bc9c48b19-imgmcb4d\",\n  \"sensitive_backups\": [\n    \"3e0bc9c48b19-33602b6bb672315a-e79a7fda8cad34c2\"\n  ]\n}",
+  "out": "twiggle: private backups saved for branch 'task/long-names': 55c451d900f3-07669d4b55466d0f-faaa6bfe0ebb0346; see twiggle sensitive list\ntwiggle: preserved ignored outputs at '/home/sam/Code/finch/.git/twiggle/outputs-55c451d900f3-ipxyc81y'\n{\n  \"action\": \"released\",\n  \"id\": \"4fd440fe85ff0c89\",\n  \"branch\": \"task/long-names\",\n  \"commit\": \"55c451d900f3df09476d7506c221382586c33410\",\n  \"output_archive\": \"/home/sam/Code/finch/.git/twiggle/outputs-55c451d900f3-ipxyc81y\",\n  \"sensitive_backups\": [\n    \"55c451d900f3-07669d4b55466d0f-faaa6bfe0ebb0346\"\n  ]\n}",
   "code": 0
  },
- "env.list": {
+ "merge": {
   "cwd": "~/Code/finch",
-  "cmd": "twiggle sensitive list",
-  "out": "{\n  \"backups\": [\n    {\n      \"id\": \"3e0bc9c48b19-33602b6bb672315a-e79a7fda8cad34c2\",\n      \"file\": \".env\",\n      \"branch\": \"task/rush-badge\",\n      \"workspace\": \"e34feae99c6951f3\",\n      \"released\": 1797683422,\n      \"bytes\": 23,\n      \"allocated_bytes\": 4096,\n      \"modified\": 1797683422\n    }\n  ],\n  \"review\": [],\n  \"bytes\": 23,\n  \"allocated_bytes\": 4096\n}",
+  "cmd": "git merge --no-edit task/iced-cup task/order-notes task/long-names",
+  "out": "Trying simple merge with task/iced-cup\nTrying simple merge with task/order-notes\nSimple merge did not work, trying automatic merge.\nAuto-merging public/app.js\nTrying simple merge with task/long-names\nMerge made by the 'octopus' strategy.\n orders.js           | 2 +-\n public/app.js       | 4 ++--\n test/orders.test.js | 1 +\n 3 files changed, 4 insertions(+), 3 deletions(-)",
   "code": 0
  },
- "outputs.list": {
+ "main.test": {
   "cwd": "~/Code/finch",
-  "cmd": "twiggle outputs list",
-  "out": "{\n  \"archives\": [\n    {\n      \"id\": \"outputs-3e0bc9c48b19-imgmcb4d\",\n      \"archived\": 1797683422,\n      \"allocated_bytes\": 28672,\n      \"path\": \"/home/sam/Code/finch/.git/twiggle/outputs-3e0bc9c48b19-imgmcb4d\"\n    }\n  ],\n  \"allocated_bytes\": 28672\n}",
+  "cmd": "npm ci --silent && npm test 2>&1 | grep -E '^# (tests|pass|fail)'",
+  "out": "# tests 3\n# pass 3\n# fail 0",
   "code": 0
  },
- "capacity": {
+ "d.acquire": {
   "cwd": "~/Code/finch",
-  "cmd": "git config twiggle.poolLimit 12\ngit config twiggle.liveLimit 4\ntwiggle status | head -1",
-  "out": "Twiggle   pool 5/12   available 3   live 0/4",
+  "cmd": "twiggle acquire task/newest-first --owner agent:newest-first --task \"sort ready tickets\"",
+  "out": "{\n  \"action\": \"reused\",\n  \"id\": \"4fd440fe85ff0c89\",\n  \"path\": \"/home/sam/Code/.twiggle-821bc89f4334/4fd440fe85ff0c89\",\n  \"lease\": \"70a45651ec53c2facb0ac9bc64897586\",\n  \"branch\": \"task/newest-first\",\n  \"base\": \"04df8302aad122fbc32b2afc2f793b212e72d67c\",\n  \"profile\": {\n    \"component_fingerprints\": {\n      \"node\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\"\n    },\n    \"detected\": [\n      \"node\"\n    ],\n    \"fingerprint\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\",\n    \"inputs\": [\n      \"package-lock.json\",\n      \"package.json\"\n    ],\n    \"scripts\": {\n      \"package.json\": [\n        \"start\",\n        \"test\"\n      ]\n    },\n    \"modified_inputs\": []\n  },\n  \"plan\": {\n    \"tier\": \"unspecified\",\n    \"cold\": false,\n    \"needs\": []\n  },\n  \"python_alignment\": [],\n  \"requested_components\": [],\n  \"components\": {\n    \"node\": \"matched\"\n  },\n  \"matching_components\": [\n    \"node\"\n  ],\n  \"invalidated\": {},\n  \"python_checks\": {},\n  \"preparation_matches\": true\n}",
+  "code": 0
+ },
+ "d.check": {
+  "cwd": "~/Code/.twiggle-821bc89f4334/4fd440fe85ff0c89",
+  "cmd": "ls -d node_modules && git log --oneline -1",
+  "out": "node_modules\n04df830 Merge branches 'task/iced-cup', 'task/order-notes' and 'task/long-names'",
+  "code": 0
+ },
+ "d.deps": {
+  "cwd": "~/Code/finch",
+  "cmd": "twiggle deps $LEASE",
+  "out": "{\n  \"action\": \"reused\",\n  \"cloned\": 0,\n  \"copied\": 0\n}",
+  "code": 0
+ },
+ "d.test": {
+  "cwd": "~/Code/finch",
+  "cmd": "twiggle run $LEASE -- npm test 2>&1 | grep -E '^# (tests|pass)'",
+  "out": "# tests 3\n# pass 3",
+  "code": 0
+ },
+ "status.reuse": {
+  "cwd": "~/Code/finch",
+  "cmd": "twiggle status | sed -n '1p;/^Worktrees/,/^npm/p'",
+  "out": "Twiggle   pool 3/8   available 2   live 0/3\nWorktrees reused: 1   released: 3   component matches: 0/0\nnpm requests: 1 installed, 1 restored, 1 reused",
+  "code": 0
+ },
+ "d.services": {
+  "cwd": "~/Code/finch",
+  "cmd": "twiggle run --live --services postgres $LEASE -- \\\n  sh -c 'psql \"$TWIGGLE_POSTGRES_URL\" -Atc \"select current_database()\"'",
+  "out": "tw186801865155fc4ae77dd527",
   "code": 0
  },
  "gc": {
   "cwd": "~/Code/finch",
-  "cmd": "twiggle gc",
-  "out": "{\n  \"dry_run\": true,\n  \"worktrees\": [\n    {\n      \"path\": \"/home/sam/Code/.twiggle-821bc89f4334/2675f68f3e48321f\",\n      \"branch\": \"task/order-history\",\n      \"owner\": null,\n      \"updated\": 1797683426,\n      \"id\": \"2675f68f3e48321f\",\n      \"kind\": \"pool\",\n      \"recorded_components\": [\n        \"node\"\n      ],\n      \"state\": \"review\",\n      \"reason\": \"ignored files need review before reuse or removal\"\n    },\n    {\n      \"path\": \"/home/sam/Code/.twiggle-821bc89f4334/72130655f8f53017\",\n      \"branch\": null,\n      \"owner\": null,\n      \"updated\": 1797683419,\n      \"id\": \"72130655f8f53017\",\n      \"kind\": \"pool\",\n      \"recorded_components\": [\n        \"node\"\n      ],\n      \"state\": \"removable\",\n      \"prepared_for\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\"\n    },\n    {\n      \"path\": \"/home/sam/Code/.twiggle-821bc89f4334/997411a6a047edd5\",\n      \"branch\": null,\n      \"owner\": null,\n      \"updated\": 1797683418,\n      \"id\": \"997411a6a047edd5\",\n      \"kind\": \"pool\",\n      \"recorded_components\": [\n        \"node\"\n      ],\n      \"state\": \"removable\",\n      \"prepared_for\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\"\n    },\n    {\n      \"path\": \"/home/sam/Code/.twiggle-821bc89f4334/e34feae99c6951f3\",\n      \"branch\": \"task/rush-badge\",\n      \"owner\": null,\n      \"updated\": 1797683422,\n      \"id\": \"e34feae99c6951f3\",\n      \"kind\": \"pool\",\n      \"recorded_components\": [\n        \"node\"\n      ],\n      \"state\": \"removable\",\n      \"prepared_for\": \"24f9e5f7ce2601b2a5e75f0d2c420cad5f2b027978fcd4d7aff8d5dcd0111029\"\n    },\n    {\n      \"path\": \"/home/sam/Code/.twiggle-821bc89f4334/ff7e8d00eceb810f\",\n      \"branch\": \"task/setup-docs\",\n      \"owner\": \"agent:chat-3\",\n      \"updated\": 1797683400,\n      \"id\": \"ff7e8d00eceb810f\",\n      \"kind\": \"pool\",\n      \"recorded_components\": [],\n      \"requested_components\": [],\n      \"state\": \"reserved\"\n    },\n    {\n      \"path\": \"/home/sam/Code/finch\",\n      \"branch\": \"refs/heads/main\",\n      \"state\": \"protected\",\n      \"kind\": \"primary\"\n    }\n  ]\n}",
-  "code": 0
- },
- "disable": {
-  "cwd": "~/Code/finch",
-  "cmd": "twiggle disable",
-  "out": "{\n  \"enabled\": false,\n  \"scope\": \"clone\",\n  \"root\": \"/home/sam/Code/finch\"\n}",
+  "cmd": "twiggle gc | grep -c removable",
+  "out": "1",
   "code": 0
  }
 }
