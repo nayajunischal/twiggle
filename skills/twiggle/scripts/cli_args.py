@@ -20,6 +20,17 @@ def owner_name(value):
     return value
 
 
+def days(value):
+    """A whole number of days from 1 to 36500: pruning never means "everything"."""
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if not 1 <= number <= 36500:
+        raise argparse.ArgumentTypeError("expected a whole number of days from 1 to 36500")
+    return number
+
+
 def allocation_options(group):
     group.add_argument("--cold", action="store_true", help="prefer unprepared slots for source-only work")
     group.add_argument("--needs", type=components.needs, help="prefer components, e.g. node:apps/web,python:api")
@@ -62,6 +73,18 @@ def build_parser(description):
     delete = custody.add_parser("delete", help="permanently remove one backup after review")
     delete.add_argument("id")
     delete.add_argument("--confirm", required=True, metavar="ID", help="repeat the exact backup ID")
+    trim = custody.add_parser("prune", help="delete backups released more than DAYS ago; a preview "
+                              "unless --apply")
+    trim.add_argument("--older-than", required=True, type=days, metavar="DAYS")
+    trim.add_argument("--apply", action="store_true", help="delete what the preview lists")
+    outputs = commands.add_parser("outputs", help="list or prune archived build outputs",
+                                  description="Build outputs that release archived in this clone's "
+                                  "Twiggle folder. Nothing is removed without prune --apply.")
+    archived = outputs.add_subparsers(dest="operation", required=True)
+    archived.add_parser("list", help="show archives, their ages and disk usage")
+    trim = archived.add_parser("prune", help="remove archives older than DAYS; a preview unless --apply")
+    trim.add_argument("--older-than", required=True, type=days, metavar="DAYS")
+    trim.add_argument("--apply", action="store_true", help="remove what the preview lists")
     align = commands.add_parser("align", help="manage clone-local Python environment alignment",
                                 description="Omit approved inherited names from checks and commands in this clone.")
     policy = align.add_subparsers(dest="operation", required=True)

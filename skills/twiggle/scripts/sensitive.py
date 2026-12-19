@@ -293,8 +293,9 @@ def entry(folder):
 
 def manage(reg, args):
     op = args.operation
-    with reg.locked(read_only=op in ("show", "list")):
-        if op not in ("show", "list") and reg.root != reg.primary:
+    reading = op in ("show", "list") or (op == "prune" and not args.apply)
+    with reg.locked(read_only=reading):
+        if not reading and reg.root != reg.primary:
             raise Refused("manage sensitive files from the primary checkout")
         name, paths = policy(reg)
         old = None if name else legacy(reg)
@@ -323,6 +324,8 @@ def manage(reg, args):
             return result
         # Backups an older version made stay listable, restorable and deletable.
         name = name or (old and old[0])
+        if op == "prune":
+            return prune(vault(reg, name) if name else None, args.older_than, args.apply)
         if op == "list":
             entries, review, leftovers = [], [], []
             for folder in sorted(vault(reg, name).iterdir()) if name else ():
@@ -354,15 +357,61 @@ def manage(reg, args):
             result = {"restored": args.id, **{k: record[k] for k in ("branch", "workspace") if k in record},
                       "path": str(destination / record["file"])}
             return tidy(result, folder, labels=[label_path(folder)])
-        target = folder / record["file"]
-        target.unlink()
-        # Deleted: from here on, report that, whatever the tidying below meets.
-        folders = []
-        for parent in target.parents:
-            folders.append(parent)
-            if parent == folder:
-                break
-        return tidy({"deleted": args.id}, folder, folders=folders, labels=[label_path(folder)])
+        return discard(folder, record)
+
+
+def discard(folder, record):
+    """Delete one backup that `entry` just verified, then tidy after it."""
+    target = folder / record["file"]
+    target.unlink()
+    # Deleted: from here on, report that, whatever the tidying below meets.
+    folders = []
+    for parent in target.parents:
+        folders.append(parent)
+        if parent == folder:
+            break
+    return tidy({"deleted": folder.name}, folder, folders=folders, labels=[label_path(folder)])
+
+
+def prune(store, days, apply):
+    """Backups released more than `days` days ago, deleted only with `apply`.
+    Only a verified backup with a label Twiggle wrote has a release time:
+    older backups, and anything in review, are never pruned."""
+    cutoff = time.time() - days * 86400
+    chosen, kept = [], 0
+    for folder in sorted(store.iterdir()) if store else ():
+        if not BACKUP.fullmatch(folder.name):
+            continue
+        try:
+            record = entry(folder)
+        except (OSError, Refused):
+            continue  # Listed under review by sensitive list; never pruned.
+        if "released" in record and record["released"] < cutoff:
+            chosen.append((folder, record))
+        else:
+            kept += 1
+    report = {"dry_run": not apply, "older_than_days": days, "kept": kept,
+              "bytes": sum(record["bytes"] for _, record in chosen)}
+    if not apply:
+        report["backups"] = [{k: record[k] for k in ("id", "file", "branch", "released") if k in record}
+                             for _, record in chosen]
+        return report
+    report["deleted"], report["skipped"], warnings = [], [], []
+    for folder, _ in chosen:
+        try:
+            record = entry(folder)  # Again, just before deleting it, with its label.
+            if "released" not in record or record["released"] >= cutoff:
+                raise Refused("its release record changed or is missing; kept")
+            result = discard(folder, record)
+        except (OSError, Refused) as error:
+            report["skipped"].append({"id": folder.name, "reason": str(error)})
+            continue
+        report["deleted"].append(folder.name)
+        if "cleanup_warning" in result:
+            warnings.append(result["cleanup_warning"])
+    if warnings:
+        report["cleanup_warning"] = warnings[-1]
+    return report
 
 
 def holds_nothing(folder):
