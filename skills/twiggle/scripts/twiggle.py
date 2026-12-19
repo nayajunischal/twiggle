@@ -15,26 +15,7 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
-
-def _bytecode_cache():
-    """-B keeps the skill tree clean. Cache compiled modules privately instead,
-    so each short-lived command does not recompile the whole CLI."""
-    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    cache = base / "twiggle" / f"pycache-{sys.version_info[0]}.{sys.version_info[1]}"
-    try:
-        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
-        info = cache.lstat()
-    except OSError:
-        return
-    # Never load bytecode another account could have written.
-    if cache.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        return
-    sys.pycache_prefix = str(cache)
-    sys.dont_write_bytecode = False
-
-
-_bytecode_cache()
-
+import _bytecode
 import agents
 import alignment
 import components
@@ -721,7 +702,7 @@ def doctor(reg, report):
     return {"git": git(reg.root, "--version"), "python": sys.version.split()[0],
             "root": str(reg.root), "registry": str(reg.home), "host_executables": hosts,
             "tools": tools, "listener_scan": "lsof" if scanner not in (None, "proc") else scanner,
-            "profile": env, "issues": issues}
+            "profile": env, "bytecode_cache": _bytecode.CACHE, "issues": issues}
 
 
 def print_doctor(result, resources):
