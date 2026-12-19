@@ -1,8 +1,9 @@
 """Relay one MCP task's output into small tail files, and keep the task's hold
 locked until every process that could still write to it is gone.
 
-Started by `twiggle mcp` in its own session, with the locked hold file and the
-read ends of the task's stdout and stderr pipes as inherited descriptors. It
+Started by `twiggle mcp` in its own session, with the locked hold file, the
+read ends of the task's stdout and stderr pipes and the checked slot folder as
+inherited descriptors; it writes only by name inside that folder. It
 keeps only the end of each stream, so a process that outlives its command
 cannot fill the disk, and it exits once all writers have closed the pipes.
 Once both streams have ended it saves each tail a last time and writes the
@@ -32,13 +33,21 @@ RETRY_DELAY = 0.25
 PERMANENT = (errno.ENOENT, errno.ENOTDIR, errno.EISDIR, errno.EACCES, errno.EPERM, errno.EROFS, errno.ELOOP)
 
 
-def save(path, total, data):
-    draft = f"{path}-new"
-    fd = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+FOLDER = None  # The checked slot folder's descriptor: every file is used by name in it.
+
+
+def write_new(name, data):
+    """Write `name` whole or not at all, by name in FOLDER, never through a link."""
+    draft = f"{name}-new"
+    fd = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600, dir_fd=FOLDER)
     with os.fdopen(fd, "wb") as stream:
-        stream.write(str(total).rjust(HEADER - 1).encode() + b"\n" + data)
-    os.replace(draft, path)
+        stream.write(data)
+    os.replace(draft, name, src_dir_fd=FOLDER, dst_dir_fd=FOLDER)
     return True
+
+
+def save(path, total, data):
+    return write_new(path, str(total).rjust(HEADER - 1).encode() + b"\n" + data)
 
 
 def publish(path, total, data):
@@ -64,8 +73,10 @@ def retried(action, deadline):
 
 
 def main(argv):
-    hold, out, err = (int(value) for value in argv[1:4])  # `hold` stays open, and locked, until exit.
-    paths, done = {out: argv[4], err: argv[5]}, argv[6]
+    global FOLDER
+    # `hold` stays open, and locked, until exit. File arguments are names in FOLDER.
+    hold, out, err, FOLDER = (int(value) for value in argv[1:5])
+    paths, done = {out: argv[5], err: argv[6]}, argv[7]
     kept = {out: bytearray(), err: bytearray()}
     totals = {out: 0, err: 0}
     for fd, path in paths.items():
@@ -98,12 +109,7 @@ def main(argv):
     report = "".join(f"{name} {'saved' if ok else 'lost'}\n" for name, ok in saved.items()).encode()
 
     def confirm():  # Appears complete or not at all.
-        draft = f"{done}-new"
-        fd = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "wb") as stream:
-            stream.write(report)
-        os.replace(draft, done)
-        return True
+        return write_new(done, report)
 
     # Without the confirmation the hold reads as unresolved, never as finished:
     # exiting then is safe, and leaves recovery to a person.

@@ -246,10 +246,13 @@ what Twiggle reads there, so Twiggle treats it with care:
 - A registry larger than 16 MiB, or one whose workspace IDs are not 16 hex
   digits, is refused before any ID names a file. This holds for every
   read, including the second one a listener scan makes during a switch.
-- MCP task files under `.git/twiggle/holds/` are read and removed only
-  through folders opened without following links and owned by the user.
-  A planted link makes `check`, `run` and `release` refuse; nothing it
-  points to is read or removed.
+- MCP task files under `.git/twiggle/holds/` are created, written, read
+  and removed only by name inside folders opened without following links
+  and owned by the user. `twiggle_run` keeps those folders open for the
+  whole task and hands the slot folder's descriptor to the output relay,
+  so exchanging a folder for a link while a command runs changes nothing
+  the task writes or reports. A link planted beforehand makes `check`,
+  `run` and `release` refuse; nothing it points to is read or removed.
 
 ### Command timings
 

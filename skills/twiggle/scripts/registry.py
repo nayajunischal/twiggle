@@ -107,10 +107,33 @@ class HoldFile:
                 raise
 
     def read_text(self):
+        return self.read_bytes(64).decode("ascii")
+
+    def read_bytes(self, limit=1024 * 1024):
+        """At most `limit` bytes of a regular file, never through a link or FIFO."""
         import safepath
 
+        chunks, size = [], 0
         with safepath.open_file(self.folder, self.name, what="MCP task file") as (fd, _):
-            return os.read(fd, 64).decode("ascii")
+            while size < limit:
+                chunk = os.read(fd, min(65536, limit - size))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                size += len(chunk)
+        return b"".join(chunks)
+
+    def create(self, flags=os.O_WRONLY, mode=0o600):
+        """A new file here: exclusive, never through a link."""
+        return os.open(self.name, flags | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode, dir_fd=self.folder)
+
+    def write_new(self, text):
+        with os.fdopen(self.create(), "w") as stream:
+            stream.write(text)
+
+    def rename(self, target):
+        """Move this entry to `target` (a HoldFile), between checked folders."""
+        os.rename(self.name, target.name, src_dir_fd=self.folder, dst_dir_fd=target.folder)
 
     def held(self):
         """Like Registry.held, without following a link or waiting on a FIFO."""

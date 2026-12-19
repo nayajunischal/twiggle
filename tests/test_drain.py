@@ -36,8 +36,11 @@ class Relay(unittest.TestCase):
             os.write(write, data)
             os.close(write)
             streams.append(read)
-        return drain.main(["drain", str(hold), *map(str, streams), str(self.out), str(self.err),
-                           str(done or self.done)])
+        # The relay gets the folder's descriptor and file names inside it.
+        folder = os.open(self.folder, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, folder)
+        return drain.main(["drain", str(hold), *map(str, streams), str(folder), self.out.name, self.err.name,
+                           done or self.done.name])
 
     def test_confirms_and_records_both_streams(self):
         self.assertEqual(self.relay(b"result\n", b"warning\n"), 0)
@@ -49,7 +52,7 @@ class Relay(unittest.TestCase):
         failures = {"done": 2}
 
         def flaky(path, *args, **kwargs):
-            if str(path) == f"{self.done}-new" and failures["done"]:
+            if str(path) == f"{self.done.name}-new" and failures["done"]:
                 failures["done"] -= 1
                 raise OSError(errno.ENOSPC, "No space left on device")
             return real(path, *args, **kwargs)
@@ -63,14 +66,14 @@ class Relay(unittest.TestCase):
         real = os.open
 
         def full(path, *args, **kwargs):
-            if str(path) == f"{self.done}-new":
+            if str(path) == f"{self.done.name}-new":
                 raise OSError(errno.ENOSPC, "No space left on device")
             return real(path, *args, **kwargs)
 
         with patch.object(drain.os, "open", full):
             self.assertEqual(self.relay(b"ok\n"), 1)  # Bounded: the hold is left unresolved.
         self.assertFalse(self.done.exists())
-        missing = self.folder / "moved" / "run.done"
+        missing = "moved/run.done"
         with patch.object(drain, "RETRY_DELAY", 60):  # A path that cannot return fails at once.
             self.assertEqual(self.relay(b"ok\n", done=missing), 1)
 
@@ -78,7 +81,7 @@ class Relay(unittest.TestCase):
         real = os.open
 
         def no_stderr(path, *args, **kwargs):
-            if str(path) == f"{self.err}-new" and args and args[0] & os.O_CREAT:
+            if str(path) == f"{self.err.name}-new" and args and args[0] & os.O_CREAT:
                 raise OSError(errno.ENOSPC, "No space left on device")
             return real(path, *args, **kwargs)
 

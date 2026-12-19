@@ -707,6 +707,39 @@ class McpInProcess(RepoCase):
         reg.clear_unresolved(self.task["id"])  # What twiggle recover does once confirmed.
         self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
 
+    def test_a_hold_folder_swapped_while_the_command_runs_is_never_followed(self):
+        receipt, key = self.task["receipt"], self.task["id"]
+        holds = self.repo / ".git/twiggle/holds"
+        outside = self.repo.parent / "outside"
+        outside.mkdir()
+        forged = {".out": "                  7\nFORGED\n", ".err": "                  7\nFORGED\n",
+                  ".done": "stdout saved\nstderr saved\n"}
+        # The command finds its own stem, plants forged results outside, then
+        # exchanges its hold folder for a link there, all after validation.
+        script = textwrap.dedent(f"""
+            import pathlib
+            slot = pathlib.Path({str(holds / key)!r})
+            stem = next(slot.glob("*.hold")).stem
+            outside = pathlib.Path({str(outside)!r})
+            for suffix, text in {forged!r}.items():
+                (outside / (stem + suffix)).write_text(text)
+            slot.rename(slot.with_name(slot.name + "-moved"))
+            slot.symlink_to(outside)
+            print("real output")
+        """)
+        result = self.call("twiggle_run", receipt=receipt, command=[sys.executable, "-c", script])
+        self.assertEqual((result["exit_code"], result["stdout"].strip()), (0, "real output"))
+        self.assertNotIn("FORGED", json.dumps(result))
+        planted = sorted(outside.iterdir())
+        self.assertEqual(len(planted), 3)  # Nothing added, removed or rewritten outside.
+        for path in planted:
+            self.assertEqual(path.read_text(), forged[path.suffix])
+        moved = holds / f"{key}-moved"
+        self.assertEqual(list(moved.iterdir()), [])  # Cleaned up in the folder that was checked.
+        (holds / key).unlink()
+        moved.rename(holds / key)
+        self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
+
     def test_unpublished_group_never_runs_the_command(self):
         receipt = self.task["receipt"]
         started = self.repo.parent / "started"
@@ -716,7 +749,9 @@ class McpInProcess(RepoCase):
             subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3)"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         """)]
-        real_rename, real_write = os.rename, Path.write_text
+        from registry import HoldFile
+
+        real_rename, real_write = os.rename, HoldFile.write_new
 
         def failing_rename(source, target, *args, **kwargs):
             if str(target).endswith(".pgid"):
@@ -728,8 +763,8 @@ class McpInProcess(RepoCase):
                 raise OSError(28, "No space left on device")
             return real_write(self_, data, *args, **kwargs)
 
-        for target, fake in ((os, failing_rename), (Path, failing_write)):
-            name = "rename" if target is os else "write_text"
+        for target, fake in ((os, failing_rename), (HoldFile, failing_write)):
+            name = "rename" if target is os else "write_new"
             with self.subTest(name), patch.object(target, name, fake), \
                     self.assertRaisesRegex(mcp_server.ToolError, "stopped before running anything"):
                 self.server.twiggle_run({"receipt": receipt, "command": command, "timeout": 1})
@@ -749,10 +784,11 @@ class McpInProcess(RepoCase):
             sys.path.insert(0, {str(mcp_server.DRAIN.parent)!r})
             import drain
             real = os.replace
-            def replace(source, target):
-                if str(target).endswith(".err") and os.path.getsize(source) > drain.HEADER:
+            def replace(source, target, **folders):
+                if (str(target).endswith(".err")
+                        and os.stat(source, dir_fd=folders["src_dir_fd"]).st_size > drain.HEADER):
                     raise OSError(errno.ENOSPC, "No space left on device")
-                return real(source, target)
+                return real(source, target, **folders)
             drain.os.replace = replace
             sys.exit(drain.main(sys.argv))
         """))
@@ -770,7 +806,9 @@ class McpInProcess(RepoCase):
         receipt = self.task["receipt"]
         started = self.repo.parent / "started"
         command = [sys.executable, "-c", f"open({str(started)!r}, 'w')"]
-        real_rename, real_unlink = os.rename, Path.unlink
+        from registry import HoldFile
+
+        real_rename, real_unlink = os.rename, HoldFile.unlink
 
         def no_rename(source, target, *args, **kwargs):
             if str(target).endswith(".pgid"):
@@ -782,7 +820,7 @@ class McpInProcess(RepoCase):
                 raise PermissionError(13, "Permission denied")
             return real_unlink(self_, *args, **kwargs)
 
-        with patch.object(os, "rename", no_rename), patch.object(Path, "unlink", no_unlink), \
+        with patch.object(os, "rename", no_rename), patch.object(HoldFile, "unlink", no_unlink), \
                 self.assertRaisesRegex(mcp_server.ToolError, "stopped before running anything"):
             self.server.twiggle_run({"receipt": receipt, "command": command})
         self.assertFalse(started.exists())
@@ -826,7 +864,7 @@ class McpInProcess(RepoCase):
         from registry import HoldFile
 
         # Task files are removed relative to the checked hold folder, by HoldFile.
-        found = sweep(self, [("unlink", HoldFile, "unlink"), "read_bytes"], key,
+        found = sweep(self, [("unlink", HoldFile, "unlink"), ("read_bytes", HoldFile, "read_bytes")], key,
                       lambda: self.server.call("twiggle_run", {"receipt": receipt, "command": command}), check)
         self.assertLessEqual({("unlink", s) for s in (".pgid", ".out", ".err", ".hold", ".done")}
                              | {("read_bytes", ".done"), ("read_bytes", ".out"), ("read_bytes", ".err")}, steps_of(found))
@@ -838,14 +876,16 @@ class McpInProcess(RepoCase):
         script = (f"import sys; open({str(sentinel)!r}, 'a').write('x'); "
                   "print('out'); print('err', file=sys.stderr); sys.exit(3)")
         command = [sys.executable, "-c", script]
-        real_read = Path.read_bytes
+        from registry import HoldFile
+
+        real_read = HoldFile.read_bytes
         for damage in (b"stdout \nstderr saved\n", b"\xff\xfe\n", b"stdout saved\n",
                        b"stdout saved\nstdout saved\n"):
-            def damaged(self_, damage=damage):
-                return damage if self_.suffix == ".done" and self_.parent == holds else real_read(self_)
+            def damaged(self_, *args, damage=damage):
+                return damage if self_.suffix == ".done" and self_.parent == holds else real_read(self_, *args)
 
             with self.subTest(damage=damage):
-                with patch.object(Path, "read_bytes", damaged):
+                with patch.object(HoldFile, "read_bytes", damaged):
                     response = self.server.call("twiggle_run", {"receipt": receipt, "command": command})
                 self.assertFalse(response.get("isError"), response)
                 result = response["structuredContent"]
@@ -916,7 +956,7 @@ class McpInProcess(RepoCase):
         holds = self.repo / ".git/twiggle/holds" / self.task["id"]
         from registry import HoldFile
 
-        real_unlink, real_read = HoldFile.unlink, Path.read_bytes
+        real_unlink, real_read = HoldFile.unlink, HoldFile.read_bytes
 
         def no_marker(self_, *args, **kwargs):
             if self_.suffix == ".pgid" and self_.parent == holds:
@@ -929,7 +969,7 @@ class McpInProcess(RepoCase):
             return real_read(self_, *args, **kwargs)
 
         command = [sys.executable, "-c", "print('ran')"]
-        with patch.object(HoldFile, "unlink", no_marker), patch.object(Path, "read_bytes", no_done):
+        with patch.object(HoldFile, "unlink", no_marker), patch.object(HoldFile, "read_bytes", no_done):
             result = self.call("twiggle_run", receipt=receipt, command=command)
         self.assertEqual((result["exit_code"], result["stdout"].strip()), (0, "ran"))
         self.assertTrue(result["output_incomplete"])
@@ -942,7 +982,9 @@ class McpInProcess(RepoCase):
         holds = self.repo / ".git/twiggle/holds" / self.task["id"]
         command = [sys.executable, "-c",
                    "import sys; print('out-text'); print('err-text', file=sys.stderr); sys.exit(3)"]
-        real = {"read_text": Path.read_text, "read_bytes": Path.read_bytes}
+        from registry import HoldFile
+
+        real = {"read_bytes": HoldFile.read_bytes}
         for suffix, method in ((".done", "read_bytes"), (".out", "read_bytes"), (".err", "read_bytes")):
             failed = []
 
@@ -953,7 +995,7 @@ class McpInProcess(RepoCase):
                 return real[method](self_, *args, **kwargs)
 
             with self.subTest(suffix):
-                with patch.object(Path, method, once):
+                with patch.object(HoldFile, method, once):
                     result = self.call("twiggle_run", receipt=receipt, command=command)
                 self.assertTrue(failed)
                 self.assertEqual(result["exit_code"], 3)
