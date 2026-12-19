@@ -204,6 +204,9 @@ The root [shell launcher](../twiggle) delegates to Python.
 `git rev-parse --git-common-dir` locates the shared metadata even when the
 caller starts inside a linked worktree. Separate clones have separate pools.
 The primary checkout's parent holds `.twiggle-<clone-hash>/<slot-id>/`.
+The folder name is predictable, so Twiggle creates new workspaces only in a
+real folder that the current user owns and others cannot write: in a shared
+parent folder, a folder someone else made first is refused.
 The main checkout and unregistered linked worktrees stay protected. An
 explicit `acquire --handoff` temporarily borrows the selected clean checkout,
 records its starting branch and commit, and restores them on release.

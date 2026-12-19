@@ -198,7 +198,7 @@ case " $* " in
     echo add >> "$ATTEMPTS"
     if [ "$(wc -l < "$ATTEMPTS")" -eq 1 ]; then
       case "$PARTIAL" in
-        branch) "$REAL_GIT" -C "$3" branch preserved ;;
+        branch) "$REAL_GIT" -C "$5" branch preserved ;;  # After the fixed options and -C.
         path) for arg do prev=$last; last=$arg; done; mkdir "$prev" ;;
       esac
       echo "fatal: failed to read .git/worktrees/peer/commondir: Undefined error: 0" >&2

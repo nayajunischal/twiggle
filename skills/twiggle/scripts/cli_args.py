@@ -9,7 +9,15 @@ import agents
 import components
 import provisioning
 import services
+from discovery import shown
 from runtime import PRIORITIES
+
+
+def owner_name(value):
+    """Shown to every user of the clone: printable text only."""
+    if not value or len(value) > 1024 or shown(value) != value:
+        raise argparse.ArgumentTypeError("use 1-1024 printable characters, without control characters")
+    return value
 
 
 def allocation_options(group):
@@ -105,7 +113,7 @@ def build_parser(description):
     diagnostics.add_argument("--json", action="store_true", help="include executable paths and the full setup profile")
     claim = commands.add_parser("acquire", help="reserve a checkout on a new task branch")
     claim.add_argument("branch")
-    claim.add_argument("--owner", required=True, help="tool:session identifier")
+    claim.add_argument("--owner", required=True, type=owner_name, help="tool:session identifier")
     claim.add_argument("--explain", action="store_true", help="include candidate rankings in the receipt")
     claim.add_argument("--base", help="use a local revision instead of fetching origin HEAD")
     allocation = claim.add_mutually_exclusive_group()

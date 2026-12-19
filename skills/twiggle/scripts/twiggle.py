@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -49,6 +50,7 @@ from discovery import (
     kind_of,
     preserved,
     profile,
+    say,
     validate_checkout,
     verify_switch,
 )
@@ -216,8 +218,12 @@ def choose(reg, summary, skipped, *, env, handoff=False, cold=False, fresh=False
     parent = reg.primary.parent / f".{reg.home.name}-{repo_id}"
     parent.mkdir(mode=0o700, exist_ok=True)
     path = parent / key
-    if parent.is_symlink() or os.path.lexists(path):
-        raise Refused("pool location is occupied or linked")
+    # The name is predictable, so in a shared parent folder someone else could
+    # have made it first: only a real folder of ours that others cannot write.
+    info = parent.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022
+            or os.path.lexists(path)):
+        raise Refused(f"pool folder {str(parent)!a} is occupied, linked, not yours or writable by others")
     return key, {"path": str(path)}, "created", dict(choice, id=key)
 
 
@@ -363,18 +369,35 @@ def mcp_hold():
     return own if own and re.fullmatch(r"run-[0-9a-f]{16}", own) else None
 
 
+def published(reg, stem):
+    """True once some slot's hold folder records this process group for `stem`.
+    Read through checked folder descriptors: a planted link is never followed."""
+    from registry import SLOT_ID, HoldFile, hold_folder
+
+    try:
+        with hold_folder(reg.home) as holds:
+            for key in os.listdir(holds):
+                if not SLOT_ID.fullmatch(key):
+                    continue
+                try:
+                    with hold_folder(reg.home, key) as folder:
+                        if HoldFile(folder, f"{stem}.pgid").read_text() == str(os.getpgrp()):
+                            return True
+                except (FileNotFoundError, Refused, ValueError):
+                    pass
+    except FileNotFoundError:
+        pass
+    return False
+
+
 def run_gate(reg, stem):
     """`twiggle mcp` publishes this command's process group before anything
     may run, so a failure to record it can never leave the command unsupervised.
     Waits without holding any lock; the stem is unique across slots."""
     deadline = time.monotonic() + 30
     while True:
-        for marker in (reg.home / "holds").glob(f"*/{stem}.pgid"):
-            try:
-                if marker.read_text() == str(os.getpgrp()):
-                    return
-            except FileNotFoundError:
-                pass
+        if published(reg, stem):
+            return
         if time.monotonic() >= deadline:
             raise Refused("the MCP server did not record this command; it was not run")
         time.sleep(0.02)
@@ -610,14 +633,14 @@ def sample(reg, *, disk=False, port=None):
 
 
 def print_status(report):
-    print(f"Twiggle   pool {report['pool']}/{report['pool_limit']}   "
+    say(f"Twiggle   pool {report['pool']}/{report['pool_limit']}   "
           f"available {report['available']}   live {report['live']}/{report['live_limit']}")
     resources = report["resources"]
     signals = ", ".join(name for name, active in resources["pressure"].items() if active)
-    print(f"Scheduled limit {resources['scheduled_limit']}   pressure: {signals or 'none detected'}   "
+    say(f"Scheduled limit {resources['scheduled_limit']}   pressure: {signals or 'none detected'}   "
           f"queued {len(report['queue'])}")
     waiting = {item["id"]: item for item in report["queue"]}
-    print(f"{'OWNER':<22} {'BRANCH':<30} {'STATE':<14} LOCATION")
+    say(f"{'OWNER':<22} {'BRANCH':<30} {'STATE':<14} LOCATION")
     for row in report["worktrees"]:
         owner = row.get("owner") or row["kind"]
         branch = (row.get("branch") or "-").removeprefix("refs/heads/")
@@ -637,19 +660,19 @@ def print_status(report):
         agent = row.get("agent", {})
         if "events" in agent:
             location += " (hooks active)" if agent["events"] else " (no hook callbacks)"
-        print(f"{owner:<22} {branch:<30} {state:<14} {location}")
+        say(f"{owner:<22} {branch:<30} {state:<14} {location}")
     totals = report["deps_totals"]
     activity = report["activity"]
-    print(f"Worktrees reused: {activity.get('reused', 0)}   released: {activity.get('released', 0)}   "
+    say(f"Worktrees reused: {activity.get('reused', 0)}   released: {activity.get('released', 0)}   "
           f"component matches: {activity.get('matched', 0)}/{activity.get('requested', 0)}")
-    print("npm requests: " + ", ".join(f"{totals.get(k, 0)} {k}" for k in ("installed", "restored", "reused")))
+    say("npm requests: " + ", ".join(f"{totals.get(k, 0)} {k}" for k in ("installed", "restored", "reused")))
     state = report["services"]
     if state["held"] or state["pools"]:
         users = ", ".join(f"{kind}: {pool['users']} active, {pool['launches']} launches"
                           for kind, pool in state["pools"].items())
-        print(f"Service reservations: {users or 'none'}" + (" (batch hold)" if state["held"] else ""))
+        say(f"Service reservations: {users or 'none'}" + (" (batch hold)" if state["held"] else ""))
     if report["low_disk"]:
-        print("Low disk space: prewarming disabled")
+        say("Low disk space: prewarming disabled")
     processes.display(report)
 
 
@@ -700,24 +723,25 @@ def print_doctor(result, resources):
     scopes = [key for key in profile["component_fingerprints"] if ":" in key]
     pressure = [name for name, active in resources["pressure"].items() if active]
 
-    print(f"Twiggle doctor   {verdict}")
-    print(f"Repository   {result['root']}")
-    print(f"Runtime      Git {result['git'].removeprefix('git version ')}  ·  Python {result['python']}")
-    print(f"Agents       {', '.join(hosts) or 'None found'}")
-    print(f"Tools        {', '.join(tools) or 'None found'}")
-    print(f"Detected     {', '.join(profile['detected']) or 'No recognized setup files'}")
+    say(f"Twiggle doctor   {verdict}")
+    say(f"Repository   {result['root']}")
+    say(f"Runtime      Git {result['git'].removeprefix('git version ')}  ·  Python {result['python']}")
+    say(f"Agents       {', '.join(hosts) or 'None found'}")
+    say(f"Tools        {', '.join(tools) or 'None found'}")
+    say(f"Detected     {', '.join(profile['detected']) or 'No recognized setup files'}")
     if scopes:
         extra = f" (+{len(scopes) - 4} more)" if len(scopes) > 4 else ""
-        print(f"Scopes       {', '.join(scopes[:4])}{extra}")
+        say(f"Scopes       {', '.join(scopes[:4])}{extra}")
     if profile["modified_inputs"]:
-        print(f"Setup        Uncommitted setup files: {len(profile['modified_inputs'])}")
+        say(f"Setup        Uncommitted setup files: {len(profile['modified_inputs'])}")
     if pressure:
-        print(f"Scheduling   {resources['scheduled_limit']}/{resources['live_limit']} live slots for queued commands"
+        say(f"Scheduling   {resources['scheduled_limit']}/{resources['live_limit']} live slots for queued commands"
               f" ({', '.join(pressure)} pressure)")
     if issues:
-        print("\nNeeds attention:")
+        say()  # The trusted blank line is printed apart: say() escapes every newline it is given.
+        say("Needs attention:")
         for issue in issues:
-            print(f"  - {issue}")
+            say(f"  - {issue}")
 
 
 def main():

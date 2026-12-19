@@ -29,7 +29,7 @@ import private_state
 from drain import FINAL_BUDGET
 from integration import PRIVATE_VARS, SESSION_VARS, handle
 from outcome import Cleanup, quietly
-from registry import seal
+from registry import HoldFile, seal
 
 CLI = Path(__file__).resolve().with_name("twiggle.py")
 DRAIN = CLI.with_name("drain.py")
@@ -158,12 +158,16 @@ def tail(path, confirmed=False):
     """The end of a task's output, as the relay last published it. A stream the
     relay confirmed saving must be there and well formed: otherwise raise
     OSError or ValueError rather than show it as empty."""
+    from discovery import Refused
+
     try:
-        data = Path(path).read_bytes()
+        data = path.read_bytes()  # A HoldFile: by name in the checked folder.
     except FileNotFoundError:
         if confirmed:
             raise
         return ""
+    except Refused as error:  # A link or special file swapped in: never read through it.
+        raise ValueError(f"unsafe output record: {path.name}") from error
     total, newline, kept = data.partition(b"\n")
     total = total.strip()  # Right-aligned by the relay.
     if not (newline and total.isdigit()):
@@ -183,11 +187,13 @@ def read_done(path):
     (None, None) while it has not finished, or (None, error) when it exists but
     cannot be read or is not exactly one record per stream: completion then
     stays unconfirmed, and the known exit code is still returned."""
+    from discovery import Refused
+
     try:
-        data = Path(path).read_bytes()
+        data = path.read_bytes(4096)  # A HoldFile: by name in the checked folder.
     except FileNotFoundError:
         return None, None
-    except OSError as error:
+    except (OSError, Refused) as error:
         return None, error
     records = {}
     for line in data.removesuffix(b"\n").split(b"\n"):
@@ -305,6 +311,18 @@ def forget_legacy(legacy, key):
         pass
 
 
+HOST_PREFIXES = ("CLAUDE_CODE_", "CODEX_", "OPENCODE_")
+SECRET_WORDS = ("TOKEN", "KEY", "SECRET", "AUTH", "PASSWORD", "CREDENTIAL")
+
+
+def host_secret(name):
+    """Credentials the agent host passed to this server for its own use.
+    Project commands never need them, and an MCP-only agent could otherwise
+    read them with twiggle_run."""
+    upper = name.upper()
+    return upper.startswith(HOST_PREFIXES) and any(word in upper for word in SECRET_WORDS)
+
+
 class Server:
     def __init__(self, directory):
         self.directory = os.path.abspath(directory)
@@ -314,7 +332,9 @@ class Server:
     # -- CLI plumbing -------------------------------------------------------
 
     def git(self, *args):
-        result = subprocess.run(["git", "-C", self.directory, *args], capture_output=True, check=False)
+        # Never let the repository's own config start a filesystem monitor.
+        result = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", self.directory, *args],
+                                capture_output=True, check=False)
         if result.returncode:
             raise ToolError(f"not a Git checkout: {self.directory}")
         return os.fsdecode(result.stdout).strip()
@@ -333,7 +353,7 @@ class Server:
         """Child environment: this server's identity only, never the host chat's.
         Without a key yet, no receipt can exist, and none is needed to read."""
         hidden = {*SESSION_VARS.values(), *PRIVATE_VARS}
-        env = {k: v for k, v in os.environ.items() if k not in hidden}
+        env = {k: v for k, v in os.environ.items() if k not in hidden and not host_secret(k)}
         if self.key():
             env["TWIGGLE_MCP_IDENTITY"] = self.key()
         return env
@@ -454,41 +474,67 @@ class Server:
         own group is signaled."""
         receipt = self.receipt(arguments)
         task = self.task_files(self.cli("check", receipt)["id"])
-        guard, relay, proc = self.launch(arguments, receipt, task)
         try:
-            threading.Thread(target=relay.wait, daemon=True).start()
-            return self.collect(arguments, task, relay, proc)
+            guard, relay, proc = self.launch(arguments, receipt, task)
+            try:
+                threading.Thread(target=relay.wait, daemon=True).start()
+                return self.collect(arguments, task, relay, proc)
+            finally:
+                os.close(guard)
         finally:
-            os.close(guard)
+            self.close_task(task)
 
     def task_files(self, key):
-        """The paths of one new task's hold, under a fresh random stem."""
+        """One new task's files, under a fresh random stem. The checked hold
+        folders stay open for the task's lifetime (`close_task`), and every
+        file is used only by name inside them: a folder exchanged for a link
+        later never redirects the task's output or what this call reads."""
         if not re.fullmatch(r"[0-9a-f]{16}", key):
             raise ToolError("unexpected slot ID from twiggle")
+        from discovery import Refused
+        from registry import hold_folder
+
         root = self.home() / "holds"
-        (root / key).mkdir(mode=0o700, parents=True, exist_ok=True)
+        opened = []
+        try:
+            # The same checks as every reader: no links, owned by this user.
+            for level in (None, key):
+                with hold_folder(self.home(), level, create=True) as fd:
+                    opened.append(os.dup(fd))
+        except (Refused, OSError) as error:
+            for fd in opened:
+                os.close(fd)
+            raise ToolError(f"unsafe hold folder: {error}") from error
+        holds, folder = opened
         stem = f"run-{secrets.token_hex(8)}"
-        base = root / key / stem
+        files = {suffix: HoldFile(folder, f"{stem}.{suffix}", root / key / f"{stem}.{suffix}")
+                 for suffix in ("hold", "out", "err", "done", "pgid")}
         return SimpleNamespace(
-            key=key, stem=stem, **{suffix: base.with_suffix("." + suffix)
-                                   for suffix in ("hold", "out", "err", "done", "pgid")},
+            key=key, stem=stem, holds=holds, folder=folder, **files,
             # Locked outside the slot's folder, then published: an unlocked hold reads as finished.
-            draft=root / f".{key}-{stem}.hold",
-            marker=root / f".{key}-{stem}.pgid")  # This call's private draft of the group record.
+            draft=HoldFile(holds, f".{key}-{stem}.hold", root / f".{key}-{stem}.hold"),
+            # This call's private draft of the group record.
+            marker=HoldFile(holds, f".{key}-{stem}.pgid", root / f".{key}-{stem}.pgid"))
+
+    @staticmethod
+    def close_task(task):
+        for fd in (task.holds, task.folder):
+            quietly(os.close, fd)
 
     def launch(self, arguments, receipt, task):
         """Hold the task, start its relay, start the command and publish its group.
         Returns the locked hold's descriptor, the relay and the command. If any
         step fails, whatever started is stopped or left held: never a gap."""
-        guard = os.open(task.draft, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        guard = task.draft.create(os.O_RDWR)
         pipes, relay, proc = [], None, None
         try:
             fcntl.flock(guard, fcntl.LOCK_EX)
-            os.rename(task.draft, task.hold)
+            task.draft.rename(task.hold)
             pipes = [*os.pipe(), *os.pipe()]  # out read, out write, err read, err write
+            # The relay writes only inside the checked slot folder, by descriptor.
             relay = subprocess.Popen([sys.executable, "-EBS", str(DRAIN), str(guard), str(pipes[0]), str(pipes[2]),
-                                      str(task.out), str(task.err), str(task.done)],
-                                     pass_fds=(guard, pipes[0], pipes[2]), stdin=subprocess.DEVNULL,
+                                      str(task.folder), task.out.name, task.err.name, task.done.name],
+                                     pass_fds=(guard, pipes[0], pipes[2], task.folder), stdin=subprocess.DEVNULL,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             flags = ["--prepare"] if arguments.get("prepare") else []
             proc = subprocess.Popen([sys.executable, "-EBS", str(CLI), "-C", self.directory, "run", *flags,
@@ -496,8 +542,8 @@ class Server:
                                     stdin=subprocess.DEVNULL, stdout=pipes[1], stderr=pipes[3],
                                     env={**self.env(), "TWIGGLE_MCP_HOLD": task.stem}, start_new_session=True)
             # The CLI waits for this before it runs anything (twiggle.run_gate).
-            task.marker.write_text(str(proc.pid))
-            os.rename(task.marker, task.pgid)
+            task.marker.write_new(str(proc.pid))
+            task.marker.rename(task.pgid)
         except BaseException as error:
             # Every step below runs, whatever else fails: one filesystem error
             # must never skip supervising the command or releasing the lock.
@@ -571,6 +617,7 @@ class Server:
             notes.append(f"Twiggle could not read the command's saved {' and '.join(unavailable)}.")
         if group_gone and finished:
             from registry import remove
+
             remove({"out": task.out, "err": task.err, "hold": task.hold, "done": task.done}, cleanup)
         elif group_gone and unreadable is not None and relay.poll() == 0:
             notes.insert(0, f"The command finished, but Twiggle could not read its output relay's "

@@ -9,8 +9,23 @@ import shutil
 import stat
 import subprocess
 import sys
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
+
+
+def shown(text):
+    """Text safe to print to a terminal: control and format characters
+    (escape sequences, tabs, newlines, carriage returns, bidirectional
+    overrides) from registry fields, paths or process names appear as
+    escapes instead. Print one line per call; trusted layout is spaces."""
+    return "".join(c if unicodedata.category(c)[0] != "C" else
+                   (f"\\x{ord(c):02x}" if ord(c) < 0x100 else f"\\u{ord(c):04x}" if ord(c) < 0x10000
+                    else f"\\U{ord(c):08x}") for c in str(text))
+
+
+def say(text=""):
+    print(shown(text))
 
 
 class Refused(Exception):
@@ -28,8 +43,14 @@ def git_program():
     return "git"
 
 
+# Repository config can name programs Git runs on its own. Twiggle never
+# needs a filesystem monitor, and an agent can set one in the shared .git
+# folder to run code when someone else only asks for status.
+SAFE_GIT = ("--no-optional-locks", "-c", "core.fsmonitor=false")
+
+
 def git(root, *args):
-    command = [git_program(), "--no-optional-locks", "-C", str(root), *args]
+    command = [git_program(), *SAFE_GIT, "-C", str(root), *args]
     result = subprocess.run(command, capture_output=True, check=False)
     if result.returncode:
         raise Refused(os.fsdecode(result.stderr).strip() or f"git {args[0]} failed")
@@ -168,7 +189,7 @@ def describe(root, summary):
         return result
     # Send object IDs, not revision:path lines: filenames may contain newlines.
     # Read lengths in bytes so non-ASCII and malformed JSON cannot desync the batch.
-    batch = subprocess.run([git_program(), "--no-optional-locks", "-C", str(root), "cat-file", "--batch", "--buffer"],
+    batch = subprocess.run([git_program(), *SAFE_GIT, "-C", str(root), "cat-file", "--batch", "--buffer"],
                            input="".join(f"{oid}\n" for oid in packages.values()).encode(),
                            capture_output=True, check=False)
     stream = io.BytesIO(batch.stdout)

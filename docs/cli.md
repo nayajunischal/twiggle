@@ -65,7 +65,7 @@ codex mcp add twiggle -- twiggle mcp
 | --- | --- |
 | `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`) through the same path as `work`. Starts from local `HEAD` by default. Returns a `receipt`, plus `branch`, `path`, `id` and `base`. |
 | `twiggle_check` | Verify a reservation by `receipt`. |
-| `twiggle_run` | Run one argv command in the workspace (no shell). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. If a process it started is still running afterwards, for example one that left the group, the result has `output_incomplete` and a `warning`, and the workspace stays busy until that process exits (see below). |
+| `twiggle_run` | Run one argv command in the workspace. It is not parsed by a shell, but the program can itself be one (`sh -c …`), so treat it as running anything. Commands inherit the server's environment without the host's own credentials (`CLAUDE_CODE_`, `CODEX_` or `OPENCODE_` names containing `TOKEN`, `KEY`, `SECRET`, `AUTH`, `PASSWORD` or `CREDENTIAL`). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. If a process it started is still running afterwards, for example one that left the group, the result has `output_incomplete` and a `warning`, and the workspace stays busy until that process exits (see below). |
 | `twiggle_release` | Return a clean, idle workspace by `receipt`. Refusals leave it reserved. |
 | `twiggle_list` | MCP reservations in this clone, without receipts, plus pool and live capacity. |
 | `twiggle_status` / `twiggle_preflight` | Read-only reports, as `status --json` and `preflight --json`. |
@@ -226,13 +226,33 @@ See [lost chat receipt](use-cases.md#lost-chat-receipt).
 | `ID` | A public slot identifier. Stable across uses of that directory. Only `gc --remove` selects by ID. |
 | `LEASE` | The private 32-hex token from `work` or `acquire`, a chat-bound `@chat-…` handle, or a local `@` launcher ticket from `start`. One reservation only. |
 | `HOST` | `claude`, `codex`, `codex-app` or `opencode`. |
-| `OWNER` | A label for `inspect` and `status`, typically `tool:session`. A label cannot authorize a command. |
+| `OWNER` | A label for `inspect` and `status`, typically `tool:session`: 1–1024 printable characters, no control characters. A label cannot authorize a command. |
 
 Commands produce JSON on stdout unless noted. Keep `lease`, `session` and
 private stderr out of reports. Refusals print `twiggle: ...` to stderr and
 exit 1. Argument errors exit 2. A successful report can still contain
 `issues`, `review` or `skipped` entries. A host or test can exit nonzero
 while its reservation remains valid.
+
+Anyone who can write in the shared Git folder, agents included, can change
+what Twiggle reads there, so Twiggle treats it with care:
+
+- Plain-text `status` and `doctor` output shows control and format
+  characters (terminal escapes, tabs, newlines, carriage returns,
+  bidirectional overrides) in owners, branches, paths and process names as
+  `\x1b`-style escapes.
+- Every Git command Twiggle runs turns off `core.fsmonitor`, so a monitor
+  set in the repository's config never runs, even for `status`.
+- A registry larger than 16 MiB, or one whose workspace IDs are not 16 hex
+  digits, is refused before any ID names a file. This holds for every
+  read, including the second one a listener scan makes during a switch.
+- MCP task files under `.git/twiggle/holds/` are created, written, read
+  and removed only by name inside folders opened without following links
+  and owned by the user. `twiggle_run` keeps those folders open for the
+  whole task and hands the slot folder's descriptor to the output relay,
+  so exchanging a folder for a link while a command runs changes nothing
+  the task writes or reports. A link planted beforehand makes `check`,
+  `run` and `release` refuse; nothing it points to is read or removed.
 
 ### Command timings
 

@@ -56,7 +56,128 @@ def remove(files, cleanup=None):
     return cleanup
 
 
+@contextmanager
+def hold_folder(home, key=None, *, create=False):
+    """A descriptor for HOME/holds, or HOME/holds/KEY, reached one level at a
+    time without following links, each level owned by this user. Agents can
+    write in the Git folder: every reader and writer of MCP task files goes
+    through here, and acts relative to the descriptor, never by path.
+    FileNotFoundError if a level is missing and `create` is false."""
+    import safepath
+
+    if key is not None and not SLOT_ID.fullmatch(key):
+        raise Refused("unexpected workspace ID")
+    fd = safepath.open_directory(home, what="Twiggle folder")
+    try:
+        for name in ("holds",) if key is None else ("holds", key):
+            if create:
+                try:
+                    os.mkdir(name, 0o700, dir_fd=fd)
+                except FileExistsError:
+                    pass
+            child = safepath.open_directory(name, fd, what="MCP hold folder")
+            os.close(fd)
+            fd = child
+            if os.fstat(fd).st_uid != os.getuid():
+                raise Refused("MCP hold folder belongs to another user")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+class HoldFile:
+    """One entry of a checked hold folder, used only by name in that folder.
+    `path` is where it appears, for messages and tests; it is never opened."""
+
+    def __init__(self, folder, name, path=None):
+        self.folder, self.name = folder, name
+        self.path = Path(path) if path is not None else Path(name)
+
+    suffix = property(lambda self: self.path.suffix)
+    parent = property(lambda self: self.path.parent)
+
+    def __fspath__(self):
+        return os.fspath(self.path)
+
+    def unlink(self, missing_ok=False):
+        try:
+            os.unlink(self.name, dir_fd=self.folder)
+        except FileNotFoundError:
+            if not missing_ok:
+                raise
+
+    def read_text(self):
+        return self.read_bytes(64).decode("ascii")
+
+    def read_bytes(self, limit=1024 * 1024):
+        """At most `limit` bytes of a regular file, never through a link or FIFO."""
+        import safepath
+
+        chunks, size = [], 0
+        with safepath.open_file(self.folder, self.name, what="MCP task file") as (fd, _):
+            while size < limit:
+                chunk = os.read(fd, min(65536, limit - size))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                size += len(chunk)
+        return b"".join(chunks)
+
+    def create(self, flags=os.O_WRONLY, mode=0o600):
+        """A new file here: exclusive, never through a link."""
+        return os.open(self.name, flags | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode, dir_fd=self.folder)
+
+    def write_new(self, text):
+        with os.fdopen(self.create(), "w") as stream:
+            stream.write(text)
+
+    def rename(self, target):
+        """Move this entry to `target` (a HoldFile), between checked folders."""
+        os.rename(self.name, target.name, src_dir_fd=self.folder, dst_dir_fd=target.folder)
+
+    def held(self):
+        """Like Registry.held, without following a link or waiting on a FIFO."""
+        import safepath
+
+        try:
+            with safepath.open_file(self.folder, self.name, what="MCP task file") as (fd, _):
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except FileNotFoundError:
+            return False
+        except BlockingIOError:
+            return True
+        return False
+
+
+REGISTRY_LIMIT = 16 * 1024 * 1024
+SLOT_ID = re.compile(r"[0-9a-f]{16}")
 SEALED = "sha256:"
+
+
+def bounded_json(stream, what):
+    """Parse at most REGISTRY_LIMIT bytes of JSON from a binary stream."""
+    raw = stream.read(REGISTRY_LIMIT + 1)
+    if len(raw) > REGISTRY_LIMIT:
+        raise Refused(f"{what} is too large")
+    try:
+        return json.loads(raw)
+    except ValueError as error:
+        raise Refused(f"{what} is not valid JSON") from error
+
+
+def read_registry(file):
+    """A validated snapshot of the registry file; never touches a live Registry.
+    Agents can write in the Git folder: a huge or odd file is refused, and
+    slot IDs, which name files, are checked before any use."""
+    with open(file, "rb") as stream:
+        data = bounded_json(stream, "registry")
+    if (not isinstance(data, dict) or data.get("version") != 1
+            or not isinstance(data.get("slots"), dict)):
+        raise Refused("unknown registry format")
+    if not all(SLOT_ID.fullmatch(key) and isinstance(slot, dict) and isinstance(slot.get("path"), str)
+               for key, slot in data["slots"].items()):
+        raise Refused("registry holds an invalid workspace entry; inspect .git/twiggle/registry.json")
+    return data
 
 
 class Sealed(str):
@@ -167,9 +288,7 @@ class Registry:
         self.totals = {}
         self.activity = {}
         if self.file.exists():
-            data = json.loads(self.file.read_text())
-            if data.get("version") != 1 or not isinstance(data.get("slots"), dict):
-                raise Refused("unknown registry format")
+            data = read_registry(self.file)
             self.slots = data["slots"]
             self.history = data.get("npm_demand", [])
             self.totals = data.get("deps_totals", {})
@@ -328,16 +447,18 @@ class Registry:
 
         Resolved tasks are removed, by exact file name only. `own` names the
         caller's own task. Nothing here signals a process."""
-        folder = self.home / "holds" / key
         try:
-            entries = list(folder.iterdir())
-        except (FileNotFoundError, NotADirectoryError):
+            with hold_folder(self.home, key) as folder:
+                return self._holds(folder, self.home / "holds" / key, own)
+        except FileNotFoundError:
             return {}
+
+    def _holds(self, folder, where, own):
         stems = {}
-        for entry in entries:
-            match = self.HOLD.fullmatch(entry.name)
+        for name in os.listdir(folder):
+            match = self.HOLD.fullmatch(name)
             if match:
-                stems.setdefault(match[1], {})[match[2] + (match[3] or "")] = entry
+                stems.setdefault(match[1], {})[match[2] + (match[3] or "")] = HoldFile(folder, name, where / name)
         states = {}
         for stem, files in stems.items():
             if stem == own:
@@ -349,14 +470,14 @@ class Registry:
                     state = "active"
                 except ProcessLookupError:
                     pass
-                except (OSError, ValueError):
+                except (OSError, ValueError, Refused):
                     state = "active"  # Unknown: keep the slot busy.
             if "hold" in files:
-                if self.held(files["hold"]):
+                if files["hold"].held():
                     state = "active"
                 elif state is None and "done" not in files:
                     state = "unresolved"
-            elif any(self.held(files[name]) for name in ("out", "err") if name in files):
+            elif any(files[name].held() for name in ("out", "err") if name in files):
                 state = "active"
             if state:
                 states[stem] = state
@@ -369,9 +490,12 @@ class Registry:
 
     def clear_unresolved(self, key):
         """After a person confirmed that no process of the task remains."""
-        for stem, state in self.holds(key).items():
-            if state == "unresolved":
-                (self.home / "holds" / key / f"{stem}.hold").unlink(missing_ok=True)
+        unresolved = [stem for stem, state in self.holds(key).items() if state == "unresolved"]
+        if unresolved:
+            with hold_folder(self.home, key) as folder:
+                for stem in unresolved:
+                    HoldFile(folder, f"{stem}.hold", self.home / "holds" / key / f"{stem}.hold").unlink(
+                        missing_ok=True)
         self.holds(key)  # Its remaining files no longer hold anything: remove them.
 
     @staticmethod

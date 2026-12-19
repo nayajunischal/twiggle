@@ -136,7 +136,7 @@ with open('README') as stream:
         reg = Registry(self.repo)
         other = Path(self.repo.parent / "neighbor")
         with reg.locked():
-            for key, root in (("first", self.repo), ("second", other)):
+            for key, root in (("0" * 16, self.repo), ("1" * 16, other)):  # Real IDs: 16 hex digits.
                 reg.begin(key, {"path": str(root)}, "release")
 
         # Open the follower's own descriptor before the leader unlinks the
