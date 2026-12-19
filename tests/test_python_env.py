@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import sys
 import uuid
 from pathlib import Path
@@ -88,13 +89,21 @@ class PythonReuse(RepoCase):
         self.assertNotIn("private-original", self.registry.read_text())
 
     def test_never_executes_replaced_interpreter_or_accepts_damaged_venv(self):
-        self.prepare()
+        task = self.prepare()
         self.env["PYTHONUNBUFFERED"] = "1"
         sentinel = self.repo.parent / "ran"
         self.env["SENTINEL"] = str(sentinel)
         python = self.venv / "bin/python"
         saved = python.with_name("original")
         python.rename(saved)
+        # A changed environment is not handed over at all...
+        report = self.preview()
+        self.assertEqual(report["components"]["python"], "missing")
+        self.assertIn("checkout needs review", json.dumps(report["workspace"]))
+        # ...and one recorded before contents were compared still never counts.
+        data = json.loads(self.registry.read_bytes())
+        del data["slots"][task["id"]]["components"]["python"]["tree"]
+        self.registry.write_text(json.dumps(data))
         self.assertEqual(self.preview()["components"]["python"], "stale")
         python.write_text('#!/bin/sh\ntouch "$SENTINEL"\n')
         python.chmod(0o755)
@@ -115,6 +124,52 @@ class PythonReuse(RepoCase):
         packages.mkdir()
         self.assertEqual(self.preview()["python_checks"]["python"]["changes"], ["site-packages"])
 
+    def test_an_environment_changed_after_setup_is_never_handed_over(self):
+        first = self.prepare()
+        packages = next(self.venv.glob("lib/python*/site-packages"))
+        # Any run may write bytecode caches: they never block reuse.
+        (packages / "__pycache__").mkdir()
+        (packages / "__pycache__/cached.cpython.pyc").write_bytes(b"cache")
+        task = self.cli("work", "codex", "cached", "--needs", self.key, "--compact")
+        self.assertEqual(task["id"], first["id"])
+        self.cli("release", task["lease"])
+        self.env["CODEX_THREAD_ID"] = str(uuid.uuid4())
+        # What a previous lease could leave behind: code every later run imports.
+        (packages / "planted.pth").write_text("import os\n")
+        task = self.cli("work", "codex", "planted", "--needs", self.key, "--compact")
+        self.assertNotEqual(task["id"], first["id"])
+        self.cli("release", task["lease"])
+        self.env["CODEX_THREAD_ID"] = str(uuid.uuid4())
+        (packages / "planted.pth").unlink()
+        script = self.venv / "bin/activate"
+        script.write_text(script.read_text() + "# changed\n")
+        task = self.cli("work", "codex", "edited", "--needs", self.key, "--compact")
+        self.assertNotEqual(task["id"], first["id"])
+        self.cli("release", task["lease"])
+        self.env["CODEX_THREAD_ID"] = str(uuid.uuid4())
+        # Deleting the environment leaves nothing to check.
+        shutil.rmtree(self.venv)
+        task = self.cli("work", "codex", "deleted", "--needs", self.key, "--compact")
+        self.assertEqual(task["id"], first["id"])
+        self.assertEqual(self.cli("check", task["lease"])["matching_components"], [])
+
+    def test_an_intact_mark_from_before_contents_stamps_never_counts_until_adopted(self):
+        first = self.prepare()
+        data = json.loads(self.registry.read_bytes())
+        del data["slots"][first["id"]]["components"]["python"]["tree"]  # As the previous version recorded it.
+        self.registry.write_text(json.dumps(data))
+        report = self.preview()
+        self.assertEqual(report["python_checks"]["python"]["status"], "exact")
+        self.assertEqual(report["invalidated"], {"python": "Python environment contents unrecorded"})
+        self.assertEqual(report["setup_required"], ["python"])
+        task = self.cli("work", "codex", "upgraded", "--needs", self.key, "--compact")
+        self.assertEqual(task["id"], first["id"])
+        self.assertEqual(self.cli("check", task["lease"])["matching_components"], [])
+        (self.root / "verify.py").write_text("import sys\nassert sys.prefix != sys.base_prefix\n")
+        self.cli("adopt", "python", task["lease"], "--", "verify.py")
+        self.assertEqual(self.cli("check", task["lease"])["matching_components"], ["python"])
+        self.cli("adopt", "python", task["lease"], "--", "verify.py", error="legacy Python record")
+
     def test_tool_replaced_in_place_is_not_waived(self):
         tools = self.repo.parent / "tools"
         tools.mkdir()
@@ -132,7 +187,7 @@ class PythonReuse(RepoCase):
         task = self.prepare()
         data = json.loads(self.registry.read_bytes())
         mark = data["slots"][task["id"]]["components"]["python"]
-        del mark["venv"], mark["python_context"]
+        del mark["venv"], mark["python_context"], mark["tree"]
         self.registry.write_text(json.dumps(data))
         self.assertEqual(self.preview()["python_checks"]["python"]["status"], "legacy_exact")
         self.env["PYTHONUNBUFFERED"] = "1"

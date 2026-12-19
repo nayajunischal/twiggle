@@ -75,7 +75,14 @@ def record(slot, profile, part=None, *, env=os.environ):
                 if part:
                     raise Refused(f"cannot verify the interpreter and site-packages after {key} setup")
                 continue
-            mark.update(venv=snapshot, python_context=context["python_context"])
+            try:
+                tree = python_env.tree_stamp(dependency_path(Path(slot["path"]), key))
+            except (OSError, Refused):
+                if part:
+                    raise Refused(f"cannot record the Python environment after {key} setup") from None
+                continue
+            # Compared before the checkout is handed to another task (twiggle.reusable).
+            mark.update(venv=snapshot, python_context=context["python_context"], tree=tree)
         # A prewarm journal can still reference the previous marks.
         slot["components"] = {**slot.get("components", {}), key: mark}
 
@@ -94,6 +101,10 @@ def assess(slot, profile, context):
             reason, checks[key] = python_env.check(directory, mark, context)
             if reason:
                 reasons[key] = reason
+            elif not mark.get("tree"):
+                # Recorded before contents were stamped: nothing to compare
+                # before reuse, so it never counts until setup or adopt records one.
+                reasons[key] = "Python environment contents unrecorded"
         elif context[kind] != mark["context"]:
             reasons[key] = "tool context changed"
     return reasons, checks

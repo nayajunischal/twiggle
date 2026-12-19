@@ -119,6 +119,9 @@ def admit(reg, stack, key, token, wait, priority):
 
 def prepare_live(reg, stack, key, path, env, launch, services, number, permit):
     state = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=reg.home, prefix="run-")))
+    from leftovers import mark_launch
+
+    mark_launch(state)  # Lets gc tell this folder from anything else named run-*.
     (state / "cache").mkdir()
     namespace = "tw" + secrets.token_hex(12) if services else f"twiggle-{key}-{state.name}"
     env.update(TWIGGLE_SLOT=str(number), PATCH_ENV_SLOT=str(number),

@@ -30,7 +30,7 @@ class Adoption(RepoCase):
         self.registry = self.repo / ".git/twiggle/registry.json"
         data = json.loads(self.registry.read_text())
         old = data["slots"][task["id"]]["components"][self.part]
-        del old["venv"], old["python_context"]
+        del old["venv"], old["python_context"], old["tree"]  # As an older version recorded it.
         self.registry.write_text(json.dumps(data))
         self.env["UV_NO_PROGRESS"] = "0" if self.env.get("UV_NO_PROGRESS") == "1" else "1"
         self.args = ["adopt", self.part, self.lease, "--"]

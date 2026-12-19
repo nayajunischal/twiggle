@@ -164,12 +164,13 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [twiggle.py](../skills/twiggle/scripts/twiggle.py) | Command dispatch, base resolution, allocation, inspection, reporting, prewarm and command execution |
 | [cli_args.py](../skills/twiggle/scripts/cli_args.py) | Every command, option and help text of the command line |
 | [releasing.py](../skills/twiggle/scripts/releasing.py) | Release in steps (check and preserve, switch back, free the slot), automatic release, retirement and removal |
-| [private_state.py](../skills/twiggle/scripts/private_state.py) | Owner-only per-clone folders outside the checkout and `.git` for the MCP key and the npm snapshot |
+| [private_state.py](../skills/twiggle/scripts/private_state.py) | Owner-only per-clone folders outside the checkout and `.git` for the MCP key, the npm snapshot and the approved `.env` list |
 | [safepath.py](../skills/twiggle/scripts/safepath.py) | Reaching files below a checkout through folder descriptors that refuse links, so an action happens in the folder that was checked: used to move `.env` backups and output archives and to copy dependency snapshots |
 | [outcome.py](../skills/twiggle/scripts/outcome.py) | The shared rule that a completed effect is reported before cleanup: `Cleanup` and `cleanup_warning`, and `Partial` errors that say what is already done |
 | [mcp_server.py](../skills/twiggle/scripts/mcp_server.py) | MCP stdio server: receipts, tool schemas, and holding, running and collecting chat commands |
 | [drain.py](../skills/twiggle/scripts/drain.py) | Output relay for MCP commands: keeps each stream's tail and confirms when no writer remains |
 | [sensitive.py](../skills/twiggle/scripts/sensitive.py) | Opt-in custody of approved ignored `.env` files: move on release, list, restore and delete |
+| [leftovers.py](../skills/twiggle/scripts/leftovers.py) | Finding and removing what a stopped MCP server or live command left in the Twiggle folder, for `gc` |
 | [artifacts.py](../skills/twiggle/scripts/artifacts.py) | Release guide and archiving of ignored build outputs |
 | [selection.py](../skills/twiggle/scripts/selection.py) | Slot ranking shared by allocation and preflight, without creating directories |
 | [preflight.py](../skills/twiggle/scripts/preflight.py) | Read-only setup estimates, declared isolation risks, pressure and live capacity |
@@ -235,6 +236,7 @@ records its starting branch and commit, and restores them on release.
       guardian.lock                held only by the live guardian
       process.json                 public launch PIDs, state and grace period
       stop                         optional request scoped to this launch
+      twiggle-launch               marker written at creation, so gc can tell it is Twiggle's
 ```
 
 Private per-clone state stays outside the checkout and its Git folder,
@@ -243,6 +245,7 @@ where agents write, in owner-only folders:
 ```text
 $XDG_STATE_HOME/twiggle/          default ~/.local/state/twiggle, mode 0700
   mcp-keys/<clone-id>.key           MCP receipt key, mode 0600
+  sensitive-policies/<clone-id>.json  approved ignored .env paths and backup folder, mode 0600
   npm-snapshots/<clone-id>/
     npm-snapshot.lock              exclusive publisher or concurrent readers
     npm-snapshot/                  compatibility marker and node_modules/
@@ -451,7 +454,11 @@ inode. [Python revalidation](../skills/twiggle/scripts/python_env.py) compares
 a bounded, regular `pyvenv.cfg` digest, the resolved executable's path and
 file identity, size and timestamps, and the versioned `site-packages`
 directory identity. It neither starts the interpreter nor imports packages.
-In-place edits to individual packages can still escape detection.
+Before a checkout is handed to another task, every entry of a recorded
+`.venv` is compared with what setup left (names, link targets, inodes, sizes
+and change times), except `__pycache__` folders; a changed environment is
+not handed over. A record without that stamp never matches until setup or
+`adopt` adds one.
 
 [Alignment](cli.md#python-alignment) happens **before** comparing digests.
 An idle clone's primary checkout can replace the list under the registry
@@ -886,6 +893,15 @@ hidden index changes, no open files detectable by `lsof`, and no unknown
 ignored files. A Twiggle-created npm tree must still match its recorded
 identity and metadata. Git and dependency checks run again after the open-file
 scan. Removal uses ordinary `git worktree remove`, never `--force`.
+
+`gc` also names, and with `--apply` removes, what a stopped process left in
+the Twiggle folder: MCP task drafts no server can still publish and `run-*`
+launch folders that no live permit or guardian holds, once they are ten
+minutes old. Launch folders carry a `twiggle-launch` marker from creation;
+unmarked `run-*` folders are only listed for review. Removal empties the
+inspected folder through its descriptor, never below a mount point (on
+Linux compared by device and the descriptor's `mnt_id`, so bind mounts count), removes
+the marker last and the folder only if it is still that folder. See [leftovers.py](../skills/twiggle/scripts/leftovers.py).
 
 If a check fails, preserve the files and consult [the recovery guide](use-cases.md).
 Locks coordinate cooperating processes only. Independent editors, other
