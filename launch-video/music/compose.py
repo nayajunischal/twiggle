@@ -1,11 +1,11 @@
-"""Compose the launch video's original music bed and interface sounds.
+"""Compose the launch cut's original music bed.
 
     python compose.py
 
 Everything here is synthesized from sine waves and noise, so the audio is
 original to this project with no third-party samples. Writes to
 ../public/audio/: music.wav (62 s, 90 BPM, D major, quiet problem section
-that opens up when the product appears around 12 s) and sfx-*.wav.
+that opens up around 12 s).
 """
 
 from pathlib import Path
@@ -104,31 +104,7 @@ def compose():
     return track / np.max(np.abs(track)) * 0.7
 
 
-def sfx():
-    out = {}
-    n = int(0.03 * RATE)
-    click = rng.standard_normal(n) * np.exp(-np.arange(n) / RATE * 260)
-    out["click"] = np.diff(click, prepend=0) * 0.5
-    t = np.arange(int(0.9 * RATE)) / RATE
-    chime = np.zeros_like(t)
-    for delay, note in ((0.0, 81), (0.11, 88)):
-        tt = np.clip(t - delay, 0, None)
-        chime += (t >= delay) * np.sin(2 * np.pi * hz(note) * tt) * np.exp(-tt * 6)
-    out["notify"] = chime * 0.35
-    t = np.arange(int(0.12 * RATE)) / RATE
-    out["pop"] = np.sin(2 * np.pi * (520 + 380 * t / 0.12) * t) * np.exp(-t * 40) * 0.4
-    n = int(0.7 * RATE)
-    noise = rng.standard_normal(n)
-    shape = np.sin(np.linspace(0, np.pi, n)) ** 2
-    out["whoosh"] = lowpass(noise * shape, 1400) * 0.9
-    t = np.arange(int(1.6 * RATE)) / RATE
-    out["success"] = sum(pluck(n_, 1.6) * g for n_, g in ((74, 0.5), (78, 0.4), (81, 0.35))) * 0.5
-    for name, wave in out.items():
-        sf.write(OUT / f"sfx-{name}.wav", wave / max(1e-9, np.max(np.abs(wave))) * 0.5, RATE)
-
-
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     sf.write(OUT / "music.wav", compose(), RATE)
-    sfx()
     print("wrote", sorted(p.name for p in OUT.glob("*.wav")))

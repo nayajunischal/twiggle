@@ -1,0 +1,46 @@
+WEBVTT
+
+00:00:00.850 --> 00:00:07.479
+Two coding agents in one folder edit the same files, and fight over one branch and one port.
+
+00:00:08.029 --> 00:00:12.153
+Twiggle gives every task its own Git worktree, on its own branch.
+
+00:00:12.203 --> 00:00:14.650
+Your main checkout stays untouched.
+
+00:00:15.550 --> 00:00:18.964
+Ask your agent for a fix, in plain words.
+
+00:00:19.514 --> 00:00:23.643
+It reserves a workspace: a new branch, in its own folder.
+
+00:00:24.193 --> 00:00:27.607
+It makes the fix and runs the tests there.
+
+00:00:28.157 --> 00:00:31.571
+Your own unfinished work in main is never touched.
+
+00:00:32.471 --> 00:00:37.314
+Run more agents side by side, connected over MCP or plain shell commands.
+
+00:00:38.214 --> 00:00:41.116
+Preview each task on its own port.
+
+00:00:41.166 --> 00:00:43.113
+Main still has the bug.
+
+00:00:43.163 --> 00:00:45.186
+The task has the fix.
+
+00:00:46.086 --> 00:00:50.929
+The branch stays, so you review it and merge it when you're ready.
+
+00:00:51.829 --> 00:00:55.957
+The next task reuses the same folder and its installed dependencies.
+
+00:00:56.857 --> 00:00:58.566
+Twiggle is open source.
+
+00:00:58.616 --> 00:01:04.550
+Get it on GitHub, and watch the full walkthrough to set it up step by step.

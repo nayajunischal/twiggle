@@ -1,17 +1,15 @@
 {
   "name": "twiggle-launch-video",
   "private": true,
-  "description": "Launch video for Twiggle, built with Remotion from real product recordings.",
+  "description": "Twiggle walkthrough and launch cut, built with Remotion from a real recorded run.",
   "type": "module",
   "scripts": {
     "studio": "remotion studio",
-    "render:main": "remotion render Main out/twiggle-launch-1920x1080.mp4",
-    "render:vertical": "remotion render Vertical out/twiggle-vertical-1080x1920.mp4",
-    "render:teaser": "remotion render Teaser out/twiggle-teaser-15s.mp4",
-    "render:loop": "remotion render Loop out/twiggle-homepage-loop.mp4 --muted",
-    "render": "npm run render:main && npm run render:vertical && npm run render:teaser && npm run render:loop && npm run master",
+    "data": "node scripts/walkthrough-data.mjs",
+    "render:walkthrough": "npm run data && remotion render Walkthrough out/twiggle-walkthrough-1920x1080.mp4",
+    "render:launch": "npm run data && remotion render Launch out/twiggle-launch-1920x1080.mp4",
+    "render": "npm run render:walkthrough && npm run render:launch && npm run master",
     "master": "bash scripts/master-audio.sh",
-    "captions": "node scripts/captions.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -1,7 +1,0 @@
-diff --git a/public/app.js b/public/app.js
-index 8ed03e7..786b946 100644
---- a/public/app.js
-+++ b/public/app.js
-@@ -27 +27 @@ function render() {
--    card.className = "hot";
-+    card.className = ticket.style.toLowerCase();

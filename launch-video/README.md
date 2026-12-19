@@ -1,44 +1,52 @@
-# Twiggle launch video
+# Twiggle walkthrough and launch cut
 
-A Remotion project, separate from Twiggle itself, that renders the launch
-video from a real Twiggle run. Nothing here changes how Twiggle works.
+A Remotion project, separate from Twiggle itself, that renders two videos from
+one real, recorded Twiggle run. Nothing here changes how Twiggle works.
 
 | Output | Composition | Size | Length |
 | --- | --- | --- | --- |
-| Launch video | `Main` | 1920×1080, 30 fps | 55 s |
-| Vertical cut | `Vertical` | 1080×1920, 30 fps | 25 s |
-| Social teaser | `Teaser` | 1080×1080, 30 fps | 15 s |
-| Homepage loop | `Loop` | 1920×1080, 30 fps, silent | 14 s |
+| Step-by-step walkthrough, 16 chapters | `Walkthrough` | 1920×1080, 30 fps | about 7 min |
+| Launch cut | `Launch` | 1920×1080, 30 fps | about 60 s |
 
-Docs: [strategy](docs/strategy.md) · [voiceover script](docs/script.md) ·
-[storyboard](docs/storyboard.md). Captions (SRT and WebVTT) are in
-[`captions/`](captions).
+Lengths follow your voice recording; until you record, they use estimates.
 
-## Rebuild everything
+Docs: [strategy](docs/strategy.md) · [recording script](docs/recording-script.md).
+Captions (SRT and WebVTT) and YouTube chapter markers are in [`captions/`](captions).
 
-Needs Node.js 22+, Python 3.9+, Git, tmux, FFmpeg and Playwright's Chromium.
+## Record your voice
+
+1. Open [docs/recording-script.md](docs/recording-script.md). Each row is one
+   file to record, named by its cue ID (`c06c.wav`, `L04.wav`).
+2. Put the WAVs in `public/voice/`.
+3. Run `npm run data`, then `npm run render`.
+
+Each cue is timed to your take: leading and trailing silence is trimmed, and
+captions and chapter markers are rewritten to match. Cues you haven't
+recorded keep an estimated length, so you can do one chapter at a time.
+
+## Rebuild from scratch
+
+Needs Node.js 22+, Python 3.9+, Git 2.35+, tmux, FFmpeg, Docker (for the
+Postgres and Redis chapter, with `postgres:17-bookworm` and `redis:7-alpine`
+pulled) and Playwright's Chromium.
 
 ```sh
 cd launch-video
 npm ci
 
-# 1. Record: a disposable Finch repo, a planted bug, real twiggle commands.
-#    DEMO_HOME is wiped and recreated. pyte draws the dashboard captures.
-python3 -m venv .venv && .venv/bin/pip install pyte kokoro-onnx soundfile numpy scipy
-PYTE_PYTHON=.venv/bin/python DEMO_HOME=/home/sam recording/record.sh
-node scripts/import-recordings.mjs
+# 1. Record: installs Twiggle from GitHub into a disposable home folder, builds
+#    a copy of examples/finch with one visible bug, and runs every step.
+#    DEMO_HOME is wiped and recreated. pyte draws the terminal screen captures.
+python3 -m venv .venv && .venv/bin/pip install pyte numpy scipy soundfile
+PYTE_PYTHON=.venv/bin/python DEMO_HOME=/home/sam python3 recording/walkthrough.py
 
-# 2. Voiceover (Kokoro, Apache-2.0, runs locally). Model files from
-#    https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0
-.venv/bin/python voiceover/synth.py kokoro-v1.0.onnx voices-v1.0.bin
-
-# 3. Music and interface sounds, synthesized from scratch.
+# 2. Music bed for the launch cut, synthesized from scratch.
 .venv/bin/python music/compose.py
 
-# 4. Captions, preview and render.
-npm run captions
+# 3. Timings, captions, recording script; then preview and render.
+npm run data
 npm run studio
-npm run render          # writes out/*.mp4
+npm run render          # writes out/*.mp4 and normalizes loudness
 ```
 
 If Remotion can't download its browser, point it at a local Chrome Headless
@@ -46,28 +54,29 @@ Shell: `REMOTION_BROWSER=/path/to/chrome-headless-shell npm run render`.
 
 ## How it fits together
 
-- **`recording/record.sh`** runs the story for real: Sam's uncommitted edit on
-  `main`, three agents reserving `task/*` branches with `twiggle work`, the
-  fix, `npm test`, the commit, release and reuse. It saves every output to
-  `public/recordings/`, captures `twiggle ui` through tmux at each step, and
-  screenshots the bug and the fix in two live Finch previews with Playwright.
-- **`src/recordings.json`** bundles those outputs. `src/data.ts` reads all
-  on-screen Twiggle text from it, so commit hashes, IDs and paths always match
-  the last recording.
-- **`voiceover/script.json` → `src/timings.json`**: one audio file per cue,
-  with each sentence's start and end. `src/pacing.json` sets the silence
-  before each cue. `src/timeline.ts` turns both into frames, and every scene
-  is timed from them, so re-recording the voice re-times the video.
-- **`src/components/Soundtrack.tsx`** dips the music under speech and fades it out.
+- **`recording/walkthrough.py`** runs every step for real, with a clean
+  environment so no agent session leaks in. Agents appear only through generic
+  routes: `recording/mcp_client.py` speaks MCP to `twiggle mcp` exactly as
+  any MCP client would, and shell agents use `twiggle acquire --owner`.
+  It writes `public/walkthrough/`: each command with its output and exit code,
+  terminal screen captures, the MCP session, and two browser screenshots.
+- **`voiceover/walkthrough.json`** is the script: chapters, cues, the words
+  for each cue, and which recordings it shows. The launch cut reuses cues by
+  reference with its own shorter words.
+- **`scripts/walkthrough-data.mjs`** times every cue (from `public/voice/`
+  or an estimate), and writes `src/walkthrough/timings.json`, the captions,
+  chapter markers and `docs/recording-script.md`.
+- **`src/walkthrough/`** draws it: a terminal that types the recorded
+  commands, a panel for what your agent did, dashboard captures, and
+  highlights on the lines that matter.
 
 ## Things to change
 
-- **Repo URL and tagline** on the end cards: `story` in `src/data.ts`.
-- **Wording:** edit `voiceover/script.json`, rerun `synth.py`, then
-  `npm run captions`.
-- **Pacing:** `src/pacing.json`.
-- **Voice:** `voice` in `voiceover/script.json`. Kokoro's other voices
-  include `am_michael` and `bf_emma`. For a human or cloud voice, replace the
-  WAVs in `public/audio/<cut>/` and update `src/timings.json` to match.
+- **Words:** edit `say` in `voiceover/walkthrough.json`, then `npm run data`.
+- **What a cue shows:** its `items`. `show` trims output (`head:N`, `tail:N`,
+  `grep:REGEX`, `keys:a,b`), and every trim is marked ⋮ on screen. `hl`
+  highlights lines by regex.
+- **Pacing without a recording:** `WORDS_PER_SECOND` and the gaps at the top
+  of `scripts/walkthrough-data.mjs`.
 
 Fonts: Inter and JetBrains Mono (both SIL OFL), bundled through Fontsource.

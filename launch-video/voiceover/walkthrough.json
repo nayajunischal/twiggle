@@ -1,0 +1,909 @@
+{
+ "about": "Twiggle walkthrough. One cue = one voice file (voiceover/recorded/<id>.wav). 'say' is read aloud and shown as captions. 'view' picks the layout; 'items' are real recordings from public/walkthrough/.",
+ "chapters": [
+  {
+   "id": "01",
+   "title": "What Twiggle does",
+   "cues": [
+    {
+     "id": "c01a",
+     "view": "title",
+     "say": "When two coding agents work in one folder, they edit the same files, switch the same branch, and fight over the same dev server port.",
+     "items": [
+      {
+       "title": "One folder, many agents",
+       "sub": "Same files. Same branch. Same port."
+      }
+     ]
+    },
+    {
+     "id": "c01b",
+     "view": "term",
+     "say": "Twiggle gives every task its own Git worktree: a separate folder on its own branch. Your main checkout stays exactly as you left it.",
+     "items": [
+      {
+       "term": "status.three",
+       "show": "head:7",
+       "hl": [
+        "^agent:chat-3",
+        "^agent:chat-1",
+        "^mcp:",
+        "^primary"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c01c",
+     "view": "title",
+     "say": "This video covers all of it, step by step. Install, connect your agent, run tasks side by side, preview them, and clean up.",
+     "items": [
+      {
+       "title": "The full walkthrough",
+       "sub": "16 short chapters · every command shown is from a real run"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "02",
+   "title": "Install",
+   "cues": [
+    {
+     "id": "c02a",
+     "view": "card",
+     "say": "Twiggle is one command-line tool. You need Git 2.35 or newer, Python 3.9 or newer, and macOS or Linux.",
+     "items": [
+      {
+       "ways": [
+        "Git 2.35 or newer",
+        "Python 3.9 or newer",
+        "macOS or Linux"
+       ],
+       "facts": true
+      }
+     ]
+    },
+    {
+     "id": "c02b",
+     "view": "term",
+     "say": "Clone the repository, link the twiggle command into a folder on your PATH, and add that folder to PATH if it isn't there yet.",
+     "items": [
+      {
+       "term": "install.clone"
+      },
+      {
+       "term": "install.link"
+      },
+      {
+       "term": "install.path"
+      }
+     ]
+    },
+    {
+     "id": "c02c",
+     "view": "term",
+     "say": "Now type twiggle on its own. You get a small picker. Each action shows the command it runs, so you learn them as you go.",
+     "items": [
+      {
+       "screen": "picker-home",
+       "rows": 12
+      }
+     ]
+    },
+    {
+     "id": "c02d",
+     "view": "agent",
+     "say": "Prefer not to do it yourself? Paste the setup prompt from the README into your agent, and it runs these steps for you.",
+     "items": [
+      {
+       "say": "Set up Twiggle for this project. Check whether it's already installed. If needed, install it outside this project using the README at github.com/nayajunischal/twiggle. Enable Twiggle only in this local Git clone. Run twiggle doctor and twiggle status."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "03",
+   "title": "Try the demo",
+   "cues": [
+    {
+     "id": "c03a",
+     "view": "term",
+     "say": "Before you touch your own code, run twiggle demo. It builds a throwaway repository, runs two tasks through one workspace, and deletes it again.",
+     "items": [
+      {
+       "term": "demo",
+       "hl": [
+        "^Done"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c03b",
+     "view": "term",
+     "say": "No agent and no account are needed for this. It just shows you the idea.",
+     "items": []
+    }
+   ]
+  },
+  {
+   "id": "04",
+   "title": "Connect your agent",
+   "cues": [
+    {
+     "id": "c04a",
+     "view": "card",
+     "say": "Next, connect your coding agent. There are three ways in, and you only need the one your agent supports.",
+     "items": [
+      {
+       "ways": [
+        "MCP server",
+        "Skill and instructions",
+        "Plain shell commands"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c04b",
+     "view": "card",
+     "say": "If your agent supports MCP, add Twiggle as a server. The command is twiggle mcp, run from your project.",
+     "items": [
+      {
+       "code": "{\n  \"mcpServers\": {\n    \"twiggle\": { \"command\": \"twiggle\", \"args\": [\"mcp\"] }\n  }\n}",
+       "caption": "Your agent's MCP settings"
+      }
+     ]
+    },
+    {
+     "id": "c04c",
+     "view": "card",
+     "say": "Your agent then has seven tools: acquire, check, run, release, list, status and preflight.",
+     "items": [
+      {
+       "tools": "mcp-parallel"
+      }
+     ]
+    },
+    {
+     "id": "c04d",
+     "view": "card",
+     "say": "If your agent reads skills and personal instructions, run twiggle setup once. Then twiggle setup --check. Every line should say Ready.",
+     "items": [
+      {
+       "code": "twiggle setup\ntwiggle setup --check",
+       "caption": "Links the Twiggle skill and adds a short rule to your agent instructions"
+      }
+     ]
+    },
+    {
+     "id": "c04e",
+     "view": "card",
+     "say": "And any agent that can run a shell command can call the CLI directly. twiggle acquire, a branch name, and an owner label.",
+     "items": [
+      {
+       "code": "twiggle acquire task/my-fix --owner agent:chat-1",
+       "caption": "Works anywhere a command can run"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "05",
+   "title": "Turn it on for a project",
+   "cues": [
+    {
+     "id": "c05a",
+     "view": "term",
+     "say": "Open a terminal in your project and run twiggle enable. It only sets a flag in this clone's local Git config. No tracked file changes.",
+     "items": [
+      {
+       "term": "enable",
+       "hl": [
+        "\"enabled\": true"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c05b",
+     "view": "term",
+     "say": "twiggle status shows the pool. Zero of eight worktrees in use, zero of three live previews, and your main checkout marked protected.",
+     "items": [
+      {
+       "term": "status.empty",
+       "hl": [
+        "pool 0/8",
+        "^primary"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "06",
+   "title": "Your first task",
+   "cues": [
+    {
+     "id": "c06a",
+     "view": "split",
+     "say": "This is Finch, a small coffee-order app. My own unfinished change to the stylesheet is still uncommitted in main.",
+     "items": [
+      {
+       "term": "main.status",
+       "hl": [
+        "style.css"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c06b",
+     "view": "split",
+     "say": "Iced orders show a hot cup. I ask my agent to fix it in plain words. I don't mention Twiggle or pick a branch.",
+     "items": [
+      {
+       "say": "Iced tickets show the hot cup icon. Fix it and run the tests."
+      }
+     ]
+    },
+    {
+     "id": "c06c",
+     "view": "split",
+     "say": "The agent reserves a workspace. It gets a new branch, task iced cup, in its own folder outside my checkout.",
+     "items": [
+      {
+       "run": "a1.acquire",
+       "show": "keys:action,path,lease,branch",
+       "hl": [
+        "\"action\"",
+        "\"branch\""
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c06d",
+     "view": "split",
+     "say": "It installs dependencies with twiggle deps, so the install is recorded and later tasks can reuse it.",
+     "items": [
+      {
+       "run": "a1.deps",
+       "show": "tail:7",
+       "hl": [
+        "installed"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c06e",
+     "view": "split",
+     "say": "It makes the fix in that folder and runs the tests there. Three pass.",
+     "items": [
+      {
+       "run": "a1.diff",
+       "show": "tail:4"
+      },
+      {
+       "run": "a1.test",
+       "show": "grep:^# (tests|pass|fail)",
+       "hl": [
+        "# pass 3"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c06f",
+     "view": "split",
+     "say": "Back in main, git status is exactly what it was. My unfinished change was never touched.",
+     "items": [
+      {
+       "term": "main.status.after",
+       "hl": [
+        "style.css"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "07",
+   "title": "Several tasks at once",
+   "cues": [
+    {
+     "id": "c07a",
+     "view": "agent",
+     "say": "Now send more work. Here a second agent connects over MCP and asks for its own workspace.",
+     "items": [
+      {
+       "mcp": 0,
+       "show": "keys:action,branch,path,receipt",
+       "hl": [
+        "\"action\""
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c07b",
+     "view": "agent",
+     "say": "It installs and tests through twiggle run. The receipt it got back is the only thing that unlocks that workspace.",
+     "items": [
+      {
+       "mcp": 1,
+       "show": "keys:exit_code"
+      },
+      {
+       "mcp": 2,
+       "show": "keys:exit_code"
+      }
+     ]
+    },
+    {
+     "id": "c07c",
+     "view": "term",
+     "say": "A third agent reserves one more. twiggle status lists every task, its owner, its branch, and its folder.",
+     "items": [
+      {
+       "term": "a3.acquire",
+       "show": "keys:action,branch"
+      },
+      {
+       "term": "status.three",
+       "show": "head:7",
+       "hl": [
+        "^agent:chat-3",
+        "^agent:chat-1",
+        "^mcp:"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "08",
+   "title": "Watch everything",
+   "cues": [
+    {
+     "id": "c08a",
+     "view": "term",
+     "say": "In your project, twiggle on its own now shows a live summary: four worktrees, three reserved.",
+     "items": [
+      {
+       "screen": "picker-project",
+       "rows": 13,
+       "hl": [
+        "worktrees  ·"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c08b",
+     "view": "screen",
+     "say": "For the full view, run twiggle ui. Worktrees lists every branch, who holds it, and its state.",
+     "items": [
+      {
+       "screen": "ui-worktrees",
+       "hl": [
+        "task/",
+        "  main  "
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c08c",
+     "view": "screen",
+     "say": "Press Enter on a task to see its folder, its slot, and what's already prepared in it.",
+     "items": [
+      {
+       "screen": "ui-details",
+       "hl": [
+        "Prepared"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c08d",
+     "view": "screen",
+     "say": "Press 2 for Activity: CPU, memory, free disk, and how often folders and installs were reused. Press w to keep it refreshing.",
+     "items": [
+      {
+       "screen": "ui-activity",
+       "hl": [
+        "^  Worktrees",
+        "^  npm"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "09",
+   "title": "Preview a task",
+   "cues": [
+    {
+     "id": "c09a",
+     "view": "term",
+     "say": "To see a task running, start it as a live command. twiggle run --live, the lease, then your usual start command.",
+     "items": [
+      {
+       "term": "a1.live",
+       "hl": [
+        "http://"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c09b",
+     "view": "term",
+     "say": "Every preview gets its own port, so several can run side by side. Status shows each address.",
+     "items": [
+      {
+       "term": "status.live",
+       "hl": [
+        "live  "
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c09c",
+     "view": "browser",
+     "say": "Here's main, still showing the hot cup on iced orders. And here's the task's preview, with the fix.",
+     "items": [
+      {
+       "image": "finch-main.png",
+       "label": "main"
+      },
+      {
+       "image": "finch-task.png",
+       "label": "task/iced-cup · live preview"
+      }
+     ]
+    },
+    {
+     "id": "c09d",
+     "view": "term",
+     "say": "twiggle stop ends the preview and frees its slot.",
+     "items": [
+      {
+       "term": "a1.stop",
+       "hl": [
+        "stop_requested"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "10",
+   "title": "Finish and review",
+   "cues": [
+    {
+     "id": "c10a",
+     "view": "split",
+     "say": "When the work is done, the agent commits on its branch and releases the workspace.",
+     "items": [
+      {
+       "run": "a1.commit"
+      },
+      {
+       "run": "a1.release",
+       "hl": [
+        "released"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c10b",
+     "view": "split",
+     "say": "The branch stays. Review it like any other branch, and merge it when you're happy.",
+     "items": [
+      {
+       "term": "review.log"
+      },
+      {
+       "term": "review.merge",
+       "hl": [
+        "Fast-forward"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c10c",
+     "view": "term",
+     "say": "The folder goes back to the pool, ready for the next task, with its installed dependencies still in place.",
+     "items": [
+      {
+       "term": "status.released",
+       "show": "head:7",
+       "hl": [
+        "^pool"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "11",
+   "title": "Reuse",
+   "cues": [
+    {
+     "id": "c11a",
+     "view": "term",
+     "say": "The next task picks up that prepared folder instead of creating a new one.",
+     "items": [
+      {
+       "term": "a4.acquire",
+       "show": "keys:action,id,branch",
+       "hl": [
+        "reused"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c11b",
+     "view": "term",
+     "say": "Its dependencies are reused too. No fresh install.",
+     "items": [
+      {
+       "term": "a4.deps",
+       "hl": [
+        "reused"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c11c",
+     "view": "term",
+     "say": "Expecting a batch of tasks? twiggle prewarm prepares folders ahead of time.",
+     "items": [
+      {
+       "term": "prewarm",
+       "show": "grep:\"(target|action)\"",
+       "hl": [
+        "installed",
+        "restored"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "12",
+   "title": "Databases and app settings",
+   "cues": [
+    {
+     "id": "c12a",
+     "view": "term",
+     "say": "Does your app need Postgres or Redis? Add --services to a live command. Twiggle starts a shared engine in your local Docker, and each launch gets its own login and empty database.",
+     "items": [
+      {
+       "term": "a4.services",
+       "hl": [
+        "^tw"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c12b",
+     "view": "term",
+     "say": "The command reads TWIGGLE_POSTGRES_URL and TWIGGLE_REDIS_URL. If your app uses its own variable names, map them once with twiggle routes.",
+     "items": [
+      {
+       "term": "routes.set",
+       "hl": [
+        "PORT",
+        "FINCH_DB"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "13",
+   "title": "Private files and build output",
+   "cues": [
+    {
+     "id": "c13a",
+     "view": "term",
+     "say": "Twiggle won't hand a folder to the next task while it holds an ignored .env file. Release stops and says why.",
+     "items": [
+      {
+       "term": "env.release.refused",
+       "hl": [
+        "\\.env"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c13b",
+     "view": "term",
+     "say": "Approve that exact path once with twiggle sensitive set. The next release moves the file into a private backup.",
+     "items": [
+      {
+       "term": "env.set"
+      },
+      {
+       "term": "env.release",
+       "hl": [
+        "private backups",
+        "preserved ignored outputs"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c13c",
+     "view": "term",
+     "say": "Ignored build folders, like dist, build or coverage, are archived on release too, so the next task starts clean. sensitive list and outputs list show what was kept.",
+     "items": [
+      {
+       "term": "env.list",
+       "show": "grep:\"(file|branch)\"",
+       "hl": [
+        "\\.env"
+       ]
+      },
+      {
+       "term": "outputs.list",
+       "show": "grep:\"id\"",
+       "hl": [
+        "outputs-"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "14",
+   "title": "Capacity",
+   "cues": [
+    {
+     "id": "c14a",
+     "view": "term",
+     "say": "By default each project keeps up to eight worktrees and three live previews. Change either one with git config.",
+     "items": [
+      {
+       "term": "capacity",
+       "hl": [
+        "pool 5/12",
+        "live 0/4"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "15",
+   "title": "Lost chats",
+   "cues": [
+    {
+     "id": "c15a",
+     "view": "term",
+     "say": "If a chat closes and leaves a task reserved, run twiggle recover with the branch, in your own terminal.",
+     "items": [
+      {
+       "screen": "recover-ask",
+       "rows": 4
+      }
+     ]
+    },
+    {
+     "id": "c15b",
+     "view": "term",
+     "say": "It shows who held it. Close anything still writing there, then type the owner to confirm. The branch is kept.",
+     "items": [
+      {
+       "screen": "recover-done",
+       "rows": 12,
+       "from": 4,
+       "hl": [
+        "\"released\""
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "16",
+   "title": "Clean up",
+   "cues": [
+    {
+     "id": "c16a",
+     "view": "term",
+     "say": "twiggle gc previews which idle folders can be removed. Run it with --apply to remove them.",
+     "items": [
+      {
+       "term": "gc",
+       "show": "grep:\"(dry_run|state)\"",
+       "hl": [
+        "removable"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c16b",
+     "view": "term",
+     "say": "To stop using Twiggle in a project, run twiggle disable. Tasks already running can still finish. twiggle setup --remove undoes the agent setup.",
+     "items": [
+      {
+       "term": "disable",
+       "hl": [
+        "false"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "c16c",
+     "view": "title",
+     "say": "That's everything. Twiggle is open source, on GitHub at nayajunischal slash twiggle.",
+     "items": [
+      {
+       "title": "github.com/nayajunischal/twiggle",
+       "sub": "twiggle demo · twiggle setup · twiggle enable"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "launch": [
+  {
+   "id": "L1",
+   "title": "The problem",
+   "cues": [
+    {
+     "id": "L01",
+     "from": "c01a",
+     "say": "Two coding agents in one folder edit the same files, and fight over one branch and one port."
+    },
+    {
+     "id": "L02",
+     "from": "c01b",
+     "say": "Twiggle gives every task its own Git worktree, on its own branch. Your main checkout stays untouched."
+    }
+   ]
+  },
+  {
+   "id": "L2",
+   "title": "One task",
+   "cues": [
+    {
+     "id": "L03",
+     "from": "c06b",
+     "say": "Ask your agent for a fix, in plain words.",
+     "view": "agent"
+    },
+    {
+     "id": "L04",
+     "from": "c06c",
+     "say": "It reserves a workspace: a new branch, in its own folder.",
+     "view": "agent"
+    },
+    {
+     "id": "L05",
+     "from": "c06e",
+     "say": "It makes the fix and runs the tests there.",
+     "view": "agent"
+    },
+    {
+     "id": "L06",
+     "from": "c06f",
+     "say": "Your own unfinished work in main is never touched."
+    }
+   ]
+  },
+  {
+   "id": "L3",
+   "title": "Many tasks",
+   "cues": [
+    {
+     "id": "L07",
+     "from": "c07c",
+     "say": "Run more agents side by side, connected over MCP or plain shell commands.",
+     "items": [
+      {
+       "term": "status.three",
+       "show": "head:7",
+       "hl": [
+        "^agent:chat-3",
+        "^agent:chat-1",
+        "^mcp:"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "L4",
+   "title": "Preview",
+   "cues": [
+    {
+     "id": "L08",
+     "from": "c09c",
+     "say": "Preview each task on its own port. Main still has the bug. The task has the fix."
+    }
+   ]
+  },
+  {
+   "id": "L5",
+   "title": "Review",
+   "cues": [
+    {
+     "id": "L09",
+     "from": "c10b",
+     "view": "term",
+     "say": "The branch stays, so you review it and merge it when you're ready."
+    }
+   ]
+  },
+  {
+   "id": "L6",
+   "title": "Reuse",
+   "cues": [
+    {
+     "id": "L10",
+     "from": "c11a",
+     "say": "The next task reuses the same folder and its installed dependencies.",
+     "items": [
+      {
+       "term": "a4.acquire",
+       "show": "keys:action,branch",
+       "hl": [
+        "reused"
+       ]
+      },
+      {
+       "term": "a4.deps",
+       "hl": [
+        "reused"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "L7",
+   "title": "Get it",
+   "cues": [
+    {
+     "id": "L11",
+     "from": "c16c",
+     "say": "Twiggle is open source. Get it on GitHub, and watch the full walkthrough to set it up step by step."
+    }
+   ]
+  }
+ ]
+}
