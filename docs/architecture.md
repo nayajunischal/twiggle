@@ -170,6 +170,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [mcp_server.py](../skills/twiggle/scripts/mcp_server.py) | MCP stdio server: receipts, tool schemas, and holding, running and collecting chat commands |
 | [drain.py](../skills/twiggle/scripts/drain.py) | Output relay for MCP commands: keeps each stream's tail and confirms when no writer remains |
 | [sensitive.py](../skills/twiggle/scripts/sensitive.py) | Opt-in custody of approved ignored `.env` files: move on release, list, restore and delete |
+| [archives.py](../skills/twiggle/scripts/archives.py) | Listing and age-based pruning of release output archives (`outputs list`, `outputs prune`) |
 | [leftovers.py](../skills/twiggle/scripts/leftovers.py) | Finding and removing what a stopped MCP server or live command left in the Twiggle folder, for `gc` |
 | [artifacts.py](../skills/twiggle/scripts/artifacts.py) | Release guide and archiving of ignored build outputs |
 | [selection.py](../skills/twiggle/scripts/selection.py) | Slot ranking shared by allocation and preflight, without creating directories |
@@ -232,6 +233,7 @@ records its starting branch and commit, and restores them on release.
     wait-<slot-id>.json            locked priority and monotonic arrival record
     service-<kind>.lock, .json     service lock and private creation/user journal
     services.hold                  optional foreground batch lock
+    outputs-<commit>-<random>/     archived build outputs; outputs list and outputs prune
     run-<random>/                  cache/, optional app.sqlite and port
       guardian.lock                held only by the live guardian
       process.json                 public launch PIDs, state and grace period

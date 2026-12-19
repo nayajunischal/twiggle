@@ -864,6 +864,15 @@ def main():
         import sensitive
 
         output = sensitive.manage(reg, args)
+    elif args.action == "outputs":
+        import archives
+
+        if args.operation == "list":
+            with reg.locked(read_only=True):
+                output = archives.listing(reg)
+        else:
+            with reg.locked(read_only=not args.apply):
+                output = archives.prune(reg, args.older_than, args.apply)
     elif args.action == "routes":
         import routing
 

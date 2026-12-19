@@ -1,6 +1,8 @@
 import io
 import os
+import subprocess
 import sys
+import time
 from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
@@ -10,7 +12,7 @@ from test_twiggle import CLI, RepoCase
 sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
 
 
-class OutputRelease(RepoCase):
+class OutputCase(RepoCase):
     def setUp(self):
         super().setUp()
         (self.repo / ".gitignore").write_text("build/\ndist/\ncustom files/\n.env\n")
@@ -24,6 +26,8 @@ class OutputRelease(RepoCase):
     def release(self, **kwargs):
         return self.cli("release", self.task["lease"], **kwargs)
 
+
+class OutputRelease(OutputCase):
     def test_release_isolates_nested_and_root_outputs_without_deleting(self):
         (self.root / "dist").mkdir()
         (self.root / "dist/bundle").write_text("bundle")
@@ -173,3 +177,76 @@ class OutputRelease(RepoCase):
                 self.assertIn(expected, stderr)
                 self.assertEqual((saved / "app/build/result").read_text(), "original")  # Recoverable there.
                 self.assertFalse((self.root / "app/build").exists())
+
+
+class OutputArchives(OutputCase):
+    """Archives stay until their owner prunes them by age, preview first."""
+
+    def archive(self, branch, files, age_days=0):
+        task = self.task if branch == "feature" else self.acquire(branch)
+        root = Path(task["path"])
+        for name, text in files.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
+        saved = Path(self.cli("release", task["lease"])["output_archive"])
+        if age_days:
+            past = time.time() - age_days * 86400
+            os.utime(saved, (past, past))
+        return saved
+
+    def test_list_and_prune_by_age_only_with_apply(self):
+        old = self.archive("feature", {}, age_days=40)
+        outside = self.repo.parent / "outside"
+        outside.mkdir()
+        (outside / "keep").write_text("keep")
+        (old / "dist").mkdir()
+        (old / "dist/link").symlink_to(outside, target_is_directory=True)
+        os.utime(old, (time.time() - 40 * 86400,) * 2)
+        recent = self.archive("next", {"build/out": "recent"})
+        listed = self.cli("outputs", "list")
+        self.assertEqual([a["id"] for a in listed["archives"]], [old.name, recent.name])
+        self.assertGreater(listed["allocated_bytes"], 0)
+        preview = self.cli("outputs", "prune", "--older-than", "30")
+        self.assertEqual(([a["id"] for a in preview["archives"]], preview["kept"]), ([old.name], 1))
+        self.assertTrue(old.exists())  # A preview changes nothing.
+        self.cli("outputs", "prune", "--older-than", "0", error="whole number of days")
+        result = self.cli("outputs", "prune", "--older-than", "30", "--apply")
+        self.assertEqual((result["removed"], result["skipped"]), ([old.name], []))
+        self.assertFalse(os.path.lexists(old))
+        self.assertEqual((outside / "keep").read_text(), "keep")
+        self.assertEqual((recent / "build/out").read_text(), "recent")
+        self.assertEqual([a["id"] for a in self.cli("outputs", "list")["archives"]], [recent.name])
+
+    def test_only_archives_are_pruned_and_a_mount_inside_is_left_alone(self):
+        import archives
+        import leftovers
+        import registry
+
+        home = self.repo / ".git/twiggle"
+        saved = self.archive("feature", {}, age_days=40)
+        (saved / "app/build/volume").mkdir()
+        (saved / "app/build/volume/data").write_text("keep")
+        os.utime(saved, (time.time() - 40 * 86400,) * 2)
+        lookalike = home / "outputs-notes"
+        lookalike.mkdir()
+        os.utime(lookalike, (0, 0))
+        names, real_open = {}, archives.safepath.open_directory
+
+        def opened(name, dir_fd=None, **kwargs):
+            fd = real_open(name, dir_fd, **kwargs)
+            names[fd] = name
+            return fd
+
+        with patch.object(archives.safepath, "open_directory", opened), \
+                patch.object(leftovers.safepath, "open_directory", opened), \
+                patch.object(leftovers, "mount_id", lambda fd: 2 if names.get(fd) == "volume" else 1):
+            result = archives.prune(registry.Registry(str(self.repo)), 30, True)
+        self.assertEqual(result["removed"], [])
+        self.assertIn("mount points inside", result["skipped"][0]["reason"])
+        self.assertEqual((saved / "app/build/volume/data").read_text(), "keep")
+        self.assertTrue(lookalike.exists())
+
+    def test_a_fresh_clone_has_no_archives(self):
+        fresh = self.repo.parent / "fresh"
+        subprocess.run(["git", "init", "-q", str(fresh)], check=True)
+        self.assertEqual(self.cli("outputs", "list", cwd=fresh), {"archives": [], "allocated_bytes": 0})

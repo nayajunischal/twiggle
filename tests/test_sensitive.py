@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, redirect_stderr
@@ -209,6 +210,53 @@ class SensitiveRelease(SensitiveCase):
         self.cli("sensitive", "delete", ids[1], "--confirm", ids[1], error="changed")
         self.assertEqual(self.cli("sensitive", "list")["review"], ids[1:])
         self.assertTrue(payload.exists())
+
+
+class SensitivePrune(SensitiveCase):
+    """Old backups go only when their owner asks, by recorded release time."""
+
+    def backup(self, branch, released_days_ago=None, label=True):
+        task = self.acquire(branch)
+        (Path(task["path"]) / ".env").write_text("fixture-" + branch)
+        backup, = self.cli("release", task["lease"])["sensitive_backups"]
+        label_file = next(self.store.glob(f"*/{backup}.json"))
+        if not label:
+            label_file.unlink()  # As backups made before labels existed.
+        elif released_days_ago:
+            data = json.loads(label_file.read_text())
+            data["released"] = int(time.time()) - released_days_ago * 86400
+            label_file.write_text(json.dumps(data))
+        return backup
+
+    def test_prune_previews_then_deletes_only_labelled_old_backups(self):
+        self.cli("sensitive", "set", ".env")
+        old = self.backup("old", released_days_ago=40)
+        recent = self.backup("recent", released_days_ago=2)
+        unlabelled = self.backup("unknown", label=False)
+        changed = self.backup("changed", released_days_ago=40)
+        next(self.store.glob(f"*/{changed}/.env")).write_text("modified")  # In review: never pruned.
+        preview = self.cli("sensitive", "prune", "--older-than", "30")
+        self.assertTrue(preview["dry_run"])
+        self.assertEqual([b["id"] for b in preview["backups"]], [old])
+        self.assertEqual(preview["backups"][0]["branch"], "old")
+        self.assertEqual((preview["kept"], preview["bytes"]), (2, len("fixture-old")))
+        self.assertNotIn("fixture-", json.dumps(preview))
+        self.assertEqual(len(self.cli("sensitive", "list")["backups"]), 3)  # A preview changes nothing.
+        self.cli("sensitive", "prune", "--older-than", "-1", error="whole number of days")
+        result = self.cli("sensitive", "prune", "--older-than", "30", "--apply")
+        self.assertEqual((result["deleted"], result["skipped"]), ([old], []))
+        report = self.cli("sensitive", "list")
+        self.assertEqual(sorted(e["id"] for e in report["backups"]), sorted([recent, unlabelled]))
+        self.assertEqual(report["review"], [changed])
+        self.assertEqual(list(self.store.glob(f"*/{old}*")), [])
+
+    def test_prune_with_apply_needs_the_primary_checkout(self):
+        self.cli("sensitive", "set", ".env")
+        self.backup("old", released_days_ago=40)
+        task = self.acquire("elsewhere")
+        self.cli("sensitive", "prune", "--older-than", "30", cwd=task["path"])
+        self.cli("sensitive", "prune", "--older-than", "30", "--apply", cwd=task["path"], error="primary checkout")
+        self.assertEqual(len(self.cli("sensitive", "list")["backups"]), 1)
 
 
 class SensitivePolicy(SensitiveCase):

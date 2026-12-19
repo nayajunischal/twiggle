@@ -723,11 +723,12 @@ release fails, the message says the command itself succeeded: retry only
 | `twiggle sensitive restore ID` | Move one backup into a new private recovery folder and print its location. Never overwrite or populate a checkout. |
 | `twiggle sensitive disable` | Stop future moves and retain existing backups. |
 | `twiggle sensitive delete ID --confirm ID` | Permanently delete **one** reviewed backup. Repeat the same full ID. |
+| `twiggle sensitive prune --older-than DAYS [--apply]` | Preview, then with `--apply` permanently delete, backups released more than DAYS (1–36500) days ago. Uses the release time recorded beside each backup: backups without one (made by older versions) and backups in `review` are never pruned. Each is checked again just before deletion; `skipped` names any that changed. `--apply` runs from the primary checkout. |
 
 Twiggle renames files under `~/.twiggle-backups/` into owner-only storage
 outside the project's worktrees. It uses file metadata, not contents.
 The files have mode `0600`; this is local storage, not encryption. `gc`
-doesn't remove backups. Restored files leave the managed inventory.
+doesn't remove backups; only `delete` and `prune --apply` do. Restored files leave the managed inventory.
 `delete` checks `--confirm` before it changes anything. Once a `restore`
 or `delete` has moved or removed the file, it reports that outcome,
 including the recovery path. If Twiggle then cannot remove the backup's
@@ -806,7 +807,21 @@ failed move fails the release; its error names the partial archive.
 Review such an archive before using it, and never run Git inside it. If interrupted,
 inspect both the checkout and `outputs-<commit-prefix>-*` in the registry.
 Archives are outside the pool's disk totals and **not pruned by `gc`**.
-Review them locally before removing any you no longer need.
+Review them locally, then remove the ones you no longer need by age:
+
+```sh
+twiggle outputs list
+twiggle outputs prune --older-than 30
+twiggle outputs prune --older-than 30 --apply
+```
+
+`list` shows each archive's ID, path, `archived` time (when its folder last
+changed) and allocated bytes. `prune` previews archives older than DAYS
+(1–36500) and removes them only with `--apply`. An archive whose size cannot
+be read is listed but never pruned. Removal works through the archive folder
+it inspected: it never follows a link out of it, leaves any archive with a
+file system (Linux bind mounts included) mounted inside for review, and
+reports anything it could not remove in `skipped`.
 
 ## Setup and verification
 
