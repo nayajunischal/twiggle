@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Normalize each rendered video's audio to -16 LUFS with a -1.5 dBTP ceiling
 # (two-pass EBU R128 loudnorm). The video stream is copied unchanged.
-# Files without audio, or with only silence (no voice recorded yet), are skipped.
+# Skipped until voice files exist in public/voice/: normalizing a music-only
+# preview would raise the quiet music bed to speech loudness.
 set -euo pipefail
+if ! ls "$(dirname "$0")"/../public/voice/*.wav >/dev/null 2>&1; then
+  echo "no voice recorded yet in public/voice/; loudness left as rendered"
+  exit 0
+fi
 cd "$(dirname "$0")/../out"
 for f in twiggle-walkthrough-1920x1080.mp4 twiggle-launch-1920x1080.mp4; do
   [ -f "$f" ] || continue
