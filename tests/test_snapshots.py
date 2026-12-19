@@ -59,9 +59,31 @@ class SnapshotCopies(unittest.TestCase):
             def __exit__(self, *exc):
                 return False
 
+        class Entry:
+            """A listed entry whose type is fixed at listing time. Some
+            platforms (macOS) can leave DirEntry types unknown, so the walk
+            would see the swap; pin the types so every platform tests the gap."""
+
+            def __init__(self, entry):
+                self.name, self.path = entry.name, entry.path
+                self.link = entry.is_symlink()
+                self.folder = entry.is_dir(follow_symlinks=False)
+                self.file = entry.is_file(follow_symlinks=False)
+
+            def is_symlink(self):
+                return self.link
+
+            def is_dir(self, *, follow_symlinks=True):
+                assert not follow_symlinks
+                return self.folder
+
+            def is_file(self, *, follow_symlinks=True):
+                assert not follow_symlinks
+                return self.file
+
         def scandir(target=None):
             with real_scandir(target) as listing:
-                entries = list(listing)  # File types are cached as listed.
+                entries = [Entry(entry) for entry in listing]
             for entry in entries:
                 change(entry.name, source, root)
             return Listed(entries)
