@@ -16,7 +16,8 @@ import safepath
 from discovery import Refused
 from leftovers import empty, identity, mount, mounts
 
-ARCHIVE = re.compile(r"outputs-[0-9a-f]{1,12}-[a-z0-9_]{8}")  # tempfile.mkdtemp(prefix="outputs-<commit>-")
+# Exactly what release creates: tempfile.mkdtemp(prefix=f"outputs-{head[:12]}-") with a full commit ID.
+ARCHIVE = re.compile(r"outputs-[0-9a-f]{12}-[a-z0-9_]{8}")
 
 
 def size(fd, root):
@@ -109,18 +110,20 @@ def prune(reg, days, apply):
     with safepath.directory(reg.home, what="Twiggle folder") as home:
         for record in chosen:
             try:
-                remove(home, record)
-                report["removed"].append(record["id"])
-            except FileNotFoundError:
-                continue
-            except (OSError, Refused) as error:
+                if remove(home, record):
+                    report["removed"].append(record["id"])
+            except (OSError, Refused) as error:  # Including anything that vanished inside it.
                 report["skipped"].append({"id": record["id"], "reason": str(error)})
     return report
 
 
 def remove(home, record):
+    """True once removed; False only if it was already gone."""
     name, expected = record["id"], record["state"]
-    folder = safepath.open_directory(name, home, what="output archive")
+    try:
+        folder = safepath.open_directory(name, home, what="output archive")
+    except FileNotFoundError:
+        return False
     try:
         # The folder opened now must be the one inspected, unchanged since:
         # same identity, owner and modification time, and on the Twiggle
@@ -139,3 +142,4 @@ def remove(home, record):
     if identity(os.stat(name, dir_fd=home, follow_symlinks=False)) != expected[:2]:
         raise Refused("replaced while it was emptied; left alone")
     os.rmdir(name, dir_fd=home)
+    return True

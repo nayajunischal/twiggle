@@ -238,9 +238,11 @@ class OutputArchives(OutputCase):
         (saved / "app/build/volume").mkdir()
         (saved / "app/build/volume/data").write_text("keep")
         os.utime(saved, (time.time() - 40 * 86400,) * 2)
-        lookalike = home / "outputs-notes"
-        lookalike.mkdir()
-        os.utime(lookalike, (0, 0))
+        lookalikes = [home / name for name in ("outputs-notes", "outputs-a-20260101", "outputs-abc123-20260101")]
+        for lookalike in lookalikes:
+            lookalike.mkdir()
+            (lookalike / "data").write_text("keep")
+            os.utime(lookalike, (0, 0))
         reg = registry.Registry(str(self.repo))
         for case, name in (("inside", "volume"), ("at the archive", saved.name)):
             with self.subTest(case):
@@ -266,7 +268,9 @@ class OutputArchives(OutputCase):
                         self.assertRaisesRegex(archives.Refused, "mount point"):
                     archives.remove(fd, record)
                 self.assertEqual((saved / "app/build/volume/data").read_text(), "keep")
-        self.assertTrue(lookalike.exists())
+        self.assertEqual([a["id"] for a in archives.listing(reg)["archives"]], [saved.name])
+        for lookalike in lookalikes:
+            self.assertEqual((lookalike / "data").read_text(), "keep")
 
     def test_an_archive_replaced_or_updated_after_the_scan_is_left_alone(self):
         import archives
@@ -288,9 +292,9 @@ class OutputArchives(OutputCase):
         self.assertEqual(result["removed"], [])  # The fresh folder is judged by its own age.
         self.assertEqual((saved / "fresh").read_text(), "keep")
         self.assertTrue((saved.with_name("moved") / "app/build/result").exists())
-        older = saved.with_name("moved")
-        older.rename(saved.with_name(saved.name[:-1] + "x"))
-        older = saved.with_name(saved.name[:-1] + "x")
+        # Another valid archive name: change the random suffix's last character.
+        older = saved.with_name(saved.name[:-1] + ("y" if saved.name.endswith("x") else "x"))
+        saved.with_name("moved").rename(older)
         os.utime(older, (time.time() - 40 * 86400,) * 2)
         real_scan = archives.scan
 
@@ -304,6 +308,28 @@ class OutputArchives(OutputCase):
         self.assertEqual(result["removed"], [])
         self.assertIn("changed since it was inspected", result["skipped"][0]["reason"])
         self.assertTrue((older / "app/build/result").exists())
+
+    def test_something_vanishing_inside_an_archive_is_reported(self):
+        import archives
+        import leftovers
+        import registry
+
+        saved = self.archive("feature", {}, age_days=40)
+        real_listdir, real_mounts = os.listdir, archives.mounts
+
+        def listdir(fd):
+            return [*real_listdir(fd), "vanished"]  # Listed, then gone before it is read.
+
+        def mounts(fd, root):
+            # Only while removing: the scan before it saw a complete archive.
+            with patch.object(leftovers.os, "listdir", listdir):
+                return real_mounts(fd, root)
+
+        with patch.object(archives, "mounts", mounts):
+            result = archives.prune(registry.Registry(str(self.repo)), 30, True)
+        self.assertEqual(result["removed"], [])
+        self.assertEqual([s["id"] for s in result["skipped"]], [saved.name])
+        self.assertTrue(saved.exists())
 
     def test_a_fresh_clone_has_no_archives(self):
         fresh = self.repo.parent / "fresh"

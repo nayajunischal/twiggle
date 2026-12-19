@@ -816,7 +816,9 @@ twiggle outputs prune --older-than 30 --apply
 ```
 
 `list` shows each archive's ID, path, `archived` time (when its folder last
-changed) and allocated bytes. `prune` previews archives older than DAYS
+changed) and allocated bytes. Only folders named exactly as release names
+them (`outputs-` plus 12 commit hex digits and a random suffix) count;
+anything else is never listed or removed. `prune` previews archives older than DAYS
 (1–36500) and removes them only with `--apply`. An archive whose size cannot
 be read, that is itself a mount point or that has a file system (Linux bind
 mounts included) mounted inside is listed with a `review` reason and never
