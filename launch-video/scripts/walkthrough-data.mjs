@@ -151,3 +151,7 @@ for (const [cutName, chapters, timing] of [["Walkthrough", script.chapters, walk
   }
 }
 fs.writeFileSync(path.join(root, "docs/recording-script.md"), md.join("\n"));
+
+// ── Plain list of every line to voice, for voiceover/say-macos.sh ─────────
+const tsv = [...script.chapters.flatMap((c) => c.cues), ...launchChapters.flatMap((c) => c.cues)].map((q) => `${q.id}\t${q.say}`);
+fs.writeFileSync(path.join(root, "voiceover/lines.tsv"), tsv.join("\n") + "\n");
