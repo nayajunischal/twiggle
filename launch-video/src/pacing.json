@@ -1,0 +1,40 @@
+{
+  "note": "Seconds of silence before each narration cue, and after the last one. Longer gaps hold a result on screen. Used by the video and by scripts/captions.mjs.",
+  "main": {
+    "before": {
+      "m1": 0.7,
+      "m2": 0.6,
+      "m3": 0.45,
+      "m4": 0.5,
+      "m5": 0.6,
+      "m6": 0.5,
+      "m7": 0.6,
+      "m8": 0.9,
+      "m9": 0.6,
+      "m10": 1.3,
+      "m11": 0.35,
+      "m12": 0.9
+    },
+    "tail": 2.4
+  },
+  "vertical": {
+    "before": {
+      "v1": 0.6,
+      "v2": 0.5,
+      "v3": 0.45,
+      "v4": 0.6,
+      "v5": 0.7,
+      "v6": 0.8
+    },
+    "tail": 2.2
+  },
+  "teaser": {
+    "before": {
+      "t1": 0.5,
+      "t2": 0.45,
+      "t3": 0.6,
+      "t4": 1.5
+    },
+    "tail": 4.15
+  }
+}

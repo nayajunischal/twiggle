@@ -1,0 +1,13 @@
+diff --git a/public/app.js b/public/app.js
+index 8ed03e7..786b946 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -24,7 +24,7 @@ function render() {
+     : "No drinks ready yet. Mark a ticket ready from the queue.";
+   for (const ticket of visible) {
+     const card = $("template").content.firstElementChild.cloneNode(true);
+-    card.className = "hot";
++    card.className = ticket.style.toLowerCase();
+     card.querySelector("b").textContent = `#${String(ticket.id).padStart(3, "0")}`;
+     card.querySelector("time").textContent = clock.format(ticket.created);
+     card.querySelector("h2").textContent = ticket.name;

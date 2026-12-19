@@ -1,0 +1,5 @@
+node_modules/
+out/
+.venv/
+*.onnx
+voices-v1.0.bin

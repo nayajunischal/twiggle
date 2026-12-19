@@ -1,0 +1,35 @@
+{
+  "voice": "af_heart",
+  "speed": 1.0,
+  "note": "Each cue is one beat of the video. 'say' is sent to the voice; 'show' is the caption. They differ only where pronunciation needs help.",
+  "cuts": {
+    "main": [
+      {"id": "m1", "sentences": ["You're halfway through a feature.", "Then a bug comes in."]},
+      {"id": "m2", "sentences": ["Now what?", "Stash your changes?", "Switch branches?", "Clone the whole project again, and reinstall everything?"]},
+      {"id": "m3", "sentences": ["Or just ask your agent."]},
+      {"id": "m4", "sentences": ["With Twiggle, every task gets its own branch and its own folder."]},
+      {"id": "m5", "sentences": ["Your agent reserves a workspace, fixes the bug there, and runs the tests."]},
+      {"id": "m6", "sentences": ["Meanwhile, you keep typing.", "Your unfinished work never moves."]},
+      {"id": "m7", "sentences": ["Need more help?", "Send three tasks at once.", "Each one gets its own space."]},
+      {"id": "m8", "sentences": ["Here's every task, on its own branch.", "Yours stays protected."]},
+      {"id": "m9", "sentences": ["The fix is saved, ready for your review."]},
+      {"id": "m10", "sentences": ["No stashing.", "No juggling branches."]},
+      {"id": "m11", "sentences": ["And the next task can reuse the setup that's already done."]},
+      {"id": "m12", "sentences": ["Twiggle.", {"say": "Paste one prompt into Claude Code, Codex or Open Code.", "show": "Paste one prompt into Claude Code, Codex or OpenCode."}, "Your agent sets it up."]}
+    ],
+    "vertical": [
+      {"id": "v1", "sentences": ["You're halfway through a feature.", "Then a bug comes in."]},
+      {"id": "v2", "sentences": ["Don't stash.", "Don't switch branches.", "Just ask your agent."]},
+      {"id": "v3", "sentences": ["Twiggle gives the task its own branch and its own folder."]},
+      {"id": "v4", "sentences": ["The agent fixes it there.", "You keep typing."]},
+      {"id": "v5", "sentences": ["Every task gets its own branch.", "Yours stays protected."]},
+      {"id": "v6", "sentences": ["Twiggle.", "Paste one prompt, and your agent sets it up."]}
+    ],
+    "teaser": [
+      {"id": "t1", "sentences": ["Halfway through a feature, and a bug comes in?"]},
+      {"id": "t2", "sentences": ["Ask your agent.", "Twiggle gives the fix its own branch and folder."]},
+      {"id": "t3", "sentences": ["You keep typing."]},
+      {"id": "t4", "sentences": ["Twiggle."]}
+    ]
+  }
+}

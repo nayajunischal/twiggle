@@ -1,0 +1,91 @@
+1
+00:00:00,700 --> 00:00:02,300
+You're halfway through a feature.
+
+2
+00:00:02,400 --> 00:00:03,767
+Then a bug comes in.
+
+3
+00:00:04,167 --> 00:00:05,033
+Now what?
+
+4
+00:00:05,167 --> 00:00:06,533
+Stash your changes?
+
+5
+00:00:06,667 --> 00:00:07,900
+Switch branches?
+
+6
+00:00:08,000 --> 00:00:11,300
+Clone the whole project again, and reinstall everything?
+
+7
+00:00:11,567 --> 00:00:13,100
+Or just ask your agent.
+
+8
+00:00:13,400 --> 00:00:17,233
+With Twiggle, every task gets its own branch and its own folder.
+
+9
+00:00:17,600 --> 00:00:22,067
+Your agent reserves a workspace, fixes the bug there, and runs the tests.
+
+10
+00:00:22,400 --> 00:00:24,100
+Meanwhile, you keep typing.
+
+11
+00:00:24,200 --> 00:00:26,233
+Your unfinished work never moves.
+
+12
+00:00:26,633 --> 00:00:27,733
+Need more help?
+
+13
+00:00:27,867 --> 00:00:29,533
+Send three tasks at once.
+
+14
+00:00:29,633 --> 00:00:31,400
+Each one gets its own space.
+
+15
+00:00:32,100 --> 00:00:34,367
+Here's every task, on its own branch.
+
+16
+00:00:34,467 --> 00:00:36,000
+Yours stays protected.
+
+17
+00:00:36,433 --> 00:00:38,867
+The fix is saved, ready for your review.
+
+18
+00:00:39,933 --> 00:00:41,033
+No stashing.
+
+19
+00:00:41,133 --> 00:00:42,700
+No juggling branches.
+
+20
+00:00:42,867 --> 00:00:46,067
+And the next task can reuse the setup that's already done.
+
+21
+00:00:46,733 --> 00:00:47,500
+Twiggle.
+
+22
+00:00:47,600 --> 00:00:51,333
+Paste one prompt into Claude Code, Codex or OpenCode.
+
+23
+00:00:51,433 --> 00:00:52,867
+Your agent sets it up.

@@ -1,0 +1,10 @@
+Twiggle   pool 3/8   available 0   live 0/3
+Scheduled limit 3   pressure: none detected   queued 0
+OWNER                  BRANCH                         STATE          LOCATION
+claude:dda46e94        task/iced-cup                  reserved       /home/sam/Code/.twiggle-821bc89f4334/76630b0952cb7223
+codex:109dd575         task/order-history             reserved       /home/sam/Code/.twiggle-821bc89f4334/c8e6141e2e2b76eb
+opencode:f0034d4d      task/setup-docs                reserved       /home/sam/Code/.twiggle-821bc89f4334/e7816e66eacdcdf0
+primary                main                           protected      /home/sam/Code/finch
+Worktrees reused: 0   released: 0   component matches: 0/0
+npm requests: 1 installed, 0 restored, 0 reused
+Volume: 10.1 GiB used, 58.6 GiB free
