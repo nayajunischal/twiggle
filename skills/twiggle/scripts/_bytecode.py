@@ -23,6 +23,10 @@ def configure():
     # Never load bytecode another account could have written.
     if cache.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o077:
         return None
+    # Python skips writes it cannot make without a word, so only report a
+    # folder its owner can search and write, on a writable filesystem.
+    if info.st_mode & 0o300 != 0o300 or not os.access(cache, os.W_OK | os.X_OK):
+        return None
     sys.pycache_prefix = str(cache)
     sys.dont_write_bytecode = False
     return str(cache)
