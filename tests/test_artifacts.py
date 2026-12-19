@@ -217,7 +217,18 @@ class OutputArchives(OutputCase):
         self.assertEqual((recent / "build/out").read_text(), "recent")
         self.assertEqual([a["id"] for a in self.cli("outputs", "list")["archives"]], [recent.name])
 
-    def test_only_archives_are_pruned_and_a_mount_inside_is_left_alone(self):
+    def mounted(self, archives, leftovers, mounted_name):
+        """Report another mount for folders opened under `mounted_name`."""
+        names, real_open = {}, archives.safepath.open_directory
+
+        def opened(name, dir_fd=None, **kwargs):
+            fd = real_open(name, dir_fd, **kwargs)
+            names[fd] = name
+            return fd
+
+        return opened, lambda fd: 2 if names.get(fd) == mounted_name else 1
+
+    def test_mounts_inside_or_at_an_archive_are_never_entered(self):
         import archives
         import leftovers
         import registry
@@ -230,21 +241,69 @@ class OutputArchives(OutputCase):
         lookalike = home / "outputs-notes"
         lookalike.mkdir()
         os.utime(lookalike, (0, 0))
-        names, real_open = {}, archives.safepath.open_directory
-
-        def opened(name, dir_fd=None, **kwargs):
-            fd = real_open(name, dir_fd, **kwargs)
-            names[fd] = name
-            return fd
-
-        with patch.object(archives.safepath, "open_directory", opened), \
-                patch.object(leftovers.safepath, "open_directory", opened), \
-                patch.object(leftovers, "mount_id", lambda fd: 2 if names.get(fd) == "volume" else 1):
-            result = archives.prune(registry.Registry(str(self.repo)), 30, True)
-        self.assertEqual(result["removed"], [])
-        self.assertIn("mount points inside", result["skipped"][0]["reason"])
-        self.assertEqual((saved / "app/build/volume/data").read_text(), "keep")
+        reg = registry.Registry(str(self.repo))
+        for case, name in (("inside", "volume"), ("at the archive", saved.name)):
+            with self.subTest(case):
+                opened, mount_id = self.mounted(archives, leftovers, name)
+                with patch.object(archives.safepath, "open_directory", opened), \
+                        patch.object(leftovers.safepath, "open_directory", opened), \
+                        patch.object(leftovers, "mount_id", mount_id):
+                    listed = archives.listing(reg)["archives"]
+                    result = archives.prune(reg, 30, True)
+                self.assertEqual([a["allocated_bytes"] for a in listed], [None])
+                self.assertIn("mount point", listed[0]["review"])
+                self.assertEqual((result["removed"], result["kept"]), ([], 1))
+                self.assertEqual((saved / "app/build/volume/data").read_text(), "keep")
+        # A mount that appears after the scan is caught again before anything is removed.
+        for case, name in (("inside", "volume"), ("at the archive", saved.name)):
+            with self.subTest("after the scan: " + case):
+                record = archives.scan(reg)[saved.name]
+                opened, mount_id = self.mounted(archives, leftovers, name)
+                with archives.safepath.directory(home) as fd, \
+                        patch.object(archives.safepath, "open_directory", opened), \
+                        patch.object(leftovers.safepath, "open_directory", opened), \
+                        patch.object(leftovers, "mount_id", mount_id), \
+                        self.assertRaisesRegex(archives.Refused, "mount point"):
+                    archives.remove(fd, record)
+                self.assertEqual((saved / "app/build/volume/data").read_text(), "keep")
         self.assertTrue(lookalike.exists())
+
+    def test_an_archive_replaced_or_updated_after_the_scan_is_left_alone(self):
+        import archives
+        import registry
+
+        reg = registry.Registry(str(self.repo))
+        saved = self.archive("feature", {}, age_days=40)
+        real_open = archives.safepath.open_directory
+
+        def replace(name, dir_fd=None, **kwargs):
+            if name == saved.name and saved.exists() and not saved.with_name("moved").exists():
+                saved.rename(saved.with_name("moved"))
+                saved.mkdir()
+                (saved / "fresh").write_text("keep")
+            return real_open(name, dir_fd, **kwargs)
+
+        with patch.object(archives.safepath, "open_directory", replace):
+            result = archives.prune(reg, 30, True)
+        self.assertEqual(result["removed"], [])  # The fresh folder is judged by its own age.
+        self.assertEqual((saved / "fresh").read_text(), "keep")
+        self.assertTrue((saved.with_name("moved") / "app/build/result").exists())
+        older = saved.with_name("moved")
+        older.rename(saved.with_name(saved.name[:-1] + "x"))
+        older = saved.with_name(saved.name[:-1] + "x")
+        os.utime(older, (time.time() - 40 * 86400,) * 2)
+        real_scan = archives.scan
+
+        def update(reg):
+            found = real_scan(reg)
+            (older / "dist").mkdir()  # A new output written after the scan.
+            return found
+
+        with patch.object(archives, "scan", update):
+            result = archives.prune(reg, 30, True)
+        self.assertEqual(result["removed"], [])
+        self.assertIn("changed since it was inspected", result["skipped"][0]["reason"])
+        self.assertTrue((older / "app/build/result").exists())
 
     def test_a_fresh_clone_has_no_archives(self):
         fresh = self.repo.parent / "fresh"

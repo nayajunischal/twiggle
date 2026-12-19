@@ -250,6 +250,35 @@ class SensitivePrune(SensitiveCase):
         self.assertEqual(report["review"], [changed])
         self.assertEqual(list(self.store.glob(f"*/{old}*")), [])
 
+    def test_a_label_changed_during_prune_keeps_the_backup(self):
+        import registry
+        import sensitive
+
+        self.cli("sensitive", "set", ".env")
+        corrected = self.backup("corrected", released_days_ago=40)
+        removed = self.backup("removed", released_days_ago=40)
+        real_entry, seen = sensitive.entry, set()
+
+        def entry(folder):
+            if folder.name in seen:  # The second read, just before deletion.
+                label = sensitive.label_path(folder)
+                if folder.name == corrected:
+                    data = json.loads(label.read_text())
+                    data["released"] = int(time.time())
+                    label.write_text(json.dumps(data))
+                else:
+                    label.unlink()
+            seen.add(folder.name)
+            return real_entry(folder)
+
+        args = SimpleNamespace(operation="prune", older_than=30, apply=True)
+        with patch.object(sensitive, "entry", entry), patch.dict(os.environ, {"HOME": str(self.home)}):
+            result = sensitive.manage(registry.Registry(str(self.repo)), args)
+        self.assertEqual(result["deleted"], [])
+        self.assertEqual(sorted(s["id"] for s in result["skipped"]), sorted([corrected, removed]))
+        self.assertTrue(all("release record" in s["reason"] for s in result["skipped"]))
+        self.assertEqual(len(self.cli("sensitive", "list")["backups"]), 2)
+
     def test_prune_with_apply_needs_the_primary_checkout(self):
         self.cli("sensitive", "set", ".env")
         self.backup("old", released_days_ago=40)

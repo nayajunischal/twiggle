@@ -399,7 +399,9 @@ def prune(store, days, apply):
     report["deleted"], report["skipped"], warnings = [], [], []
     for folder, _ in chosen:
         try:
-            record = entry(folder)  # Again, just before deleting it.
+            record = entry(folder)  # Again, just before deleting it, with its label.
+            if "released" not in record or record["released"] >= cutoff:
+                raise Refused("its release record changed or is missing; kept")
             result = discard(folder, record)
         except (OSError, Refused) as error:
             report["skipped"].append({"id": folder.name, "reason": str(error)})

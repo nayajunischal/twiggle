@@ -19,8 +19,9 @@ from leftovers import empty, identity, mount, mounts
 ARCHIVE = re.compile(r"outputs-[0-9a-f]{1,12}-[a-z0-9_]{8}")  # tempfile.mkdtemp(prefix="outputs-<commit>-")
 
 
-def size(fd):
-    """Allocated bytes below the folder open at `fd`, without following links."""
+def size(fd, root):
+    """Allocated bytes below the folder open at `fd`, without following links.
+    Refused at a folder on another mount than `root`: never walked into."""
     total = 0
     for name in os.listdir(fd):
         info = os.stat(name, dir_fd=fd, follow_symlinks=False)
@@ -28,10 +29,44 @@ def size(fd):
         if stat.S_ISDIR(info.st_mode):
             child = safepath.open_directory(name, fd, what="output archive")
             try:
-                total += size(child)
+                if mount(child) != root:
+                    raise Refused("has a mount point inside; unmount and review")
+                total += size(child, root)
             finally:
                 os.close(child)
     return total
+
+
+def state(info):
+    """What must not change between the scan and the removal."""
+    return [*identity(info), info.st_uid, info.st_mtime_ns]
+
+
+def inspect(home, name, home_mount):
+    """One archive's record, from the folder actually opened, or None."""
+    try:
+        folder = safepath.open_directory(name, home, what="output archive")
+    except (FileNotFoundError, Refused):
+        return None
+    try:
+        info = os.fstat(folder)  # Age, owner and identity all from this one folder.
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+            return None
+        record = {"id": name, "archived": int(info.st_mtime), "state": state(info)}
+        try:
+            root = mount(folder)
+            if root != home_mount:
+                raise Refused("is a mount point itself; unmount and review")
+            record["allocated_bytes"] = size(folder, root)
+        except (OSError, Refused) as error:
+            # Shown, never pruned.
+            record["allocated_bytes"] = None
+            record["review"] = str(error)
+        return record
+    except FileNotFoundError:
+        return None
+    finally:
+        os.close(folder)
 
 
 def scan(reg):
@@ -39,33 +74,19 @@ def scan(reg):
     found = {}
     try:
         with safepath.directory(reg.home, what="Twiggle folder") as home:
+            home_mount = mount(home)
             for name in sorted(os.listdir(home)):
-                if not ARCHIVE.fullmatch(name):
-                    continue
-                try:
-                    info = os.stat(name, dir_fd=home, follow_symlinks=False)
-                    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
-                        continue
-                    folder = safepath.open_directory(name, home, what="output archive")
-                except (FileNotFoundError, Refused):
-                    continue
-                try:
-                    record = {"id": name, "path": str(reg.home / name), "archived": int(info.st_mtime),
-                              "identity": identity(os.fstat(folder))}
-                    try:
-                        record["allocated_bytes"] = size(folder)
-                    except (OSError, Refused):
-                        record["allocated_bytes"] = None  # Unreadable inside: shown, never pruned.
-                finally:
-                    os.close(folder)
-                found[name] = record
+                if ARCHIVE.fullmatch(name):
+                    record = inspect(home, name, home_mount)
+                    if record:
+                        found[name] = dict(record, path=str(reg.home / name))
     except FileNotFoundError:
         pass
     return dict(sorted(found.items(), key=lambda item: item[1]["archived"]))
 
 
 def public(record):
-    return {k: v for k, v in record.items() if k != "identity"}
+    return {k: v for k, v in record.items() if k != "state"}
 
 
 def listing(reg):
@@ -98,18 +119,23 @@ def prune(reg, days, apply):
 
 
 def remove(home, record):
-    name, expected = record["id"], record["identity"]
+    name, expected = record["id"], record["state"]
     folder = safepath.open_directory(name, home, what="output archive")
     try:
-        if identity(os.fstat(folder)) != expected:
-            raise Refused("changed since it was inspected; left alone")
+        # The folder opened now must be the one inspected, unchanged since:
+        # same identity, owner and modification time, and on the Twiggle
+        # folder's own mount.
         root = mount(folder)
+        if state(os.fstat(folder)) != expected:
+            raise Refused("changed since it was inspected; left alone")
+        if root != mount(home):
+            raise Refused("is a mount point itself; unmount and review")
         mounted = mounts(folder, root)
         if mounted:
             raise Refused("has mount points inside; unmount and review: " + ", ".join(ascii(m) for m in mounted))
         empty(folder, root)
     finally:
         os.close(folder)
-    if identity(os.stat(name, dir_fd=home, follow_symlinks=False)) != expected:
+    if identity(os.stat(name, dir_fd=home, follow_symlinks=False)) != expected[:2]:
         raise Refused("replaced while it was emptied; left alone")
     os.rmdir(name, dir_fd=home)

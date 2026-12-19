@@ -723,7 +723,7 @@ release fails, the message says the command itself succeeded: retry only
 | `twiggle sensitive restore ID` | Move one backup into a new private recovery folder and print its location. Never overwrite or populate a checkout. |
 | `twiggle sensitive disable` | Stop future moves and retain existing backups. |
 | `twiggle sensitive delete ID --confirm ID` | Permanently delete **one** reviewed backup. Repeat the same full ID. |
-| `twiggle sensitive prune --older-than DAYS [--apply]` | Preview, then with `--apply` permanently delete, backups released more than DAYS (1–36500) days ago. Uses the release time recorded beside each backup: backups without one (made by older versions) and backups in `review` are never pruned. Each is checked again just before deletion; `skipped` names any that changed. `--apply` runs from the primary checkout. |
+| `twiggle sensitive prune --older-than DAYS [--apply]` | Preview, then with `--apply` permanently delete, backups released more than DAYS (1–36500) days ago. Uses the release time recorded beside each backup: backups without one (made by older versions) and backups in `review` are never pruned. Each is checked again just before deletion, release time included; `skipped` names any that changed. `--apply` runs from the primary checkout. |
 
 Twiggle renames files under `~/.twiggle-backups/` into owner-only storage
 outside the project's worktrees. It uses file metadata, not contents.
@@ -818,10 +818,12 @@ twiggle outputs prune --older-than 30 --apply
 `list` shows each archive's ID, path, `archived` time (when its folder last
 changed) and allocated bytes. `prune` previews archives older than DAYS
 (1–36500) and removes them only with `--apply`. An archive whose size cannot
-be read is listed but never pruned. Removal works through the archive folder
-it inspected: it never follows a link out of it, leaves any archive with a
-file system (Linux bind mounts included) mounted inside for review, and
-reports anything it could not remove in `skipped`.
+be read, that is itself a mount point or that has a file system (Linux bind
+mounts included) mounted inside is listed with a `review` reason and never
+pruned or walked into. Removal works through the archive folder it
+inspected, judged by that folder's own age and owner: one replaced or
+changed since the scan is left alone, and links are never followed out of
+it. Anything it could not remove is in `skipped`.
 
 ## Setup and verification
 
