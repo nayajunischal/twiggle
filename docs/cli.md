@@ -1066,7 +1066,8 @@ without it is listed under `review` and never removed: delete it yourself if
 it is not yours. `--apply` finishes its scan before changing anything, rechecks
 each entry, and removes a launch folder only if it is still the folder it
 inspected, without following links or entering a file system mounted inside
-it (such a folder is left for review). It reports `removed_leftovers`;
+it, a Linux bind mount included (such a folder is left for review, and so is
+one whose mount Twiggle cannot identify). It reports `removed_leftovers`;
 anything it could not remove, and a scan that failed, are in `skipped`.
 Run from outside that slot. See [retention rules](architecture.md#retention-and-recovery)
 and [recovery examples](use-cases.md).

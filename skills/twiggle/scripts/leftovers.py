@@ -19,6 +19,7 @@ import json
 import os
 import re
 import stat
+import sys
 import time
 
 import safepath
@@ -156,27 +157,47 @@ def find(reg):
     return found
 
 
-def mounts(fd, device, where=""):
-    """Paths of folders under the folder open at `fd` on another device
-    (mount points). Nothing below one is ever removed."""
+def mount_id(fd):
+    """Linux's ID of the mount an open descriptor is on, which also tells a
+    bind mount of the same file system apart; None where there is none to read."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        with open(f"/proc/self/fdinfo/{fd}", "rb") as info:
+            for line in info:
+                if line.startswith(b"mnt_id:"):
+                    return int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    raise Refused("cannot tell which mount a launch folder is on; left alone")
+
+
+def mount(fd):
+    """What must match for a folder to be on the launch root's own mount."""
+    return os.fstat(fd).st_dev, mount_id(fd)
+
+
+def mounts(fd, root, where=""):
+    """Paths of folders under the folder open at `fd` on another mount than
+    `root` (mount points, bind mounts included). Nothing below one is removed."""
     found = []
     for name in sorted(os.listdir(fd)):
         if not stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
             continue
         child = safepath.open_directory(name, fd, what="launch folder")
         try:
-            if os.fstat(child).st_dev != device:
+            if mount(child) != root:
                 found.append(where + name)
             else:
-                found.extend(mounts(child, device, where + name + "/"))
+                found.extend(mounts(child, root, where + name + "/"))
         finally:
             os.close(child)
     return found
 
 
-def empty(fd, device, keep=()):
+def empty(fd, root, keep=()):
     """Remove everything inside the folder open at `fd` except `keep`, never
-    following a link and never entering another device."""
+    following a link and never entering another mount."""
     for name in os.listdir(fd):
         if name in keep:
             continue
@@ -184,9 +205,9 @@ def empty(fd, device, keep=()):
         if stat.S_ISDIR(info.st_mode):
             child = safepath.open_directory(name, fd, what="launch folder")
             try:
-                if os.fstat(child).st_dev != device:
+                if mount(child) != root:
                     raise Refused(f"a mount point appeared in the launch folder: {name!a}; left alone")
-                empty(child, device)
+                empty(child, root)
             finally:
                 os.close(child)
             os.rmdir(name, dir_fd=fd)
@@ -235,13 +256,14 @@ def remove_launch(home, name, expected, removed, skipped):
         if identity(os.fstat(folder)) != expected or HoldFile(folder, "guardian.lock").held():
             skipped.append({"leftover": name, "reason": "changed since it was inspected; left alone"})
             return
-        mounted = mounts(folder, expected[0])
+        root = mount(folder)
+        mounted = mounts(folder, root)
         if mounted:
             skipped.append({"leftover": name, "reason": "has mount points inside; unmount and review: "
                             + ", ".join(ascii(m) for m in mounted)})
             return
         # The marker goes last, so an interrupted removal is still recognized next time.
-        empty(folder, expected[0], keep=(MARKER,))
+        empty(folder, root, keep=(MARKER,))
         os.unlink(MARKER, dir_fd=folder)
     except (OSError, Refused) as error:
         skipped.append({"leftover": name, "reason": str(error)})

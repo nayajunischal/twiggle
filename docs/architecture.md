@@ -899,7 +899,8 @@ the Twiggle folder: MCP task drafts no server can still publish and `run-*`
 launch folders that no live permit or guardian holds, once they are ten
 minutes old. Launch folders carry a `twiggle-launch` marker from creation;
 unmarked `run-*` folders are only listed for review. Removal empties the
-inspected folder through its descriptor, never below a mount point, removes
+inspected folder through its descriptor, never below a mount point (on
+Linux compared by device and the descriptor's `mnt_id`, so bind mounts count), removes
 the marker last and the folder only if it is still that folder. See [leftovers.py](../skills/twiggle/scripts/leftovers.py).
 
 If a check fails, preserve the files and consult [the recovery guide](use-cases.md).

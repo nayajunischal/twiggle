@@ -324,3 +324,39 @@ class Leftovers(RepoCase):
             removed, skipped = leftovers.remove(registry.Registry(str(self.repo)))
         self.assertEqual((removed, skipped), (["holds/" + draft.name], []))
         self.assertFalse(draft.exists())
+
+    def test_a_bind_mount_on_the_same_device_is_never_entered(self):
+        leftovers, registry = self.scripts()
+        self.cli("acquire", "task", "--owner", "tool:task", "--cold")
+        later = __import__("time").time() + 3600
+        for case in ("bind mount", "unknown mount"):
+            with self.subTest(case):
+                stopped = self.launch("run-abc_1234")
+                bound = stopped / "cache/bound"
+                bound.mkdir()
+                (bound / "source").write_text("keep")
+                names, real_open = {}, leftovers.safepath.open_directory
+
+                def opened(name, dir_fd=None, names=names, real_open=real_open, **kwargs):
+                    fd = real_open(name, dir_fd, **kwargs)
+                    names[fd] = name
+                    return fd
+
+                def mount_id(fd, case=case, names=names):
+                    if case == "unknown mount":
+                        raise leftovers.Refused("cannot tell which mount a launch folder is on; left alone")
+                    return 2 if names.get(fd) == "bound" else 1  # Same device, another mount.
+
+                with patch.object(leftovers.safepath, "open_directory", opened), \
+                        patch.object(leftovers, "mount_id", mount_id), \
+                        patch.object(leftovers.time, "time", return_value=later):
+                    removed, skipped = leftovers.remove(registry.Registry(str(self.repo)))
+                self.assertEqual(removed, [])
+                self.assertIn("cache/bound" if case == "bind mount" else "which mount", skipped[0]["reason"])
+                self.assertEqual((bound / "source").read_text(), "keep")
+                self.assertTrue((stopped / leftovers.MARKER).exists())
+                (bound / "source").unlink()
+                bound.rmdir()
+                with patch.object(leftovers.time, "time", return_value=later):
+                    removed, skipped = leftovers.remove(registry.Registry(str(self.repo)))
+                self.assertEqual((removed, skipped), ([stopped.name], []))  # The real mount ID matches.
