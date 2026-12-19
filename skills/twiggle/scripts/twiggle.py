@@ -369,18 +369,35 @@ def mcp_hold():
     return own if own and re.fullmatch(r"run-[0-9a-f]{16}", own) else None
 
 
+def published(reg, stem):
+    """True once some slot's hold folder records this process group for `stem`.
+    Read through checked folder descriptors: a planted link is never followed."""
+    from registry import SLOT_ID, HoldFile, hold_folder
+
+    try:
+        with hold_folder(reg.home) as holds:
+            for key in os.listdir(holds):
+                if not SLOT_ID.fullmatch(key):
+                    continue
+                try:
+                    with hold_folder(reg.home, key) as folder:
+                        if HoldFile(folder, f"{stem}.pgid").read_text() == str(os.getpgrp()):
+                            return True
+                except (FileNotFoundError, Refused, ValueError):
+                    pass
+    except FileNotFoundError:
+        pass
+    return False
+
+
 def run_gate(reg, stem):
     """`twiggle mcp` publishes this command's process group before anything
     may run, so a failure to record it can never leave the command unsupervised.
     Waits without holding any lock; the stem is unique across slots."""
     deadline = time.monotonic() + 30
     while True:
-        for marker in (reg.home / "holds").glob(f"*/{stem}.pgid"):
-            try:
-                if marker.read_text() == str(os.getpgrp()):
-                    return
-            except FileNotFoundError:
-                pass
+        if published(reg, stem):
+            return
         if time.monotonic() >= deadline:
             raise Refused("the MCP server did not record this command; it was not run")
         time.sleep(0.02)
@@ -721,7 +738,8 @@ def print_doctor(result, resources):
         say(f"Scheduling   {resources['scheduled_limit']}/{resources['live_limit']} live slots for queued commands"
               f" ({', '.join(pressure)} pressure)")
     if issues:
-        say("\nNeeds attention:")
+        say()  # The trusted blank line is printed apart: say() escapes every newline it is given.
+        say("Needs attention:")
         for issue in issues:
             say(f"  - {issue}")
 

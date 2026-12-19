@@ -29,7 +29,7 @@ import private_state
 from drain import FINAL_BUDGET
 from integration import PRIVATE_VARS, SESSION_VARS, handle
 from outcome import Cleanup, quietly
-from registry import seal
+from registry import HoldFile, seal
 
 CLI = Path(__file__).resolve().with_name("twiggle.py")
 DRAIN = CLI.with_name("drain.py")
@@ -479,14 +479,16 @@ class Server:
         """The paths of one new task's hold, under a fresh random stem."""
         if not re.fullmatch(r"[0-9a-f]{16}", key):
             raise ToolError("unexpected slot ID from twiggle")
+        from discovery import Refused
+        from registry import hold_folder
+
         root = self.home() / "holds"
-        for folder in (root, root / key):
-            folder.mkdir(mode=0o700, exist_ok=True)
-            # Agents can write in the Git folder: never follow a planted link
-            # out of it with the command's output.
-            info = folder.lstat()
-            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
-                raise ToolError(f"unsafe hold folder: {folder}")
+        try:
+            # The same checks as every reader: no links, owned by this user.
+            with hold_folder(self.home(), key, create=True):
+                pass
+        except (Refused, OSError) as error:
+            raise ToolError(f"unsafe hold folder: {error}") from error
         stem = f"run-{secrets.token_hex(8)}"
         base = root / key / stem
         return SimpleNamespace(
@@ -495,6 +497,18 @@ class Server:
             # Locked outside the slot's folder, then published: an unlocked hold reads as finished.
             draft=root / f".{key}-{stem}.hold",
             marker=root / f".{key}-{stem}.pgid")  # This call's private draft of the group record.
+
+    def in_hold(self, task, action):
+        """Run `action(folder_fd)` in the task's checked hold folder."""
+        from discovery import Refused
+        from registry import hold_folder
+
+        try:
+            with hold_folder(self.home(), task.key) as folder:
+                return action(folder)
+        except Refused as error:
+            # Reported as a cleanup warning; the command's result already stands.
+            raise OSError(f"unsafe hold folder: {error}") from error
 
     def launch(self, arguments, receipt, task):
         """Hold the task, start its relay, start the command and publish its group.
@@ -565,8 +579,9 @@ class Server:
         result = {"exit_code": code, "timed_out": code is None}
         notes, cleanup = [], Cleanup()
         group_gone = stopped if stopped is not None else not group_alive(proc)
-        if group_gone:
-            cleanup.attempt("pgid", task.pgid.unlink, missing_ok=True)  # A gone group's record holds nothing.
+        if group_gone:  # A gone group's record holds nothing.
+            cleanup.attempt("pgid", self.in_hold, task, lambda folder: HoldFile(folder, task.pgid.name, task.pgid).unlink(
+                missing_ok=True))
         try:
             relay.wait(timeout=RELAY_WAIT)
         except subprocess.TimeoutExpired:
@@ -591,7 +606,10 @@ class Server:
             notes.append(f"Twiggle could not read the command's saved {' and '.join(unavailable)}.")
         if group_gone and finished:
             from registry import remove
-            remove({"out": task.out, "err": task.err, "hold": task.hold, "done": task.done}, cleanup)
+
+            names = {"out": task.out, "err": task.err, "hold": task.hold, "done": task.done}
+            cleanup.attempt("hold folder", self.in_hold, task, lambda folder: remove(
+                {kind: HoldFile(folder, path.name, path) for kind, path in names.items()}, cleanup))
         elif group_gone and unreadable is not None and relay.poll() == 0:
             notes.insert(0, f"The command finished, but Twiggle could not read its output relay's "
                             f"completion record ({getattr(unreadable, 'strerror', None) or unreadable}), so it cannot "

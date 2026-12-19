@@ -238,12 +238,18 @@ Anyone who can write in the shared Git folder, agents included, can change
 what Twiggle reads there, so Twiggle treats it with care:
 
 - Plain-text `status` and `doctor` output shows control and format
-  characters (terminal escapes, carriage returns, bidirectional overrides)
-  in owners, branches, paths and process names as `\x1b`-style escapes.
+  characters (terminal escapes, tabs, newlines, carriage returns,
+  bidirectional overrides) in owners, branches, paths and process names as
+  `\x1b`-style escapes.
 - Every Git command Twiggle runs turns off `core.fsmonitor`, so a monitor
   set in the repository's config never runs, even for `status`.
 - A registry larger than 16 MiB, or one whose workspace IDs are not 16 hex
-  digits, is refused before any ID names a file.
+  digits, is refused before any ID names a file. This holds for every
+  read, including the second one a listener scan makes during a switch.
+- MCP task files under `.git/twiggle/holds/` are read and removed only
+  through folders opened without following links and owned by the user.
+  A planted link makes `check`, `run` and `release` refuse; nothing it
+  points to is read or removed.
 
 ### Command timings
 

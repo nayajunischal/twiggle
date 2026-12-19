@@ -38,16 +38,25 @@ class Hardening(RepoCase):
         task = self.acquire("shown")
         file = self.repo / ".git/twiggle/registry.json"
         data = json.loads(file.read_text())
-        data["slots"][task["id"]]["owner"] = "evil\x1b]0;pwned\x07\x1b[2J\u202e"
+        data["slots"][task["id"]]["owner"] = "evil\x1b]0;pwned\x07\x1b[2J\u202e\tcol\nline"
         file.write_text(json.dumps(data))
         output = self.plain_status()
         self.assertNotIn("\x1b", output)
         self.assertNotIn("\x07", output)
         self.assertNotIn("\u202e", output)
-        self.assertIn("evil\\x1b]0;pwned\\x07\\x1b[2J\\u202e", output)
+        self.assertIn("evil\\x1b]0;pwned\\x07\\x1b[2J\\u202e\\x09col\\x0aline", output)
+        self.assertNotIn("\t", output)
+
+    def test_doctor_keeps_its_own_layout(self):
+        self.git("config", "twiggle.poolLimit", "1")
+        self.acquire("only")
+        result = subprocess.run([CLI, "-C", self.repo, "doctor"], env=self.env, capture_output=True,
+                                text=True, timeout=60, check=False)
+        self.assertIn("\n\nNeeds attention:\n", result.stdout)
+        self.assertNotIn("\\x0a", result.stdout)
 
     def test_owner_must_be_printable(self):
-        for owner in ("tool:\x1b[31mred", "tool:\r", "", "x" * 1025):
+        for owner in ("tool:\x1b[31mred", "tool:\r", "tool:\tcolumn", "", "x" * 1025):
             self.cli("acquire", "bad", "--owner", owner, error="printable characters")
         self.assertEqual(self.cli("acquire", "good", "--owner", "tool:ünïcode ok")["action"], "created")
 
@@ -83,6 +92,34 @@ class Hardening(RepoCase):
         file.write_text(good)
         self.cli("release", task["lease"])
         self.assertFalse(os.path.lexists(self.repo.parent / "outside.run"))
+
+    def test_a_registry_changed_during_a_switch_stops_it_cleanly(self):
+        import sys
+        import unittest
+
+        sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
+        import processes
+        import registry
+
+        if not processes.scanner():
+            raise unittest.SkipTest("no listener scanner on this system")
+        task = self.acquire("first")
+        reg = registry.Registry(str(self.repo))
+        good = reg.file.read_bytes()
+        bad_key = json.loads(good)
+        bad_key["slots"]["../x"] = bad_key["slots"].pop(task["id"])
+        for damage, message in ((b" " * (16 * 1024 * 1024 + 1), "too large"), (b"{not json", "not valid JSON"),
+                                (json.dumps(bad_key).encode(), "invalid workspace entry")):
+            with self.subTest(message):
+                switched = []
+                reg.file.write_bytes(damage)  # After this process loaded it: the scan reads it again.
+                with self.assertRaisesRegex(registry.Refused, message):
+                    with processes.guard_switch(reg, Path(task["path"])):
+                        pass
+                    switched.append(True)  # Never reached: the switch does not happen.
+                self.assertEqual(switched, [])
+        reg.file.write_bytes(good)
+        self.cli("release", task["lease"])
 
     def test_timings_recognize_every_git_call(self):
         import sys

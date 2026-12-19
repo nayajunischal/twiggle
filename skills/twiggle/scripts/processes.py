@@ -259,9 +259,11 @@ def switch_scan(reg, root, binary):
         info = os.fstat(fd)
         if info.st_nlink == 0:
             # A dead leader or failed probe must never imply a free checkout.
+            from registry import bounded_json
+
             try:
-                return json.load(stream)[str(root)]
-            except (ValueError, KeyError, TypeError) as error:
+                return bounded_json(stream, "shared lsof scan")[str(root)]
+            except (Refused, KeyError, TypeError) as error:
                 raise Refused("shared lsof scan incomplete; retry the switch") from error
         if info.st_nlink != 1 or info.st_size or not os.path.samefile(fd, join):
             raise Refused("unexpected listener scan rendezvous")
@@ -269,7 +271,11 @@ def switch_scan(reg, root, binary):
         # later requests must open a new file, even if this scan is still running.
         time.sleep(0.015)
         join.unlink()
-        slots = json.loads(reg.file.read_text())["slots"]
+        from registry import read_registry
+
+        # A fresh snapshot, as bounded and checked as Registry.load; the live
+        # Registry belongs to the switching thread.
+        slots = read_registry(reg.file)["slots"]
         roots = {s["path"] for s in slots.values() if s.get("pending")}
         sockets, dirs = listeners()
         results = {path: blocked(Path(path), sockets, dirs) for path in roots}

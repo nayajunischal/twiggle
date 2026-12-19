@@ -16,9 +16,10 @@ from pathlib import Path
 
 def shown(text):
     """Text safe to print to a terminal: control and format characters
-    (escape sequences, carriage returns, bidirectional overrides) from
-    registry fields, paths or process names appear as escapes instead."""
-    return "".join(c if c in "\t" or unicodedata.category(c)[0] != "C" else
+    (escape sequences, tabs, newlines, carriage returns, bidirectional
+    overrides) from registry fields, paths or process names appear as
+    escapes instead. Print one line per call; trusted layout is spaces."""
+    return "".join(c if unicodedata.category(c)[0] != "C" else
                    (f"\\x{ord(c):02x}" if ord(c) < 0x100 else f"\\u{ord(c):04x}" if ord(c) < 0x10000
                     else f"\\U{ord(c):08x}") for c in str(text))
 

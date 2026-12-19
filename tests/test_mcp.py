@@ -228,19 +228,45 @@ class McpServer(RepoCase):
     def test_a_planted_hold_folder_link_is_refused(self):
         client = Client(self)
         task = client.tool("twiggle_acquire", branch="task/held", cold=True)
+        # A finished task's files elsewhere: cleanup would remove exactly these.
         outside = self.repo.parent / "outside"
-        outside.mkdir()
+        (outside / task["id"]).mkdir(parents=True)
+        fixture = {}
+        for folder in (outside, outside / task["id"]):
+            for suffix in (".hold", ".done", ".out", ".err"):
+                path = folder / f"run-0123456789abcdef{suffix}"
+                path.write_text("keep")
+                fixture[path] = "keep"
         holds = self.repo / ".git/twiggle/holds"
         shutil.rmtree(holds, ignore_errors=True)
-        holds.symlink_to(outside)
-        client.tool("twiggle_run", receipt=task["receipt"], command=[sys.executable, "-c", "print(1)"],
-                    error="unsafe hold folder")
-        holds.unlink()
-        holds.mkdir()
-        (holds / task["id"]).symlink_to(outside)
-        client.tool("twiggle_run", receipt=task["receipt"], command=[sys.executable, "-c", "print(1)"],
-                    error="unsafe hold folder")
-        self.assertEqual(list(outside.iterdir()), [])
+        command = [sys.executable, "-c", "print(1)"]
+        for plant in ("holds", "slot"):
+            if plant == "holds":
+                holds.symlink_to(outside)
+            else:
+                holds.mkdir()
+                (holds / task["id"]).symlink_to(outside / task["id"])
+            client.tool("twiggle_status")
+            client.tool("twiggle_list")
+            subprocess.run([CLI, "-C", self.repo, "status"], env=self.env, capture_output=True, timeout=30,
+                           check=False)
+            self.server_calls(client, task, command)
+            self.assertEqual({path: path.read_text() for path in fixture if path.exists()}, fixture)
+            client.tool("twiggle_check", receipt=task["receipt"], error="linked or replaced MCP hold folder")
+            client.tool("twiggle_run", receipt=task["receipt"], command=command, error="hold folder")
+            self.assertEqual(sorted(p.name for p in outside.iterdir() if p.is_file()),
+                             sorted(p.name for p in fixture if p.parent == outside))
+            if plant == "holds":
+                holds.unlink()
+            else:
+                shutil.rmtree(holds)
+
+    @staticmethod
+    def server_calls(client, task, command):
+        """Calls that reach the hold folder, whatever they return."""
+        for name, arguments in (("twiggle_check", {"receipt": task["receipt"]}),
+                                ("twiggle_run", {"receipt": task["receipt"], "command": command})):
+            client.rpc("tools/call", {"name": name, "arguments": arguments})
 
     def test_project_commands_and_hooks_never_see_the_private_identity(self):
         seen = self.repo.parent / "hook env"
@@ -797,7 +823,10 @@ class McpInProcess(RepoCase):
                 "twiggle_check", {"receipt": receipt})["structuredContent"]["running"])
             self.assertEqual(list(holds.iterdir()), [])
 
-        found = sweep(self, ["unlink", "read_bytes"], key,
+        from registry import HoldFile
+
+        # Task files are removed relative to the checked hold folder, by HoldFile.
+        found = sweep(self, [("unlink", HoldFile, "unlink"), "read_bytes"], key,
                       lambda: self.server.call("twiggle_run", {"receipt": receipt, "command": command}), check)
         self.assertLessEqual({("unlink", s) for s in (".pgid", ".out", ".err", ".hold", ".done")}
                              | {("read_bytes", ".done"), ("read_bytes", ".out"), ("read_bytes", ".err")}, steps_of(found))
@@ -831,7 +860,9 @@ class McpInProcess(RepoCase):
     def test_cleanup_trouble_after_a_finished_command_keeps_its_result(self):
         receipt = self.task["receipt"]
         holds = self.repo / ".git/twiggle/holds" / self.task["id"]
-        real_unlink = Path.unlink
+        from registry import HoldFile
+
+        real_unlink = HoldFile.unlink
         for suffix in (".pgid", ".out", ".err", ".hold", ".done"):
             failed = []
 
@@ -843,7 +874,7 @@ class McpInProcess(RepoCase):
 
             with self.subTest(suffix):
                 command = [sys.executable, "-c", "import sys; print('finished'); sys.exit(3)"]
-                with patch.object(Path, "unlink", once):
+                with patch.object(HoldFile, "unlink", once):
                     result = self.call("twiggle_run", receipt=receipt, command=command)
                 self.assertTrue(failed)
                 self.assertEqual((result["exit_code"], result["stdout"].strip()), (3, "finished"))
@@ -883,7 +914,9 @@ class McpInProcess(RepoCase):
     def test_a_marker_left_behind_is_reported_even_when_completion_is_unconfirmed(self):
         receipt = self.task["receipt"]
         holds = self.repo / ".git/twiggle/holds" / self.task["id"]
-        real_unlink, real_read = Path.unlink, Path.read_bytes
+        from registry import HoldFile
+
+        real_unlink, real_read = HoldFile.unlink, Path.read_bytes
 
         def no_marker(self_, *args, **kwargs):
             if self_.suffix == ".pgid" and self_.parent == holds:
@@ -896,7 +929,7 @@ class McpInProcess(RepoCase):
             return real_read(self_, *args, **kwargs)
 
         command = [sys.executable, "-c", "print('ran')"]
-        with patch.object(Path, "unlink", no_marker), patch.object(Path, "read_bytes", no_done):
+        with patch.object(HoldFile, "unlink", no_marker), patch.object(Path, "read_bytes", no_done):
             result = self.call("twiggle_run", receipt=receipt, command=command)
         self.assertEqual((result["exit_code"], result["stdout"].strip()), (0, "ran"))
         self.assertTrue(result["output_incomplete"])
@@ -949,14 +982,14 @@ class McpInProcess(RepoCase):
         stem = "run-0123456789abcdef"
         for suffix in (".hold", ".done", ".out"):
             (holds / f"{stem}{suffix}").write_text("")
-        real_unlink = Path.unlink
+        real_unlink = registry.HoldFile.unlink
 
         def denied_hold(self_, *args, **kwargs):
             if self_.name == f"{stem}.hold":
                 raise PermissionError(13, "Permission denied")
             return real_unlink(self_, *args, **kwargs)
 
-        with patch.object(Path, "unlink", denied_hold):
+        with patch.object(registry.HoldFile, "unlink", denied_hold):
             self.assertEqual(reg.holds(self.task["id"]), {})
         self.assertEqual(sorted(p.name for p in holds.iterdir()), [f"{stem}.done", f"{stem}.hold"])
         self.assertEqual(reg.holds(self.task["id"]), {})  # Still finished, never unresolved.
