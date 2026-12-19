@@ -127,7 +127,7 @@ class Alignment(RepoCase):
         self.cli("release", task["lease"])
         data = json.loads(self.registry.read_bytes())
         mark = data["slots"][task["id"]]["components"][PART]
-        del mark["python_context"], mark["venv"]
+        del mark["python_context"], mark["venv"], mark["tree"]  # As an older version recorded it.
         self.registry.write_text(json.dumps(data))
         before = self.registry.read_bytes()
         self.cli("align", "set", *NAMES)

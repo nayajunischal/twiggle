@@ -236,6 +236,7 @@ records its starting branch and commit, and restores them on release.
       guardian.lock                held only by the live guardian
       process.json                 public launch PIDs, state and grace period
       stop                         optional request scoped to this launch
+      twiggle-launch               marker written at creation, so gc can tell it is Twiggle's
 ```
 
 Private per-clone state stays outside the checkout and its Git folder,
@@ -456,7 +457,8 @@ directory identity. It neither starts the interpreter nor imports packages.
 Before a checkout is handed to another task, every entry of a recorded
 `.venv` is compared with what setup left (names, link targets, inodes, sizes
 and change times), except `__pycache__` folders; a changed environment is
-not handed over.
+not handed over. A record without that stamp never matches until setup or
+`adopt` adds one.
 
 [Alignment](cli.md#python-alignment) happens **before** comparing digests.
 An idle clone's primary checkout can replace the list under the registry
@@ -895,7 +897,10 @@ scan. Removal uses ordinary `git worktree remove`, never `--force`.
 `gc` also names, and with `--apply` removes, what a stopped process left in
 the Twiggle folder: MCP task drafts no server can still publish and `run-*`
 launch folders that no live permit or guardian holds, once they are ten
-minutes old. See [leftovers.py](../skills/twiggle/scripts/leftovers.py).
+minutes old. Launch folders carry a `twiggle-launch` marker from creation;
+unmarked `run-*` folders are only listed for review. Removal empties the
+inspected folder through its descriptor and removes it only if it is still
+that folder. See [leftovers.py](../skills/twiggle/scripts/leftovers.py).
 
 If a check fails, preserve the files and consult [the recovery guide](use-cases.md).
 Locks coordinate cooperating processes only. Independent editors, other

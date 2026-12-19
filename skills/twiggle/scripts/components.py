@@ -101,6 +101,10 @@ def assess(slot, profile, context):
             reason, checks[key] = python_env.check(directory, mark, context)
             if reason:
                 reasons[key] = reason
+            elif not mark.get("tree"):
+                # Recorded before contents were stamped: nothing to compare
+                # before reuse, so it never counts until setup or adopt records one.
+                reasons[key] = "Python environment contents unrecorded"
         elif context[kind] != mark["context"]:
             reasons[key] = "tool context changed"
     return reasons, checks

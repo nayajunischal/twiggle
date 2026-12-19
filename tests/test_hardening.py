@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from unittest.mock import patch
 
 from test_twiggle import CLI, RepoCase
 
@@ -152,6 +153,24 @@ class Leftovers(RepoCase):
             self.assertEqual(twiggle.main(), 0)
         return json.loads(output.getvalue())
 
+    def scripts(self):
+        import sys
+
+        sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
+        import leftovers
+        import registry
+
+        return leftovers, registry
+
+    def launch(self, name, home=None):
+        """A launch folder as runtime.prepare_live leaves it after a crash."""
+        leftovers, _ = self.scripts()
+        folder = (home or self.repo / ".git/twiggle") / name
+        (folder / "cache").mkdir(parents=True)
+        leftovers.mark_launch(folder)
+        (folder / "stop").touch()
+        return folder
+
     def test_only_unowned_old_leftovers_are_named_and_removed(self):
         import fcntl
 
@@ -167,33 +186,36 @@ class Leftovers(RepoCase):
         drafting = holds / f".{key}-{stem[2]}.hold"
         published = holds / f".{key}-{stem[3]}.pgid"
         running = holds / key / f"{stem[3]}.hold"
-        locks = []
         for file in (drafting, published, running):
             file.write_text("")
         for file in (drafting, running):
             stream = file.open("rb")
             fcntl.flock(stream, fcntl.LOCK_EX)
-            locks.append(stream)
             self.addCleanup(stream.close)
         unrelated = holds / "notes.txt"
         unrelated.write_text("keep")
         # A killed live command's state, and one whose guardian still runs.
-        stopped = home / "run-abc_123"
-        (stopped / "cache").mkdir(parents=True)
-        (stopped / "stop").touch()
+        stopped = self.launch("run-abc_1234")
         outside = self.repo.parent / "outside"
         outside.mkdir()
         (outside / "keep").write_text("keep")
         (stopped / "cache/link").symlink_to(outside, target_is_directory=True)
-        guarded = home / "run-guarded"
-        guarded.mkdir()
+        (stopped / "cache/file-link").symlink_to(outside / "keep")
+        guarded = self.launch("run-guarded1")
         stream = (guarded / "guardian.lock").open("w")
         fcntl.flock(stream, fcntl.LOCK_EX)
         self.addCleanup(stream.close)
-        (home / "run-linked").symlink_to(outside, target_is_directory=True)
+        (home / "run-linked1").symlink_to(outside, target_is_directory=True)
+        # Named like a launch but not marked by Twiggle, or not named like one at all.
+        foreign = home / "run-notes123"
+        foreign.mkdir()
+        (foreign / "data").write_text("keep")
+        notes = home / "run-notes"
+        notes.mkdir()
+        (notes / "data").write_text("keep")
 
         self.assertNotIn("leftovers", self.gc())  # Too recent to judge.
-        expected = {"drafts": [p.name for p in crashed], "launches": [stopped.name]}
+        expected = {"drafts": [p.name for p in crashed], "launches": [stopped.name], "review": [foreign.name]}
         self.assertEqual(self.gc(later=3600)["leftovers"], expected)
         self.assertTrue(all(p.exists() for p in crashed) and stopped.exists())  # A preview changes nothing.
         result = self.gc("--apply", later=3600)
@@ -201,6 +223,50 @@ class Leftovers(RepoCase):
                          sorted(["holds/" + p.name for p in crashed] + [stopped.name]))
         self.assertEqual(result["skipped"], [])
         self.assertFalse(any(os.path.lexists(p) for p in (*crashed, stopped)))
-        for kept in (drafting, published, running, unrelated, guarded, home / "run-linked", outside / "keep"):
+        for kept in (drafting, published, running, unrelated, guarded, home / "run-linked1", outside / "keep",
+                     foreign / "data", notes / "data"):
             self.assertTrue(kept.exists(), kept)
-        self.assertNotIn("leftovers", self.gc(later=3600))
+        self.assertEqual(self.gc(later=3600)["leftovers"], {"drafts": [], "launches": [], "review": [foreign.name]})
+
+    def test_a_folder_replaced_after_inspection_is_left_alone(self):
+        leftovers, registry = self.scripts()
+        self.cli("acquire", "task", "--owner", "tool:task", "--cold")
+        stopped = self.launch("run-abc_1234")
+        real = leftovers.launches
+
+        def swap(reg, now):
+            found = real(reg, now)
+            stopped.rename(stopped.with_name("moved"))
+            replacement = self.launch(stopped.name)
+            (replacement / "cache/data").write_text("keep")
+            return found
+
+        later = __import__("time").time() + 3600
+        with patch.object(leftovers, "launches", swap), patch.object(leftovers.time, "time", return_value=later):
+            removed, skipped = leftovers.remove(registry.Registry(str(self.repo)))
+        self.assertEqual(removed, [])
+        self.assertIn("changed since it was inspected", skipped[0]["reason"])
+        self.assertEqual((stopped / "cache/data").read_text(), "keep")
+        self.assertTrue((stopped.with_name("moved") / "stop").exists())
+
+    def test_a_fresh_clone_and_a_folder_that_vanishes_mid_scan(self):
+        leftovers, registry = self.scripts()
+        self.assertFalse((self.repo / ".git/twiggle").exists())
+        self.assertNotIn("leftovers", self.cli("gc"))
+        self.cli("acquire", "task", "--owner", "tool:task", "--cold")
+        first, second = self.launch("run-aaaaaaaa"), self.launch("run-bbbbbbbb")
+        real = leftovers.safepath.open_directory
+
+        def vanish(name, dir_fd=None, **kwargs):
+            if name == first.name:
+                (first / "cache").rmdir()
+                for file in first.iterdir():
+                    file.unlink()
+                first.rmdir()
+            return real(name, dir_fd, **kwargs)
+
+        later = __import__("time").time() + 3600
+        with patch.object(leftovers.safepath, "open_directory", vanish), \
+                patch.object(leftovers.time, "time", return_value=later):
+            found = leftovers.find(registry.Registry(str(self.repo)))
+        self.assertEqual(found["launches"], [second.name])

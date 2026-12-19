@@ -153,6 +153,23 @@ class PythonReuse(RepoCase):
         self.assertEqual(task["id"], first["id"])
         self.assertEqual(self.cli("check", task["lease"])["matching_components"], [])
 
+    def test_an_intact_mark_from_before_contents_stamps_never_counts_until_adopted(self):
+        first = self.prepare()
+        data = json.loads(self.registry.read_bytes())
+        del data["slots"][first["id"]]["components"]["python"]["tree"]  # As the previous version recorded it.
+        self.registry.write_text(json.dumps(data))
+        report = self.preview()
+        self.assertEqual(report["python_checks"]["python"]["status"], "exact")
+        self.assertEqual(report["invalidated"], {"python": "Python environment contents unrecorded"})
+        self.assertEqual(report["setup_required"], ["python"])
+        task = self.cli("work", "codex", "upgraded", "--needs", self.key, "--compact")
+        self.assertEqual(task["id"], first["id"])
+        self.assertEqual(self.cli("check", task["lease"])["matching_components"], [])
+        (self.root / "verify.py").write_text("import sys\nassert sys.prefix != sys.base_prefix\n")
+        self.cli("adopt", "python", task["lease"], "--", "verify.py")
+        self.assertEqual(self.cli("check", task["lease"])["matching_components"], ["python"])
+        self.cli("adopt", "python", task["lease"], "--", "verify.py", error="legacy Python record")
+
     def test_tool_replaced_in_place_is_not_waived(self):
         tools = self.repo.parent / "tools"
         tools.mkdir()
@@ -170,7 +187,7 @@ class PythonReuse(RepoCase):
         task = self.prepare()
         data = json.loads(self.registry.read_bytes())
         mark = data["slots"][task["id"]]["components"]["python"]
-        del mark["venv"], mark["python_context"]
+        del mark["venv"], mark["python_context"], mark["tree"]
         self.registry.write_text(json.dumps(data))
         self.assertEqual(self.preview()["python_checks"]["python"]["status"], "legacy_exact")
         self.env["PYTHONUNBUFFERED"] = "1"

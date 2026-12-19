@@ -929,13 +929,20 @@ def main():
                         if row["state"] == "removable" and row["id"] in plan:
                             row["retire_reason"] = plan[row["id"]]
                     output = {"dry_run": True, "worktrees": rows}
-                    found = leftovers.find(reg)
+                    try:
+                        found = leftovers.find(reg)
+                    except (OSError, Refused) as error:
+                        found = {"error": str(error)}
                     if any(found.values()):
                         output["leftovers"] = found
         if args.action == "gc" and args.apply:
             output = collect(reg, plan)
-            with reg.locked(load=False):
-                cleared, kept = leftovers.remove(reg)
+            try:
+                with reg.locked(load=False):
+                    cleared, kept = leftovers.remove(reg)
+            except (OSError, Refused) as error:
+                # The workspace removals above already happened: keep their report.
+                cleared, kept = [], [{"leftover": "scan", "reason": str(error)}]
             if cleared:
                 output["removed_leftovers"] = cleared
             output["skipped"].extend(kept)

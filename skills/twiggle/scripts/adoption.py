@@ -20,8 +20,8 @@ print(json.dumps([os.path.realpath(sys.prefix), sys.prefix != sys.base_prefix, i
 
 def baseline(slot, part, env):
     old = slot.get("components", {}).get(part)
-    if not old or "venv" in old or "python_context" in old:
-        raise Refused("adoption requires an existing legacy Python record")
+    if not old or "tree" in old:
+        raise Refused("adoption requires an existing legacy Python record (one without a contents stamp)")
     root = Path(slot["path"])
     current = profile(root, "HEAD")
     current["modified_inputs"] = changes(root)
@@ -35,10 +35,17 @@ def baseline(slot, part, env):
     stamp = python_env.snapshot(directory)
     if not stamp or not stamp["isolated"]:
         raise Refused("adoption requires an intact isolated Python environment")
+    if "venv" in old and old["venv"] != stamp:
+        raise Refused("recorded Python directory missing or replaced")
     exact, groups = python_env.context(env)
     if not groups["python3"] or "unreadable" in groups.values():
         raise Refused("cannot verify Python tool identity")
-    return directory, dict(old, context=exact, python_context=groups, venv=stamp)
+    try:
+        tree = python_env.tree_stamp(directory)
+    except OSError as error:
+        raise Refused("cannot record the Python environment's contents") from error
+    # Compared again after verification: a check that changes the environment is refused.
+    return directory, dict(old, context=exact, python_context=groups, venv=stamp, tree=tree)
 
 
 def adopt(reg, args):

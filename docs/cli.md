@@ -643,8 +643,9 @@ directory, then runs the supplied checkout script, `-m pytest` or
 never use a no-op or an installer as a verifier.
 
 Only success with unchanged lease, branch, revision, component inputs,
-directory identity, interpreter, configuration and tool context upgrades
-the old mark. Failure leaves it intact. No other component or project
+directory identity, interpreter, configuration, environment contents and
+tool context upgrades the old mark, and records its contents for the check
+before reuse. This also applies to records made before that check existed. Failure leaves it intact. No other component or project
 stamp is created. Preflight alone never adopts anything.
 
 ### Checking a reservation
@@ -847,8 +848,9 @@ before reuse: every name, link target, inode, size and change time in it.
 Only Python's own bytecode caches (`__pycache__`) may change, since any run
 writes them. A workspace whose environment changed is skipped as
 `checkout needs review`; delete its `.venv` to make it reusable, then set it
-up again. Environments recorded by an older version are not compared and
-never count as prepared. Other setup recorded by `run --prepare` is whatever
+up again. An environment recorded by an older version has no such record:
+it never counts as prepared until it is set up again or verified with
+`adopt` (below), which records one. Other setup recorded by `run --prepare` is whatever
 the previous task left: Twiggle records that the setup command succeeded,
 not what is in the checkout now.
 
@@ -1056,9 +1058,13 @@ one slot regardless of age, with the same ownership and safety checks.
 
 The preview also lists `leftovers`: files that a stopped `twiggle mcp`
 server or a killed `run --live` command left in the clone's Twiggle folder
-(task file drafts under `holds/`, and `run-*` launch folders with their
-`stop` requests, cache and database). Only entries older than ten minutes
-that no lock or live permit still holds are named. `--apply` rechecks them
-and reports `removed_leftovers`; anything it could not remove is in `skipped`.
+(task file drafts under `holds/`, and launch folders with their `stop`
+requests, cache and database). Only entries older than ten minutes that no
+lock or live permit still holds are named, and a launch folder only if it
+carries the marker Twiggle writes when it creates one. A `run-*` folder
+without it is listed under `review` and never removed: delete it yourself if
+it is not yours. `--apply` rechecks each entry, removes a launch folder only
+if it is still the folder it inspected, without following links, and
+reports `removed_leftovers`; anything it could not remove is in `skipped`.
 Run from outside that slot. See [retention rules](architecture.md#retention-and-recovery)
 and [recovery examples](use-cases.md).
