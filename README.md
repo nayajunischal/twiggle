@@ -39,16 +39,18 @@ Once setup passes, open a **new chat** in the same project and
 
 ## Install it yourself
 
-You'll need macOS or Linux, Git 2.35+, Python 3.9+ and access to the
-Twiggle repository for a source install. Install `lsof` for listener checks and worktree removal.
-Twiggle needs no Python packages or background service.
+You'll need macOS or Linux, Git 2.35+ and Python 3.9+ available as
+`python3`. Install `lsof` for listener checks and worktree removal. The demo
+uses Python's `venv` module. Twiggle has no third-party Python runtime
+dependencies and needs no background service.
 
 ### Install the CLI
 
-The `0.1.0b1` package is a release candidate for testing locally. Until a
-release is announced, use the source instructions below or build the
-[reviewed wheel](docs/releasing.md) yourself. Avoid installing similarly
-named packages from other registries. Use one installation at a time.
+Twiggle `0.1.0b1` is a beta. Until the PyPI release is announced, install
+from source below or [build a local wheel](docs/releasing.md#local-validation).
+Avoid similarly named packages on other registries.
+Use one installation at a time. If you already have a linked checkout,
+follow the [update instructions](docs/agent-launchers.md#updating-a-linked-installation).
 
 For a source install, keep the Twiggle folder in place: the command links
 to it.
@@ -58,10 +60,12 @@ git clone https://github.com/nayajunischal/twiggle.git "$HOME/.local/share/twigg
 mkdir -p "$HOME/.local/bin"
 ln -s "$HOME/.local/share/twiggle/skills/twiggle/scripts/twiggle.py" "$HOME/.local/bin/twiggle"
 export PATH="$HOME/.local/bin:$PATH"
+twiggle --version
 ```
 
-If `~/.local/bin` isn't already on your `PATH`, add the last line to
-`~/.zshrc` or `~/.bashrc` so new terminals can find Twiggle.
+Check that the command prints `twiggle 0.1.0b1`. If `~/.local/bin` wasn't
+already on your `PATH`, add the `export PATH` line to `~/.zshrc` or
+`~/.bashrc` so new terminals can find Twiggle.
 
 **Want to try it first?** Run `twiggle demo`. It uses a temporary Git
 repository to show two tasks sharing one setup, then removes the demo.
@@ -83,8 +87,9 @@ Using Claude Code? `twiggle setup --permissions` also approves Twiggle's
 read-only and reservation commands, so chats don't stop at each prompt.
 Project commands still ask. [Details](docs/agent-launchers.md#claude-code-permissions).
 
-**Prefer tools?** Any MCP client can use Twiggle directly. Each task gets
-a receipt that keeps working after a client restart:
+**Prefer tools?** Any MCP client that supports local stdio servers can use
+Twiggle directly. Each task gets a receipt that keeps working after a client
+restart. For Claude Code, run this in the project where you want the server:
 
 ```sh
 claude mcp add twiggle -- twiggle --restricted-env mcp
