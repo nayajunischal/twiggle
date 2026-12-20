@@ -50,17 +50,30 @@ SAFE_GIT = ("--no-optional-locks", "-c", "core.fsmonitor=false")
 
 
 def git(root, *args):
+    return os.fsdecode(git_bytes(root, *args)).removesuffix("\n")
+
+
+def git_bytes(root, *args):
     command = [git_program(), *SAFE_GIT, "-C", str(root), *args]
     result = subprocess.run(command, capture_output=True, check=False)
     if result.returncode:
         raise Refused(os.fsdecode(result.stderr).strip() or f"git {args[0]} failed")
-    return os.fsdecode(result.stdout).removesuffix("\n")
+    return result.stdout
 
 
 def worktrees(root):
     """Use -z throughout: Git paths can contain spaces, quotes and newlines."""
+    # Git 2.39 can see a registering peer's temporary 'locked' marker and
+    # lose it before opening it. Retry only the read, never a switch or add.
+    for attempt in range(3):
+        try:
+            listing = git(root, "worktree", "list", "--porcelain", "-z")
+            break
+        except Refused as error:
+            if attempt == 2 or not re.search(r"/worktrees/[^/]+/locked'?: No such file or directory$", str(error)):
+                raise
     result = {}
-    for block in git(root, "worktree", "list", "--porcelain", "-z").split("\0\0"):
+    for block in listing.split("\0\0"):
         if not block:
             continue
         info = {}

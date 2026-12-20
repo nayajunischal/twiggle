@@ -11,6 +11,14 @@ the project by hand.
 
 [Ask an agent to set it up](#ask-an-agent-to-set-it-up) · [Install it yourself](#install-it-yourself) · [Use Twiggle](#use-twiggle) · [How it works](#how-it-works)
 
+**Use Twiggle with trusted projects and agents.** Worktrees separate edits
+but share your account, Git configuration, filesystem and network. Git hooks,
+package managers and MCP tools can run code with your access. For untrusted
+work, use a separate account or VM without your credentials. For trusted work
+with fewer inherited variables, use `twiggle --restricted-env run` or
+`twiggle --restricted-env mcp`. [Security and backups](SECURITY.md) ·
+[Environment options](docs/cli.md#child-environment).
+
 ## Ask an agent to set it up
 
 Open **Claude Code, Codex CLI or OpenCode** in the project you want to use.
@@ -32,12 +40,17 @@ Once setup passes, open a **new chat** in the same project and
 ## Install it yourself
 
 You'll need macOS or Linux, Git 2.35+, Python 3.9+ and access to the
-Twiggle repository. Install `lsof` for listener checks and worktree removal.
+Twiggle repository for a source install. Install `lsof` for listener checks and worktree removal.
 Twiggle needs no Python packages or background service.
 
 ### Install the CLI
 
-Run once per machine. Keep the Twiggle folder in place: the command links
+The `0.1.0b1` package is a release candidate for testing locally. Until a
+release is announced, use the source instructions below or build the
+[reviewed wheel](docs/releasing.md) yourself. Avoid installing similarly
+named packages from other registries. Use one installation at a time.
+
+For a source install, keep the Twiggle folder in place: the command links
 to it.
 
 ```sh
@@ -74,7 +87,7 @@ Project commands still ask. [Details](docs/agent-launchers.md#claude-code-permis
 a receipt that keeps working after a client restart:
 
 ```sh
-claude mcp add twiggle -- twiggle mcp
+claude mcp add twiggle -- twiggle --restricted-env mcp
 ```
 
 See the [MCP tools](docs/cli.md#mcp-server).
@@ -130,6 +143,23 @@ Leave the other two drafts open.
 You should see the login workspace become available again. Its commit
 stays on the task branch. The other two drafts stay in their own folders.
 
+### After pulling dependency changes
+
+Start a new task from the updated `main`. Pulling in your own checkout
+leaves existing tasks on their current commits. In the new chat, ask:
+
+```text
+Check whether this project's locked setup is supported by twiggle sync.
+Preview the plan. If it matches the project's setup, sync the dependencies
+and run the guarded tests. Stop if the environment needs review.
+```
+
+[`twiggle sync`](docs/cli.md#refresh-a-locked-root-after-a-pull) supports
+simple npm, pnpm, Yarn, uv and Poetry projects. It verifies an exact match
+before reusing it. Changed inputs normally get a clean locked installation.
+[In-place refresh](docs/dependency-refresh.md) requires `--incremental`
+and an eligible environment. npm uses exact reuse, a snapshot or `npm ci`.
+
 ## How it works
 
 Twiggle uses Git worktrees: separate folders that share one Git repository.
@@ -170,6 +200,7 @@ Run `twiggle` in your project to open the command picker.
 | See which workspaces are in use | `twiggle status` |
 | Watch agents work | `twiggle ui`, then press **w** |
 | Check my installation | `twiggle doctor` |
+| Check supported dependency setup options | `twiggle help sync` |
 | Understand why a workspace won't release | `twiggle help release` |
 | [Keep ignored `.env` files out of the next task](docs/cli.md#private-environment-file-backups) | `twiggle help sensitive` |
 | Allow more workspaces or previews | `git config twiggle.poolLimit 12` ([capacity](docs/cli.md#capacity)) |

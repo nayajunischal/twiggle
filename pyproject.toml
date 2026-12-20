@@ -1,0 +1,100 @@
+[build-system]
+requires = [
+    "hatchling==1.27.0; python_version < '3.10'",
+    "hatchling==1.33.0; python_version >= '3.10'",
+]
+build-backend = "hatchling.build"
+
+[project]
+name = "twiggle"
+version = "0.1.0b1"
+description = "Coordinate reusable Git worktrees for parallel coding agents"
+readme = "packaging/README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = []
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Software Development :: Version Control :: Git",
+]
+
+[project.urls]
+Repository = "https://github.com/nayajunischal/twiggle"
+Documentation = "https://github.com/nayajunischal/twiggle/blob/main/docs/cli.md"
+Security = "https://github.com/nayajunischal/twiggle/security/policy"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/packaging/README.md", "/packaging/twiggle", "/SECURITY.md", "/.gitignore",
+    "/skills/twiggle/SKILL.md", "/skills/twiggle/agents/openai.yaml",
+    "/skills/twiggle/assets/twiggle.png", "/skills/twiggle/assets/twiggle-small.png",
+    "/skills/twiggle/assets/twiggle.svg", "/skills/twiggle/references/*.md",
+    "/skills/twiggle/scripts/*.py", "/skills/twiggle/scripts/opencode/index.js",
+]
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+# Install a self-contained skill, outside the Python import path. A shell
+# launcher starts Python with -EBS before even sitecustomize can run.
+[tool.hatch.build.targets.wheel.shared-scripts]
+"packaging/twiggle" = "twiggle"
+
+[tool.hatch.build.targets.wheel.shared-data]
+"skills/twiggle/SKILL.md" = "share/twiggle/SKILL.md"
+"skills/twiggle/agents/openai.yaml" = "share/twiggle/agents/openai.yaml"
+"skills/twiggle/assets/twiggle.png" = "share/twiggle/assets/twiggle.png"
+"skills/twiggle/assets/twiggle-small.png" = "share/twiggle/assets/twiggle-small.png"
+"skills/twiggle/assets/twiggle.svg" = "share/twiggle/assets/twiggle.svg"
+"skills/twiggle/references/allocation.md" = "share/twiggle/references/allocation.md"
+"skills/twiggle/references/launchers.md" = "share/twiggle/references/launchers.md"
+"skills/twiggle/references/setup-and-previews.md" = "share/twiggle/references/setup-and-previews.md"
+"skills/twiggle/scripts/opencode/index.js" = "share/twiggle/scripts/opencode/index.js"
+"skills/twiggle/scripts/_bytecode.py" = "share/twiggle/scripts/_bytecode.py"
+"skills/twiggle/scripts/adoption.py" = "share/twiggle/scripts/adoption.py"
+"skills/twiggle/scripts/agents.py" = "share/twiggle/scripts/agents.py"
+"skills/twiggle/scripts/alignment.py" = "share/twiggle/scripts/alignment.py"
+"skills/twiggle/scripts/archives.py" = "share/twiggle/scripts/archives.py"
+"skills/twiggle/scripts/artifacts.py" = "share/twiggle/scripts/artifacts.py"
+"skills/twiggle/scripts/cli_args.py" = "share/twiggle/scripts/cli_args.py"
+"skills/twiggle/scripts/components.py" = "share/twiggle/scripts/components.py"
+"skills/twiggle/scripts/dashboard.py" = "share/twiggle/scripts/dashboard.py"
+"skills/twiggle/scripts/demo.py" = "share/twiggle/scripts/demo.py"
+"skills/twiggle/scripts/dependency_sync.py" = "share/twiggle/scripts/dependency_sync.py"
+"skills/twiggle/scripts/discovery.py" = "share/twiggle/scripts/discovery.py"
+"skills/twiggle/scripts/drain.py" = "share/twiggle/scripts/drain.py"
+"skills/twiggle/scripts/guardian.py" = "share/twiggle/scripts/guardian.py"
+"skills/twiggle/scripts/integration.py" = "share/twiggle/scripts/integration.py"
+"skills/twiggle/scripts/leftovers.py" = "share/twiggle/scripts/leftovers.py"
+"skills/twiggle/scripts/mcp_server.py" = "share/twiggle/scripts/mcp_server.py"
+"skills/twiggle/scripts/native.py" = "share/twiggle/scripts/native.py"
+"skills/twiggle/scripts/npm_deps.py" = "share/twiggle/scripts/npm_deps.py"
+"skills/twiggle/scripts/orchestration.py" = "share/twiggle/scripts/orchestration.py"
+"skills/twiggle/scripts/outcome.py" = "share/twiggle/scripts/outcome.py"
+"skills/twiggle/scripts/policy.py" = "share/twiggle/scripts/policy.py"
+"skills/twiggle/scripts/preflight.py" = "share/twiggle/scripts/preflight.py"
+"skills/twiggle/scripts/private_state.py" = "share/twiggle/scripts/private_state.py"
+"skills/twiggle/scripts/processes.py" = "share/twiggle/scripts/processes.py"
+"skills/twiggle/scripts/provisioning.py" = "share/twiggle/scripts/provisioning.py"
+"skills/twiggle/scripts/python_env.py" = "share/twiggle/scripts/python_env.py"
+"skills/twiggle/scripts/registry.py" = "share/twiggle/scripts/registry.py"
+"skills/twiggle/scripts/releasing.py" = "share/twiggle/scripts/releasing.py"
+"skills/twiggle/scripts/routing.py" = "share/twiggle/scripts/routing.py"
+"skills/twiggle/scripts/runtime.py" = "share/twiggle/scripts/runtime.py"
+"skills/twiggle/scripts/safepath.py" = "share/twiggle/scripts/safepath.py"
+"skills/twiggle/scripts/selection.py" = "share/twiggle/scripts/selection.py"
+"skills/twiggle/scripts/sensitive.py" = "share/twiggle/scripts/sensitive.py"
+"skills/twiggle/scripts/services.py" = "share/twiggle/scripts/services.py"
+"skills/twiggle/scripts/snapshots.py" = "share/twiggle/scripts/snapshots.py"
+"skills/twiggle/scripts/sync_backup.py" = "share/twiggle/scripts/sync_backup.py"
+"skills/twiggle/scripts/sync_managers.py" = "share/twiggle/scripts/sync_managers.py"
+"skills/twiggle/scripts/sync_verify.py" = "share/twiggle/scripts/sync_verify.py"
+"skills/twiggle/scripts/timings.py" = "share/twiggle/scripts/timings.py"
+"skills/twiggle/scripts/twiggle.py" = "share/twiggle/scripts/twiggle.py"
+"skills/twiggle/scripts/verification.py" = "share/twiggle/scripts/verification.py"
+"skills/twiggle/scripts/welcome.py" = "share/twiggle/scripts/welcome.py"

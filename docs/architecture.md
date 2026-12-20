@@ -164,7 +164,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [twiggle.py](../skills/twiggle/scripts/twiggle.py) | Command dispatch, base resolution, allocation, inspection, reporting, prewarm and command execution |
 | [cli_args.py](../skills/twiggle/scripts/cli_args.py) | Every command, option and help text of the command line |
 | [releasing.py](../skills/twiggle/scripts/releasing.py) | Release in steps (check and preserve, switch back, free the slot), automatic release, retirement and removal |
-| [private_state.py](../skills/twiggle/scripts/private_state.py) | Owner-only per-clone folders outside the checkout and `.git` for the MCP key, the npm snapshot and the approved `.env` list |
+| [private_state.py](../skills/twiggle/scripts/private_state.py) | Owner-only per-clone folders outside the checkout and `.git` for the MCP key, npm snapshot, sync records and approved `.env` list |
 | [safepath.py](../skills/twiggle/scripts/safepath.py) | Reaching files below a checkout through folder descriptors that refuse links, so an action happens in the folder that was checked: used to move `.env` backups and output archives and to copy dependency snapshots |
 | [outcome.py](../skills/twiggle/scripts/outcome.py) | The shared rule that a completed effect is reported before cleanup: `Cleanup` and `cleanup_warning`, and `Partial` errors that say what is already done |
 | [mcp_server.py](../skills/twiggle/scripts/mcp_server.py) | MCP stdio server: receipts, tool schemas, and holding, running and collecting chat commands |
@@ -192,6 +192,10 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [policy.py](../skills/twiggle/scripts/policy.py) | Runtime hints, recent demand, prewarm prediction and idle retirement |
 | [orchestration.py](../skills/twiggle/scripts/orchestration.py) | Local task classification, pressure signals and adaptive retention budgets |
 | [npm_deps.py](../skills/twiggle/scripts/npm_deps.py) | npm eligibility, effective configuration, script-free install and setup records |
+| [dependency_sync.py](../skills/twiggle/scripts/dependency_sync.py) | Sync preview, command lock, setup selection, verification and publication |
+| [sync_managers.py](../skills/twiggle/scripts/sync_managers.py) | Root eligibility, committed archives, supported toolchains and locked commands |
+| [sync_verify.py](../skills/twiggle/scripts/sync_verify.py) | Compare the selected graph and package inventory with the installation |
+| [sync_backup.py](../skills/twiggle/scripts/sync_backup.py) | Private installation records, rollback copies and interrupted transaction recovery |
 | [snapshots.py](../skills/twiggle/scripts/snapshots.py) | Publication, copying, link validation and metadata stamps |
 | [verification.py](../skills/twiggle/scripts/verification.py) | Disposable clone, patch validation and private warm dependencies |
 | [runtime.py](../skills/twiggle/scripts/runtime.py) | Live permit allocation, port discovery and launch compatibility |
@@ -251,6 +255,9 @@ $XDG_STATE_HOME/twiggle/          default ~/.local/state/twiggle, mode 0700
   npm-snapshots/<clone-id>/
     npm-snapshot.lock              exclusive publisher or concurrent readers
     npm-snapshot/                  compatibility marker and node_modules/
+  sync/<clone-id>/<slot-id>/<component>/
+    installation.json              last verified installation and toolchain
+    txn-<random>/                  journal.json, original/ and any incomplete/ tree
 ```
 
 `<clone-id>` is the first 32 hex digits of the SHA-256 of the clone's real
@@ -423,6 +430,25 @@ prove that the host retained the chat or enforced every callback. The
 retention separately by replacing a random marker between turns.
 
 ## Dependency preparation
+
+[`sync`](dependency-refresh.md) operates on one committed root ecosystem at
+a time. Preview uses recorded evidence and reads no manager output. Execution
+holds the workspace command lock, clears overlapping setup marks and saves a
+pending transition before inspecting the installation. Package managers run
+outside the registry writer lock. Exact reuse still requires verification.
+
+For changed inputs, a clean install moves the known old directory to private
+storage. An approved incremental update copies it first, using copy-on-write
+where available. Both keep the workspace path stable for virtual environment
+entry points. The manager must pass the graph check and the checkout and
+toolchain must remain unchanged before the registry publishes success.
+Guarded tests recheck the recorded tree, manager and local archives.
+
+An interrupted transition blocks checkout reuse and release. Recovery checks
+the original reservation and directory identities before moving any files.
+It retains identifiable incomplete output for inspection and restores the
+previous installation when possible. Restoring files leaves setup marks
+invalid until another verified sync. An ambiguous recovery stays pending.
 
 Discovery hashes the names, modes and Git object IDs of committed setup
 inputs. Working edits to those inputs invalidate preparation hints.

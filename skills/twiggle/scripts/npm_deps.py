@@ -85,7 +85,7 @@ def compatible(slot, modules, digest):
             and slot.get("npm_inode") == modules.stat().st_ino)
 
 
-def provision(home, slot, running, before, digest, share, before_install):
+def provision(home, slot, running, before, digest, share, before_install, *, quiet=False):
     """Caller holds an exclusive command lock and either a lease or a prewarm journal."""
     path = Path(slot["path"])
     modules = path / "node_modules"
@@ -103,7 +103,9 @@ def provision(home, slot, running, before, digest, share, before_install):
             if os.path.lexists(modules):
                 raise Refused("node_modules appeared during setup")
             # Keep the workspace locked if the supervising Python process is interrupted.
-            process = subprocess.run([*INSTALL, "--prefix", path], cwd=path, stdout=sys.stderr,
+            process = subprocess.run([*INSTALL, "--prefix", path], cwd=path,
+                                     stdout=subprocess.DEVNULL if quiet else sys.stderr,
+                                     stderr=subprocess.DEVNULL if quiet else None,
                                      pass_fds=(running.fileno(),), check=False)
             if process.returncode:
                 raise Refused("npm ci failed; no snapshot published")

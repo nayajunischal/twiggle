@@ -22,11 +22,44 @@ SESSION_VARS = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID",
                 # Set only by `twiggle mcp` for its own child commands: a private per-clone key.
                 "mcp": "TWIGGLE_MCP_IDENTITY"}
 WORK_HOSTS = (*HOSTS, "mcp")
-# Private values that `twiggle mcp` hands to its own CLI calls. They are taken
+# Private chat identities, launcher handles and MCP controls are taken
 # out of the environment once at startup, so project commands, Git hooks,
 # setup scripts and previews never inherit them.
-PRIVATE_VARS = ("TWIGGLE_MCP_IDENTITY", "TWIGGLE_MCP_LEASE", "TWIGGLE_MCP_HOLD")
+PRIVATE_VARS = {*SESSION_VARS.values(), "TWIGGLE_MCP_LEASE", "TWIGGLE_MCP_HOLD",
+                "TWIGGLE_SESSION", "TWIGGLE_ATTACHMENT", "TWIGGLE_CLI"}
+BASE_ENV = {"HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "TEMP", "TMP", "TERM",
+            "LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "TZ", "NO_COLOR",
+            "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+            "CLAUDE_CONFIG_DIR", "CODEX_HOME"}
 _private = {}
+
+
+def host_secret(name):
+    upper = name.upper()
+    return upper == "OPENCODE_CONFIG_CONTENT" or (
+        upper.startswith(("CLAUDE_", "CODEX_", "OPENCODE_", "OPENAI_", "ANTHROPIC_"))
+        and any(word in upper for word in ("TOKEN", "KEY", "SECRET", "AUTH", "PASSWORD", "CREDENTIAL"))
+    )
+
+
+def child_policy(*, restricted=False, extra=(), launching=False):
+    """Filter once before discovery, including children without an explicit env."""
+    if extra and not restricted:
+        raise Refused("--pass-env requires --restricted-env")
+    for name in extra:
+        if (not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name)
+                or name.upper().startswith("TWIGGLE_") or name in PRIVATE_VARS or host_secret(name)):
+            raise Refused("--pass-env expects a project variable name, without a value or host credentials")
+    allowed = BASE_ENV.union(extra)
+    host_env = {}
+    for name in list(os.environ):
+        if host_secret(name):
+            value = os.environ.pop(name)
+            if not restricted and launching:
+                host_env[name] = value
+        elif restricted and name not in allowed:
+            del os.environ[name]
+    return host_env
 
 
 def capture_private():
@@ -115,7 +148,7 @@ def configure(reg, on):
 def identity(host=None):
     """Only use one unambiguous, host-supplied chat ID. Never infer from cwd or PID."""
     sources = {name for name in SESSION_VARS.values() if session_value(name)}
-    if len(sources) != 1 or os.getenv("TWIGGLE_SESSION"):
+    if len(sources) != 1 or session_value("TWIGGLE_SESSION"):
         return None
     name = sources.pop()
     if host and SESSION_VARS[host] != name:
@@ -217,7 +250,7 @@ def resolve_chat(reg, name):
 def work(reg, args, acquire):
     if not enabled(reg):
         raise Refused("chat workspaces are off for this clone; the user can run twiggle enable")
-    if os.getenv("TWIGGLE_SESSION"):
+    if session_value("TWIGGLE_SESSION"):
         raise Refused("already launched by Twiggle; check the existing session")
     with reg.locked(read_only=True):
         if reg.root != reg.primary:
@@ -240,7 +273,7 @@ def work(reg, args, acquire):
 
 def recover(reg, branch, release):
     """Human fallback for an abandoned work reservation, including pre-binding versions."""
-    if (not sys.stdin.isatty() or not sys.stderr.isatty() or os.getenv("TWIGGLE_SESSION")
+    if (not sys.stdin.isatty() or not sys.stderr.isatty() or session_value("TWIGGLE_SESSION")
             or any(session_value(name) for name in SESSION_VARS.values())):
         raise Refused("recovery requires a separate interactive terminal outside the agent")
     if not shutil.which("lsof"):

@@ -24,7 +24,7 @@ def demonstrate(cli):
             return result.stdout.strip()
 
         def command(*args):
-            return json.loads(run(sys.executable, cli, *args))
+            return json.loads(run(sys.executable, "-EBS", cli, *args))
 
         def commit(path, message):
             run("git", "add", ".", cwd=path)

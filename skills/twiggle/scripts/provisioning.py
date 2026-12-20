@@ -73,6 +73,20 @@ def guard(args, slot, profile, env):
     if not keys and profile["detected"]:
         raise Refused("unsupported dependency roots; review project setup")
     evidence = components.evidence(slot, profile, components.contexts(env), keys)
+    for key in set(keys).intersection(evidence["matching_components"]):
+        mark = slot["components"][key]
+        if "sync_tree" in mark:
+            from discovery import digest
+            from sync_backup import stamp
+            from sync_managers import inputs, tool_evidence
+
+            current = stamp(Path(slot["path"]), key)
+            if not current or current["tree"] != mark["sync_tree"]:
+                raise Refused("dependencies changed after sync; review before testing")
+            name, summary = inputs(Path(slot["path"]), key)
+            if (name != mark["sync_manager"] or tool_evidence(name, env) != mark["sync_tools"]
+                    or digest(summary["sync_sources"]) != mark["sync_sources"]):
+                raise Refused("setup changed; sync again before testing")
     if args.prepare_part:
         part = args.prepare_part
         if evidence["components"][part] == "matched":

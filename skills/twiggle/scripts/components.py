@@ -55,7 +55,7 @@ def modified(profile, part):
     return any(affects(part, name) for name in edits) if part else bool(edits)
 
 
-def record(slot, profile, part=None, *, env=os.environ):
+def record(slot, profile, part=None, *, env=os.environ, sync=None):
     """Only called after a successful setup, under the workspace command lock."""
     fingerprints = profile["component_fingerprints"]
     context = contexts(env)
@@ -69,6 +69,8 @@ def record(slot, profile, part=None, *, env=os.environ):
         mark = {
             "fingerprint": fingerprints[key], "context": context[kind], "directory": directory,
         }
+        if sync:
+            mark.update(sync)
         if kind == "python":
             snapshot = python_env.snapshot(dependency_path(Path(slot["path"]), key))
             if not snapshot:

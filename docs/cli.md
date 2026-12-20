@@ -7,6 +7,46 @@ Use `twiggle --help` for all commands and `twiggle COMMAND --help` for
 individual options. The guide, `demo` and `setup` work outside a Git checkout.
 Use Git 2.35+, Python 3.9+, macOS or Linux.
 
+## Child environment
+
+`twiggle --version` prints the CLI version. Put global options before the
+command. For example:
+
+```sh
+twiggle --restricted-env --pass-env BUILD_TARGET run LEASE -- make test
+twiggle --restricted-env --pass-env UV_OFFLINE sync --needs python --dry-run --json LEASE
+twiggle --restricted-env mcp
+```
+
+By default, project variables such as `APP_TOKEN`, cloud keys, package
+registry credentials, SSH agent sockets and `DATABASE_URL` are inherited.
+Twiggle captures chat IDs, launcher tickets, attachment data and MCP control
+variables internally before Git discovery. It removes `OPENCODE_CONFIG_CONTENT`
+and names starting with `CLAUDE_`, `CODEX_`, `OPENCODE_`, `OPENAI_` or
+`ANTHROPIC_` containing `TOKEN`, `KEY`, `SECRET`, `AUTH`, `PASSWORD` or
+`CREDENTIAL` (case insensitive). In default mode only, an explicitly
+launched agent (`start` / `resume`) receives its own host settings for login.
+Claude also gets Anthropic settings, Codex gets OpenAI settings and OpenCode
+can use both providers.
+This name filter cannot identify every secret.
+
+`--restricted-env` limits inheritance for this invocation, including Git
+hooks, setup, package managers, launched hosts, MCP commands and previews:
+
+* `HOME PATH USER LOGNAME SHELL TMPDIR TEMP TMP TERM LANG LC_ALL LC_CTYPE LC_MESSAGES TZ NO_COLOR`
+* `XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME CLAUDE_CONFIG_DIR CODEX_HOME`
+* Existing project variables selected with repeated `--pass-env NAME`.
+  Supply names only. Private controls, `TWIGGLE_*` and filtered host
+  credentials are reserved. MCP clients cannot change the server's list.
+
+Use the same flags for setup, refresh, verification, tests and preview reuse.
+The clone's `align` policy and manager-specific checks still apply. Twiggle
+can add settings needed for the requested operation, such as service URLs,
+ports, setup policy and new agent tickets. A restricted launch may need a
+separate login. Use trusted absolute paths. Programs can still read files,
+Git config, credential helpers and shared services, and can print secrets
+into logs or MCP responses. See [security policy](../SECURITY.md).
+
 ## Interactive terminal
 
 `twiggle` or `twiggle -C "$repo"` shows a command picker in your shell.
@@ -57,15 +97,15 @@ Start it in the clone's primary checkout, after `twiggle enable`, and
 register it once per client:
 
 ```sh
-claude mcp add twiggle -- twiggle mcp
-codex mcp add twiggle -- twiggle mcp
+claude mcp add twiggle -- twiggle --restricted-env mcp
+codex mcp add twiggle -- twiggle --restricted-env mcp
 ```
 
 | Tool | Behavior |
 | --- | --- |
 | `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`) through the same path as `work`. Starts from local `HEAD` by default. Returns a `receipt`, plus `branch`, `path`, `id` and `base`. |
 | `twiggle_check` | Verify a reservation by `receipt`. |
-| `twiggle_run` | Run one argv command in the workspace. It is not parsed by a shell, but the program can itself be one (`sh -c …`), so treat it as running anything. Commands inherit the server's environment without the host's own credentials (`CLAUDE_CODE_`, `CODEX_` or `OPENCODE_` names containing `TOKEN`, `KEY`, `SECRET`, `AUTH`, `PASSWORD` or `CREDENTIAL`). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. If a process it started is still running afterwards, for example one that left the group, the result has `output_incomplete` and a `warning`, and the workspace stays busy until that process exits (see below). |
+| `twiggle_run` | Run arbitrary code in the workspace. The command is an argv array and can itself invoke a shell. The server sets the [child environment](#child-environment). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. If a process it started is still running afterwards, for example one that left the group, the result has `output_incomplete` and a `warning`, and the workspace stays busy until that process exits (see below). |
 | `twiggle_release` | Return a clean, idle workspace by `receipt`. Refusals leave it reserved. |
 | `twiggle_list` | MCP reservations in this clone, without receipts, plus pool and live capacity. |
 | `twiggle_status` / `twiggle_preflight` | Read-only reports, as `status --json` and `preflight --json`. |
@@ -721,13 +761,20 @@ release fails, the message says the command itself succeeded: retry only
 | --- | --- |
 | `twiggle sensitive list` | Show IDs, relative paths, originating branch and workspace, timestamps, file bytes and allocated bytes. IDs start with the task commit prefix. Check `review` for incomplete or changed entries excluded from totals. |
 | `twiggle sensitive restore ID` | Move one backup into a new private recovery folder and print its location. Never overwrite or populate a checkout. |
+| `twiggle sensitive export ID --recipient FINGERPRINT` | Have GnuPG encrypt a copy in a new owner-only `.gpg` file. Requires an independently verified full fingerprint of an encryption key already on your local keyring. |
 | `twiggle sensitive disable` | Stop future moves and retain existing backups. |
 | `twiggle sensitive delete ID --confirm ID` | Permanently delete **one** reviewed backup. Repeat the same full ID. |
 | `twiggle sensitive prune --older-than DAYS [--apply]` | Preview, then with `--apply` permanently delete, backups released more than DAYS (1–36500) days ago. Uses the release time recorded beside each backup: backups without one (made by older versions) and backups in `review` are never pruned. Each is checked again just before deletion, release time included; `skipped` names any that changed. `--apply` runs from the primary checkout. |
 
 Twiggle renames files under `~/.twiggle-backups/` into owner-only storage
-outside the project's worktrees. It uses file metadata, not contents.
-The files have mode `0600`; this is local storage, not encryption. `gc`
+outside the project's worktrees. Release uses file metadata only.
+The files are owner-only and **plaintext**. Use encrypted storage and
+exclude the folder from shared sync. Review the 30-day prune preview
+regularly. Only `export` passes the payload to GnuPG. It ignores `gpg.conf`,
+trusts the exact fingerprint supplied and retains the plaintext backup.
+Verify decryption in a private location before deleting any original. A lost
+private key can make encrypted exports unrecoverable. Manage exports yourself:
+they remain outside the inventory, including after `prune` or `disable`. `gc`
 doesn't remove backups; only `delete` and `prune --apply` do. Restored files leave the managed inventory.
 `delete` checks `--confirm` before it changes anything. Once a `restore`
 or `delete` has moved or removed the file, it reports that outcome,
@@ -830,11 +877,73 @@ it. Anything it could not remove is in `skipped`.
 ## Setup and verification
 
 ```text
+sync --needs node|python [--dry-run] [--incremental] [--json] LEASE
 deps LEASE [--strategy auto|snapshot]
 prewarm [--base REF] [--count N]
 run [--level test|preview|full] [--needs PARTS] [--prepare | --prepare-part PART | --live | --reuse-live | --patch FILE] [--services LIST] [--isolated] [--routes NAME --route-check FILE] [--wait SECONDS] [--priority LEVEL] [--orphan-grace SECONDS] [--release-on-success] LEASE -- PROGRAM [ARG ...]
 stop LEASE
 ```
+
+### Refresh a locked root after a pull
+
+Use `sync` in a trusted managed workspace when the project's approved setup
+matches the table below. It operates on the **current task commit**. It never
+pulls, switches branches or advances a reservation to the new `main`. After
+a pull, reserve a new task from the updated base as usual.
+
+```sh
+twiggle check "$lease"
+twiggle sync --needs node --dry-run --json "$lease"
+twiggle sync --needs node --json "$lease"
+twiggle run --level test --needs node "$lease" -- node --test
+```
+
+Run each step only after the preceding one succeeds. Substitute `python`
+and your project's `.venv/bin/python` test command for Python. Run sync
+once per root ecosystem. It needs committed setup inputs, one supported
+lockfile, an ignored root `node_modules/` or `.venv/`, and installed tools.
+Use absolute `PATH` entries so the calling shell and reserved checkout
+resolve the same package manager.
+Setup can download locked packages. Review unfamiliar projects first.
+
+| Lockfile | Supported setup |
+| --- | --- |
+| `package-lock.json` | The portable npm projects described below. Exact reuse, compatible snapshot restore or script-free `npm ci`. Never incremental. |
+| `pnpm-lock.yaml` | `packageManager` pinned to pnpm 10.27.0. Frozen install, isolated virtual store, no hoisting or scripts. Checks package links, versions and edges. |
+| `yarn.lock` | `packageManager` pinned to Yarn 4.17.1, `.yarnrc.yml` containing only `nodeLinker: node-modules`. Immutable install without builds. The install state lives inside `node_modules` for rollback. Existing external `.yarn/install-state.gz` requires review. |
+| `uv.lock` | uv 0.14.0, locked default groups, wheels only, project itself excluded. Checks `uv sync --check`, `uv pip check` and the selected graph against installed distributions. Legacy 0.12.15 requires `UV_OFFLINE=1` or `true` due to [a TLS advisory](https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62). |
+| `poetry.lock` | Poetry 2.4.3, project-local environment, default groups, binary packages, no project install or plugins. Checks the lock, installed versions and an empty second sync plan. |
+
+Workspaces, nested roots, custom installation locations, pnpm/Yarn peer
+or optional dependencies, and unknown existing trees require project-specific
+review. For other layouts, follow the project's approved `run --prepare-part`
+route below. That command's success alone doesn't grant `sync` ownership.
+Never remove an unfamiliar tree to make a check pass.
+
+* `--dry-run` reports `mode: preview`, `predicted_action`, `reason`,
+  `deferred_checks` and `verified: false`. It runs no manager and records no
+  setup. Even a `reuse` prediction needs verification.
+* Execution checks the old directory, toolchain and settings before choosing
+  a path. By default a changed trusted setup gets a clean locked install.
+  `--incremental` opts into a private backup followed by an in-place update
+  for eligible changed inputs. Use the same flag on the preview. A changed
+  toolchain or settings can still require a clean install. The CLI doesn't
+  select a strategy by package count or size; [benchmarks](../benchmarks/README.md#can-the-dependency-graph-predict-the-faster-setup)
+  found that similar-sized changes can favor different strategies.
+* Only `mode: execute` with exit zero and `verified: true` authorizes testing.
+  `action` is `reused`, `restored`, `refreshed` or `installed`. The package
+  count is the verified inventory, not a download count. `review`, `deferred`
+  and `failed` exit nonzero. A failed installation is never retried automatically.
+* Once locked, sync invalidates overlapping setup evidence. A failed refresh
+  restores the previous environment and leaves tests blocked until setup
+  succeeds. Review any `warning` for retained files. Recovery uses private
+  `$XDG_STATE_HOME/twiggle/sync/` (default `~/.local/state/twiggle/sync/`)
+  on the same filesystem as the workspace. After interruption, invoke sync
+  again for the same reservation and component. That invocation only recovers
+  and exits nonzero. Retry explicitly after reviewing the result. If recovery
+  cannot establish ownership, release and reuse stay blocked for inspection.
+
+### npm snapshots and other setup commands
 
 `deps` supports a single committed root npm package with a v2/v3 lockfile,
 ignored `node_modules`, no lifecycle hooks, workspaces or linked/local
@@ -859,8 +968,8 @@ install: names, inodes, sizes and change times, which cannot be set back.
 Only the build tools' own caches directly in it (`.cache`, `.vite`) may
 change. A workspace whose dependencies changed during a lease is skipped as
 `checkout needs review`; delete its `node_modules` and run
-`twiggle gc --remove ID` to retire it. This covers only what `deps`
-installed.
+`twiggle gc --remove ID` to retire it. Node installations recorded by
+`sync` also get an integrity check on reuse and before guarded tests.
 
 A `.venv` recorded by `run --prepare-part python` is checked the same way
 before reuse: every name, link target, inode, size and change time in it.

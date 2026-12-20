@@ -1,0 +1,127 @@
+name: Checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+    outputs:
+      artifact:
+        value: ${{ jobs.distribution.outputs.artifact }}
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check history and current source with Gitleaks 8.30.1
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o "$archive"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --log-opts="--all --full-history -m" .
+          "$RUNNER_TEMP/gitleaks" dir --redact .
+
+  source:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            python: '3.12'
+            uv_hash: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          - os: macos-15
+            python: '3.14'
+            uv_hash: 9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          checksum: ${{ matrix.uv_hash }}
+          require-checksums: true
+          enable-cache: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y lsof gnupg
+      - name: Audit the release build dependencies
+        if: runner.os == 'Linux'
+        run: uvx --from pip-audit==2.10.1 pip-audit --disable-pip --require-hashes -r .github/build.txt
+      - name: Set up test tools
+        shell: bash
+        run: |
+          uv tool install ruff==0.17.8
+          uv tool install poetry==2.4.3
+          echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
+          npm install --prefix "$RUNNER_TEMP/managers" --ignore-scripts --no-audit --no-fund npm@11.21.3 pnpm@10.27.0 @yarnpkg/cli-dist@4.17.1
+          echo "$RUNNER_TEMP/managers/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Require the full manager matrix
+        shell: bash
+        run: |
+          command -v lsof
+          command -v gpg
+          test "$(npm --version)" = 11.21.3
+          test "$(pnpm --version)" = 10.27.0
+          test "$(yarn --version)" = 4.17.1
+          poetry --version | grep -F '2.4.3'
+          uv --version | grep -F '0.14.0'
+          ./check --strict
+
+  distribution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          require-checksums: true
+          enable-cache: false
+      - name: Require a reviewed release commit and matching version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          test "$GITHUB_REF_NAME" = "v$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')"
+      - name: Build from the sdist and rehearse the wheel
+        run: |
+          uv build --python "$(command -v python)" --build-constraints .github/build.txt --require-hashes
+          python -EBS benchmarks/distribution.py dist
+          uvx --from twine==7.0.0 twine check --strict dist/*
+          sha256sum dist/* >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: distributions
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7

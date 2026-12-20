@@ -1,0 +1,17 @@
+#!/bin/sh
+# pipx and uv tool expose the installed command through a symlink.
+set -eu
+script=$0
+while [ -L "$script" ]; do
+    link=$(/usr/bin/readlink "$script")
+    case "$link" in
+        /*) script=$link ;;
+        *) script=${script%/*}/$link ;;
+    esac
+done
+bin=${script%/*}
+python=$bin/python3
+if [ ! -x "$python" ]; then
+    python=python3
+fi
+exec "$python" -EBS "$bin/../share/twiggle/scripts/twiggle.py" "$@"

@@ -47,6 +47,145 @@ of six writers, two managed previews and one independent server. All 294
 commits survived and all eight slots returned. See [measured latency,
 pressure and shutdown](../docs/pilot.md#eight-hour-result).
 
+## Locked dependency refresh
+
+Run `python3 -EBS benchmarks/sync.py pnpm uv yarn poetry` with the
+[supported tools](../docs/cli.md#refresh-a-locked-root-after-a-pull).
+The benchmark warms two disposable worktrees, then alternates the order
+of a clean locked installation and `sync --incremental` for the same change.
+Each worktree has 53 packages. One is added, one removed and one changes
+version. Both paths check the installed inventory and Git status.
+
+Median wall time on macOS over three pairs, including the private backup,
+manager and verification steps, using only local tarballs and wheels:
+
+| Tool | Clean | Incremental | Median changed file bytes, clean / incremental |
+| --- | ---: | ---: | ---: |
+| pnpm 10.27.0 | 1.567 s | 1.526 s | 6,578,889 / 23,099 |
+| uv 0.12.15 | 0.800 s | 0.788 s | 6,653,160 / 2,182 |
+| Yarn 4.17.1 | 1.318 s | 1.321 s | 6,599,926 / 44,150 |
+| Poetry 2.4.3 | 6.309 s | 5.245 s | 12,844,905 / 3,659,045 |
+
+The byte counts sum regular files with a new path, inode, size or change
+time in the resulting installation. Each path also held the old environment
+for recovery (6.6–16.5 MB logical size). Copy-on-write, caches and compression
+affect physical disk writes. The benchmark doesn't measure those or network
+traffic. These small synthetic projects showed little consistent time savings
+outside Poetry. In-place refresh remains opt-in.
+
+### Replay public lockfile updates
+
+* `flask`: [Pallets Flask dependency update](https://github.com/pallets/flask/commit/ff6fa22f4d961a28567db11430208b964620f511).
+  The lock changes version selections for 31 names across all platforms and groups.
+* `fastapi`: [Astral's uv Docker example](https://github.com/astral-sh/uv-docker-example/commit/694c26ad90e4cee1d42f4575dc850a4ae056828b).
+  The smaller lock change adds three names and updates FastAPI, Starlette and
+  python-dotenv. FastAPI's own repository needs a source build for `jieba`,
+  which the wheel-only policy excludes.
+* `commander`: [Commander.js dependency update](https://github.com/tj/commander.js/commit/84effd133d1b08b9d5af36545d7a0175ddb37f25).
+  npm must skip both stale slots and install into fresh worktrees even with
+  `--incremental`. This case checks the fallback and exact reuse.
+
+`python3 -EBS benchmarks/sync_replay.py flask fastapi commander --rounds 3 --report /path/to/results.json`
+requires Python 3.11+ for the runner, a local Python 3.13 interpreter for the
+uv environments, Git, curl, uv 0.12.15, Node and npm. Use an unused output
+path. The script downloads the root manifest and lockfile for each commit
+and its parent, verifies their pinned digests, and warms a temporary package
+cache. It disables install scripts and source builds. All measured commands
+use the package managers' offline modes.
+
+Each round prepares two disposable worktrees at the parent revision, releases
+them, commits the updated inputs to the fixture's `main`, then requests two
+new tasks. The candidate uses `--incremental`; its independent reference uses
+the default locked setup. Their order alternates. Both must verify, leave Git
+clean and pass the guarded command check. An immediate repeat must report
+`reused` without rewriting dependency files. The timer covers the complete
+sync invocation, including backup, verification and cleanup. Acquisition,
+release and independent file comparisons are outside it.
+
+The comparison hashes `node_modules` or Python `site-packages` and compares
+link targets. Python bytecode, `RECORD` and `uv_cache.json` are excluded because
+installation paths and metadata can differ. The fixture runs no upstream
+application code or test suites. It exercises the root dependency inputs
+in isolation; a full checkout may also have nested projects or custom settings.
+
+**[macOS results](sync-replay-macos.json)** — three pairs per update, uv
+0.12.15 with Python 3.13 and npm 11.21.3. All nine comparisons passed.
+Numbers are medians. The last column shows sampled disk writes in MiB.
+
+| Project | Installed packages | Clean | With `--incremental` | Exact reuse | Writes: clean / candidate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flask | 46 | 7.882 s | 9.251 s | 0.829 s | 197.18 / 187.84 |
+| Astral FastAPI example | 42 | 1.376 s | 0.976 s | 0.560 s | 63.40 / 2.05 |
+| Commander.js | 215 | 2.408 s | 2.409 s (clean fallback) | 1.480 s | 103.51 / 103.39 |
+
+The smaller uv update changed 1.58 MiB of installed files and saved 29% of
+elapsed time. Flask's update changed 166.41 MiB out of 174.08 MiB and took
+17% longer than a clean setup. Both uv paths kept the old tree for recovery:
+58.53 MiB for the example and 195.58 MiB for Flask, measured as logical file
+sizes. APFS can share physical storage. The macOS sampler reads descendant
+process I/O counters every 10 ms. It can miss short processes and final
+writes, so these are estimates. Package downloads were disabled during
+timing; network traffic was not independently metered.
+
+Exact reuse changed zero dependency files in every round. Keep in-place
+refresh opt-in: the two uv updates favored different strategies, and npm
+only exercised the fallback. These results don't establish a threshold for
+automatic selection or measure pnpm, Yarn or Poetry on upstream projects.
+
+### Can the dependency graph predict the faster setup?
+
+**Keep `--incremental` opt-in.** The same cutoff missed two Werkzeug
+updates by more than three seconds each. Flask favored clean setup at 47%
+changed packages, while Werkzeug favored refresh at 51%. Moving the cutoff
+alone cannot separate those cases.
+
+The benchmark's `--predict` option scores two independent rules for uv.
+Both choose refresh at or below one third and clean above it. Before either
+install, the runner asks `uv sync --locked --dry-run` for the active changes
+on the parent environment, using the new inputs and the usual wheel-only
+flags. This is separate from `twiggle sync --dry-run`, which runs no manager.
+
+* **Package count:** unique added, removed or replaced names divided by the
+  union of old and new names. An upgrade counts once. This includes transitive
+  packages selected for the interpreter and default groups.
+* **Installed bytes:** share of the old distributions' recorded file sizes
+  belonging to removed or replaced packages. New packages have no old size.
+  This uses wheel `RECORD` sizes, without opening the files they name.
+
+Three offline pairs per update on macOS arm64, uv 0.12.15 and Python 3.13.
+The last two columns show median sync time in seconds before planning.
+Every pair matched the independent clean installation. Jinja changed its
+inputs without changing any selected packages.
+
+| Update | Changed names | Old bytes affected | Clean | Refresh |
+| --- | ---: | ---: | ---: | ---: |
+| [Jinja](https://github.com/pallets/jinja/commit/9508c57faa) | 0/34 | 0% | 6.709 | 2.144 |
+| [Astral example: Pygments](https://github.com/astral-sh/uv-docker-example/commit/ba08cd65bf) | 1/39 | 7.3% | 1.359 | 1.212 |
+| [MarkupSafe](https://github.com/pallets/markupsafe/commit/4e111271b1) | 9/33 | 81.5% | 7.781 | 4.236 |
+| [Werkzeug](https://github.com/pallets/werkzeug/commit/009eb52426) | 13/39 | 38.8% | 8.003 | 2.777 |
+| [Werkzeug: watchdog](https://github.com/pallets/werkzeug/commit/143dae88a4) | 17/39 | 74.3% | 7.912 | 4.364 |
+| [Flask: dev](https://github.com/pallets/flask/commit/954f5684e4) | 21/45 | 95.3% | 7.666 | 9.030 |
+| [Werkzeug: dev](https://github.com/pallets/werkzeug/commit/4179e9ec57) | 20/39 | 83.2% | 8.756 | 4.680 |
+| [MarkupSafe: broad update](https://github.com/pallets/markupsafe/commit/f02a96e52e) | 31/34 | 99.9% | 7.681 | 9.113 |
+
+The package rule chose the faster path for 6/8 updates (18/24 pairs);
+the byte rule for 4/8 (12/24). Median planning costs were 26 ms and 35 ms.
+Adding each prediction's cost to the selected run, then summing the eight
+per-update medians, gives **42.59 s by count** and **51.43 s by bytes**.
+The same sum was **37.56 s always refreshing** and **55.87 s always clean**.
+These estimates reuse the measured paths. The CLI never selects by threshold.
+The sample is small, uses warm caches and includes several related projects.
+It doesn't justify a default for other projects, platforms or managers.
+
+Reproduce the [first five updates](sync-selection-macos.json) and the
+[three follow-ups](sync-selection-midrange-macos.json) chosen to cover the gap
+between 33% and 91% changed names. Both runs used the same cutoff:
+
+```sh
+python3 -EBS benchmarks/sync_replay.py --predict jinja pygments markupsafe werkzeug markupsafe-wide --report first.json
+python3 -EBS benchmarks/sync_replay.py --predict werkzeug-watchdog flask-dev werkzeug-dev --report midrange.json
+```
+
 ## Linux source-only control
 
 The first Linux reports ran the [source-only control](../docs/pilot.md#guarded-comparison-and-source-only-control)

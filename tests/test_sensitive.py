@@ -3,9 +3,12 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, redirect_stderr
@@ -34,6 +37,38 @@ class SensitiveCase(RepoCase):
 
 
 class SensitiveRelease(SensitiveCase):
+
+    @unittest.skipUnless(shutil.which("gpg"), "encrypted export requires GnuPG")
+    def test_encrypted_export_requires_full_local_fingerprint_and_preserves_original(self):
+        with tempfile.TemporaryDirectory() as keys:
+            self.env["GNUPGHOME"] = keys
+
+            def gpg(*args):
+                return subprocess.check_output(["gpg", "--no-options", "--batch", *args], env=self.env,
+                                               stderr=subprocess.DEVNULL, timeout=30)
+
+            self.cli("sensitive", "set", "app/config/.env")
+            task = self.acquire("export")
+            source = Path(task["path"]) / "app/config/.env"
+            source.parent.mkdir(parents=True)
+            source.write_bytes(b"private fixture\n")
+            backup = self.cli("release", task["lease"])["sensitive_backups"][0]
+            args = ("sensitive", "export", backup, "--recipient")
+            self.cli(*args, "short", error="full verified")
+            self.cli(*args, "1" * 40, error="GPG export failed")
+            self.assertFalse(list(self.store.glob("export-*")))
+            gpg("--pinentry-mode", "loopback", "--passphrase", "", "--quick-gen-key",
+                "Fixture <fixture@example.org>", "rsa2048", "encr", "1d")
+            fingerprint = next(row.split(":")[9] for row in gpg("--with-colons", "--list-keys").decode().splitlines()
+                               if row.startswith("fpr:"))
+            result = self.cli(*args, fingerprint)
+            self.assertTrue(result["plaintext_retained"])
+            output = Path(result["path"])
+            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn(b"private fixture", output.read_bytes())
+            restored = Path(self.cli("sensitive", "restore", backup)["path"])
+            self.assertEqual(restored.parent.parent.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(gpg("--decrypt", output), restored.read_bytes())
 
     def test_two_existing_chat_tasks_back_up_independently_and_reuse_clean_slots(self):
         for key in ("TWIGGLE_SESSION", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID"):

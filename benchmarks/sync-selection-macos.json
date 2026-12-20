@@ -1,0 +1,730 @@
+{
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "results": [
+    {
+      "repo": "pallets/jinja",
+      "parent": "49c48a0b313eca05a5547b2a0c821c0c5c5166fe",
+      "update": "9508c57faabb5c1d799bb5f67732048bed5602bb",
+      "manager": "uv",
+      "version": "uv 0.12.15 (Homebrew 2026-09-15 aarch64-apple-darwin)",
+      "median_seconds": {
+        "candidate": 2.144,
+        "clean": 6.709,
+        "reuse": 0.766,
+        "packages": 2.164426,
+        "bytes": 2.172115
+      },
+      "samples": [
+        {
+          "predictions": {
+            "packages": {
+              "changed": 0,
+              "total": 34,
+              "choice": "candidate",
+              "planning_seconds": 0.020828
+            },
+            "bytes": {
+              "changed": 0,
+              "total": 138293774,
+              "choice": "candidate",
+              "planning_seconds": 0.028909
+            }
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 2.259,
+            "packages": 34,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 139151948,
+            "sampled_disk_write_bytes": 36864,
+            "sampled_logical_write_bytes": 10076160
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 6.932,
+            "packages": 34,
+            "changed_bytes": 139151948,
+            "backup_logical_bytes": 139151948,
+            "sampled_disk_write_bytes": 159952896,
+            "sampled_logical_write_bytes": 247934976
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.766,
+            "packages": 34,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 24576,
+            "sampled_logical_write_bytes": 90112
+          }
+        },
+        {
+          "predictions": {
+            "packages": {
+              "changed": 0,
+              "total": 34,
+              "choice": "candidate",
+              "planning_seconds": 0.020426
+            },
+            "bytes": {
+              "changed": 0,
+              "total": 138293774,
+              "choice": "candidate",
+              "planning_seconds": 0.028115
+            }
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 6.682,
+            "packages": 34,
+            "changed_bytes": 139151948,
+            "backup_logical_bytes": 139151948,
+            "sampled_disk_write_bytes": 158662656,
+            "sampled_logical_write_bytes": 245096448
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 2.144,
+            "packages": 34,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 139151948,
+            "sampled_disk_write_bytes": 36864,
+            "sampled_logical_write_bytes": 9060352
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.755,
+            "packages": 34,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 24576,
+            "sampled_logical_write_bytes": 106496
+          }
+        },
+        {
+          "predictions": {
+            "packages": {
+              "changed": 0,
+              "total": 34,
+              "choice": "candidate",
+              "planning_seconds": 0.021232
+            },
+            "bytes": {
+              "changed": 0,
+              "total": 138293774,
+              "choice": "candidate",
+              "planning_seconds": 0.029619
+            }
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 2.129,
+            "packages": 34,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 139151948,
+            "sampled_disk_write_bytes": 36864,
+            "sampled_logical_write_bytes": 8486912
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 6.709,
+            "packages": 34,
+            "changed_bytes": 139151948,
+            "backup_logical_bytes": 139151948,
+            "sampled_disk_write_bytes": 159952896,
+            "sampled_logical_write_bytes": 249802752
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.801,
+            "packages": 34,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 24576,
+            "sampled_logical_write_bytes": 139264
+          }
+        }
+      ]
+    },
+    {
+      "repo": "astral-sh/uv-docker-example",
+      "parent": "51239116299d7d70ee0c065ce4f889e98683d557",
+      "update": "ba08cd65bf32e1c01920df67375746adb833b822",
+      "manager": "uv",
+      "version": "uv 0.12.15 (Homebrew 2026-09-15 aarch64-apple-darwin)",
+      "median_seconds": {
+        "candidate": 1.212,
+        "clean": 1.359,
+        "reuse": 0.565,
+        "packages": 1.241843,
+        "bytes": 1.249474
+      },
+      "samples": [
+        {
+          "predictions": {
+            "packages": {
+              "changed": 1,
+              "total": 39,
+              "choice": "candidate",
+              "planning_seconds": 0.026134
+            },
+            "bytes": {
+              "changed": 4467275,
+              "total": 61063359,
+              "choice": "candidate",
+              "planning_seconds": 0.031839
+            }
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 1.275,
+            "packages": 39,
+            "changed_bytes": 4621878,
+            "backup_logical_bytes": 61247532,
+            "sampled_disk_write_bytes": 5316608,
+            "sampled_logical_write_bytes": 11845632
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 1.359,
+            "packages": 39,
+            "changed_bytes": 61373383,
+            "backup_logical_bytes": 61247532,
+            "sampled_disk_write_bytes": 65642496,
+            "sampled_logical_write_bytes": 84971520
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.558,
+            "packages": 39,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 24576,
+            "sampled_logical_write_bytes": 90112
+          }
+        },
+        {
+          "predictions": {
+            "packages": {
+              "changed": 1,
+              "total": 39,
+              "choice": "candidate",
+              "planning_seconds": 0.029045
+            },
+            "bytes": {
+              "changed": 4467275,
+              "total": 61063359,
+              "choice": "candidate",
+              "planning_seconds": 0.037076
+            }
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 1.401,
+            "packages": 39,
+            "changed_bytes": 61373383,
+            "backup_logical_bytes": 61247532,
+            "sampled_disk_write_bytes": 65630208,
+            "sampled_logical_write_bytes": 85983232
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 1.18,
+            "packages": 39,
+            "changed_bytes": 4621878,
+            "backup_logical_bytes": 61247532,
+            "sampled_disk_write_bytes": 5152768,
+            "sampled_logical_write_bytes": 10534912
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.565,
+            "packages": 39,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 24576,
+            "sampled_logical_write_bytes": 86016
+          }
+        },
+        {
+          "predictions": {
+            "packages": {
+              "changed": 1,
+              "total": 39,
+              "choice": "candidate",
+              "planning_seconds": 0.029843
+            },
+            "bytes": {
+              "changed": 4467275,
+              "total": 61063359,
+              "choice": "candidate",
+              "planning_seconds": 0.037474
+            }
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 1.212,
+            "packages": 39,
+            "changed_bytes": 4621878,
+            "backup_logical_bytes": 61247532,
+            "sampled_disk_write_bytes": 5201920,
+            "sampled_logical_write_bytes": 11096064
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 1.343,
+            "packages": 39,
+            "changed_bytes": 61373383,
+            "backup_logical_bytes": 61247532,
+            "sampled_disk_write_bytes": 65679360,
+            "sampled_logical_write_bytes": 85356544
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.576,
+            "packages": 39,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 12288,
+            "sampled_logical_write_bytes": 53248
+          }
+        }
+      ]
+    },
+    {
+      "repo": "pallets/markupsafe",
+      "parent": "63b9aa8e32598ecf32a9738bae2c13951c3e159b",
+      "update": "4e111271b1494995708a9e878a10829b5e10c7ba",
+      "manager": "uv",
+      "version": "uv 0.12.15 (Homebrew 2026-09-15 aarch64-apple-darwin)",
+      "median_seconds": {
+        "candidate": 4.236,
+        "clean": 7.781,
+        "reuse": 0.822,
+        "packages": 4.259753,
+        "bytes": 7.813347
+      },
+      "samples": [
+        {
+          "predictions": {
+            "packages": {
+              "changed": 9,
+              "total": 33,
+              "choice": "candidate",
+              "planning_seconds": 0.023753
+            },
+            "bytes": {
+              "changed": 133386905,
+              "total": 163658480,
+              "choice": "clean",
+              "planning_seconds": 0.032347
+            }
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 4.236,
+            "packages": 33,
+            "changed_bytes": 132676494,
+            "backup_logical_bytes": 164659513,
+            "sampled_disk_write_bytes": 97226752,
+            "sampled_logical_write_bytes": 135802880
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 7.781,
+            "packages": 33,
+            "changed_bytes": 163782638,
+            "backup_logical_bytes": 164659513,
+            "sampled_disk_write_bytes": 186818560,
+            "sampled_logical_write_bytes": 287051776
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.822,
+            "packages": 33,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 16384,
+            "sampled_logical_write_bytes": 86016
+          }
+        },
+        {
+          "predictions": {
+            "packages": {
+              "changed": 9,
+              "total": 33,
+              "choice": "candidate",
+              "planning_seconds": 0.022815
+            },
+            "bytes": {
+              "changed": 133386905,
+              "total": 163658480,
+              "choice": "clean",
+              "planning_seconds": 0.031355
+            }
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 7.649,
+            "packages": 33,
+            "changed_bytes": 163782638,
+            "backup_logical_bytes": 164659513,
+            "sampled_disk_write_bytes": 187600896,
+            "sampled_logical_write_bytes": 289718272
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 4.016,
+            "packages": 33,
+            "changed_bytes": 132676494,
+            "backup_logical_bytes": 164659513,
+            "sampled_disk_write_bytes": 114003968,
+            "sampled_logical_write_bytes": 159244288
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.815,
+            "packages": 33,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 24576,
+            "sampled_logical_write_bytes": 188416
+          }
+        },
+        {
+          "predictions": {
+            "packages": {
+              "changed": 9,
+              "total": 33,
+              "choice": "candidate",
+              "planning_seconds": 0.022876
+            },
+            "bytes": {
+              "changed": 133386905,
+              "total": 163658480,
+              "choice": "clean",
+              "planning_seconds": 0.031681
+            }
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 4.252,
+            "packages": 33,
+            "changed_bytes": 132676494,
+            "backup_logical_bytes": 164659513,
+            "sampled_disk_write_bytes": 108761088,
+            "sampled_logical_write_bytes": 153673728
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 8.036,
+            "packages": 33,
+            "changed_bytes": 163782638,
+            "backup_logical_bytes": 164659513,
+            "sampled_disk_write_bytes": 186863616,
+            "sampled_logical_write_bytes": 288690176
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.855,
+            "packages": 33,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 12288,
+            "sampled_logical_write_bytes": 61440
+          }
+        }
+      ]
+    },
+    {
+      "repo": "pallets/werkzeug",
+      "parent": "ef9c58f4ec28d43505da989fb6867af675930b41",
+      "update": "009eb5242652216fcdbe3e20eca08c7c0ce6c5da",
+      "manager": "uv",
+      "version": "uv 0.12.15 (Homebrew 2026-09-15 aarch64-apple-darwin)",
+      "median_seconds": {
+        "candidate": 2.777,
+        "clean": 8.003,
+        "reuse": 0.836,
+        "packages": 2.802445,
+        "bytes": 8.039416
+      },
+      "samples": [
+        {
+          "predictions": {
+            "packages": {
+              "changed": 13,
+              "total": 39,
+              "choice": "candidate",
+              "planning_seconds": 0.024267
+            },
+            "bytes": {
+              "changed": 65518664,
+              "total": 168834855,
+              "choice": "clean",
+              "planning_seconds": 0.033904
+            }
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 2.777,
+            "packages": 39,
+            "changed_bytes": 65085601,
+            "backup_logical_bytes": 169857463,
+            "sampled_disk_write_bytes": 66117632,
+            "sampled_logical_write_bytes": 87818240
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 8.117,
+            "packages": 39,
+            "changed_bytes": 169385776,
+            "backup_logical_bytes": 169857463,
+            "sampled_disk_write_bytes": 193081344,
+            "sampled_logical_write_bytes": 296194048
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.836,
+            "packages": 39,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 24576,
+            "sampled_logical_write_bytes": 102400
+          }
+        },
+        {
+          "predictions": {
+            "packages": {
+              "changed": 13,
+              "total": 39,
+              "choice": "candidate",
+              "planning_seconds": 0.026445
+            },
+            "bytes": {
+              "changed": 65518664,
+              "total": 168834855,
+              "choice": "clean",
+              "planning_seconds": 0.036416
+            }
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 8.003,
+            "packages": 39,
+            "changed_bytes": 169385776,
+            "backup_logical_bytes": 169857463,
+            "sampled_disk_write_bytes": 193089536,
+            "sampled_logical_write_bytes": 298414080
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 2.776,
+            "packages": 39,
+            "changed_bytes": 65085601,
+            "backup_logical_bytes": 169857463,
+            "sampled_disk_write_bytes": 66076672,
+            "sampled_logical_write_bytes": 89124864
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.835,
+            "packages": 39,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 12288,
+            "sampled_logical_write_bytes": 65536
+          }
+        },
+        {
+          "predictions": {
+            "packages": {
+              "changed": 13,
+              "total": 39,
+              "choice": "candidate",
+              "planning_seconds": 0.024634
+            },
+            "bytes": {
+              "changed": 65518664,
+              "total": 168834855,
+              "choice": "clean",
+              "planning_seconds": 0.033645
+            }
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 2.908,
+            "packages": 39,
+            "changed_bytes": 65085601,
+            "backup_logical_bytes": 169857463,
+            "sampled_disk_write_bytes": 66117632,
+            "sampled_logical_write_bytes": 87330816
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 7.725,
+            "packages": 39,
+            "changed_bytes": 169385776,
+            "backup_logical_bytes": 169857463,
+            "sampled_disk_write_bytes": 192319488,
+            "sampled_logical_write_bytes": 296267776
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.846,
+            "packages": 39,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 24576,
+            "sampled_logical_write_bytes": 90112
+          }
+        }
+      ]
+    },
+    {
+      "repo": "pallets/markupsafe",
+      "parent": "c392c4e0187aa6ffcd2a2f9b53c56cf429391fd1",
+      "update": "f02a96e52e46dae4441e5c286126b1f4c61e4d69",
+      "manager": "uv",
+      "version": "uv 0.12.15 (Homebrew 2026-09-15 aarch64-apple-darwin)",
+      "median_seconds": {
+        "candidate": 9.113,
+        "clean": 7.681,
+        "reuse": 0.832,
+        "packages": 7.708738,
+        "bytes": 7.716458
+      },
+      "samples": [
+        {
+          "predictions": {
+            "packages": {
+              "changed": 31,
+              "total": 34,
+              "choice": "clean",
+              "planning_seconds": 0.027899
+            },
+            "bytes": {
+              "changed": 163902277,
+              "total": 164053488,
+              "choice": "clean",
+              "planning_seconds": 0.03584
+            }
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 9.4,
+            "packages": 33,
+            "changed_bytes": 164469269,
+            "backup_logical_bytes": 164958753,
+            "sampled_disk_write_bytes": 187359232,
+            "sampled_logical_write_bytes": 296259584
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 7.635,
+            "packages": 33,
+            "changed_bytes": 164659513,
+            "backup_logical_bytes": 164958753,
+            "sampled_disk_write_bytes": 187744256,
+            "sampled_logical_write_bytes": 289300480
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.832,
+            "packages": 33,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 24576,
+            "sampled_logical_write_bytes": 114688
+          }
+        },
+        {
+          "predictions": {
+            "packages": {
+              "changed": 31,
+              "total": 34,
+              "choice": "clean",
+              "planning_seconds": 0.029366
+            },
+            "bytes": {
+              "changed": 163902277,
+              "total": 164053488,
+              "choice": "clean",
+              "planning_seconds": 0.037343
+            }
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 8.099,
+            "packages": 33,
+            "changed_bytes": 164659513,
+            "backup_logical_bytes": 164958753,
+            "sampled_disk_write_bytes": 187699200,
+            "sampled_logical_write_bytes": 289394688
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 8.562,
+            "packages": 33,
+            "changed_bytes": 164469269,
+            "backup_logical_bytes": 164958753,
+            "sampled_disk_write_bytes": 187404288,
+            "sampled_logical_write_bytes": 299298816
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.801,
+            "packages": 33,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 24576,
+            "sampled_logical_write_bytes": 86016
+          }
+        },
+        {
+          "predictions": {
+            "packages": {
+              "changed": 31,
+              "total": 34,
+              "choice": "clean",
+              "planning_seconds": 0.027738
+            },
+            "bytes": {
+              "changed": 163902277,
+              "total": 164053488,
+              "choice": "clean",
+              "planning_seconds": 0.035458
+            }
+          },
+          "candidate": {
+            "action": "refreshed",
+            "seconds": 9.113,
+            "packages": 33,
+            "changed_bytes": 164469269,
+            "backup_logical_bytes": 164958753,
+            "sampled_disk_write_bytes": 187387904,
+            "sampled_logical_write_bytes": 295079936
+          },
+          "clean": {
+            "action": "installed",
+            "seconds": 7.681,
+            "packages": 33,
+            "changed_bytes": 164659513,
+            "backup_logical_bytes": 164958753,
+            "sampled_disk_write_bytes": 187744256,
+            "sampled_logical_write_bytes": 289558528
+          },
+          "reuse": {
+            "action": "reused",
+            "seconds": 0.842,
+            "packages": 33,
+            "changed_bytes": 0,
+            "backup_logical_bytes": 0,
+            "sampled_disk_write_bytes": 16384,
+            "sampled_logical_write_bytes": 69632
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -49,6 +49,15 @@ class Agents(RepoCase):
             self.fail(proc.stderr.read())
         return json.loads(line)
 
+    def test_only_requested_host_receives_login_and_restricted_mode_drops_it(self):
+        self.env.update(OPENAI_API_KEY="fixture", ANTHROPIC_API_KEY="fixture")
+        host = self.bin / "codex"
+        host.write_text('#!/bin/sh\nprintf \'["%s","%s"]\\n\' "$OPENAI_API_KEY" "$ANTHROPIC_API_KEY"\n')
+        ticket = self.cli("start", "codex", "auth", "--reserve-only")["session"]
+        self.assertEqual(self.cli("resume", ticket), ["fixture", ""])
+        self.assertEqual(self.cli("--restricted-env", "resume", ticket), ["", ""])
+        self.cli("release", ticket)
+
     def test_five_simultaneous_writers_and_desktop_handoff(self):
         (self.repo / "README").write_text("private notes")
         hosts = ("claude", "codex", "opencode", "codex-app", "claude")

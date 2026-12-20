@@ -1,7 +1,6 @@
 """Opt-in host callbacks. Verify a launch, never infer release from a host event."""
 
 import json
-import os
 import re
 import shlex
 import sys
@@ -9,6 +8,7 @@ import time
 from pathlib import Path
 
 from discovery import Refused
+from integration import capture_private, child_policy, session_value
 from registry import Registry, Sealed
 
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "Interrupt", "SessionEnd")
@@ -29,7 +29,7 @@ def configure(host, env):
         env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
         # The shared server may have another launcher environment.
         return ["--standalone"]
-    command = shlex.join([sys.executable, str(SCRIPT), host])
+    command = shlex.join([sys.executable, "-EBS", str(SCRIPT), host])
     handler = {"type": "command", "command": command, "timeout": 3}
     if host == "claude":
         hooks = {name: [{"hooks": [handler]}] for name in EVENTS}
@@ -56,8 +56,8 @@ def observe(host, payload):
         raise Refused("invalid event or host session")
     if not isinstance(directory, str) or not Path(directory).is_absolute():
         raise Refused("missing event directory")
-    ticket = os.environ.get("TWIGGLE_SESSION")
-    nonce = os.environ.get("TWIGGLE_ATTACHMENT")
+    ticket = session_value("TWIGGLE_SESSION")
+    nonce = session_value("TWIGGLE_ATTACHMENT")
     if not ticket or not nonce:
         raise Refused("missing attachment")
     reg = Registry(directory)
@@ -92,6 +92,8 @@ def main():
     # Both command hook protocols understand exit 2 for prompt/tool rejection.
     # SessionStart and shutdown events are advisory in the host.
     try:
+        capture_private()
+        child_policy()
         observe(sys.argv[1], json.load(sys.stdin))
     except (Refused, ValueError, OSError, KeyError, IndexError):
         print("Twiggle could not verify this session and worktree. Stop and check the lease.",
