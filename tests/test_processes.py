@@ -210,8 +210,8 @@ class ProcListenerScan(unittest.TestCase):
             server.bind(("127.0.0.1", 0))
             server.listen()
             port = server.getsockname()[1]
-            fast = self.processes.proc_listeners()
-            if fast is None:
+            sockets, dirs, complete = self.processes.proc_scan()
+            if not complete:
                 # Some hosts run an uninspectable process (for example a container's
                 # init) beside a listener with no visible owner. Compare this
                 # process alone; listeners() then falls back to lsof as a whole.
@@ -219,7 +219,8 @@ class ProcListenerScan(unittest.TestCase):
                 real = os.listdir
                 with patch.object(self.processes.os, "listdir", side_effect=lambda path: (
                         [str(os.getpid())] if str(path) == "/proc" else real(path))):
-                    fast = self.processes.proc_listeners()
+                    sockets, dirs, complete = self.processes.proc_scan()
+            self.assertTrue(complete)
             env = dict(os.environ)
             os.environ["TWIGGLE_LISTENER_SCAN"] = "lsof"
             try:
@@ -227,9 +228,9 @@ class ProcListenerScan(unittest.TestCase):
             finally:
                 os.environ.clear()
                 os.environ.update(env)
-        self.assertIn(("127.0.0.1", port), fast[0][os.getpid()])
-        self.assertEqual(fast[0][os.getpid()], slow[0][os.getpid()])
-        self.assertEqual(fast[1][os.getpid()], slow[1][os.getpid()])
+        self.assertIn(("127.0.0.1", port), sockets[os.getpid()])
+        self.assertEqual(sockets[os.getpid()], slow[0][os.getpid()])
+        self.assertEqual(dirs[os.getpid()], slow[1][os.getpid()])
 
     @unittest.skipUnless(sys.platform.startswith("linux") and os.path.isfile("/proc/net/tcp"),
                          "exercises the Linux /proc scan")
@@ -266,11 +267,13 @@ class ProcListenerScan(unittest.TestCase):
             with patch.object(processes.os, "readlink", side_effect=owner_elsewhere), \
                     patch.object(processes.os, "listdir",
                                  side_effect=lambda p: ["1"] if str(p).endswith("/fd") else real_listdir(p)):
-                sockets, _ = processes.proc_listeners()
+                sockets, _, complete = processes.proc_scan()
+                self.assertTrue(complete)
                 self.assertNotIn(os.getpid(), sockets)
             for name, target, fake in (("cwd", "readlink", denied_cwd), ("fds", "listdir", denied_fds)):
                 with self.subTest(name), patch.object(processes.os, target, side_effect=fake):
-                    self.assertIsNone(processes.proc_listeners())
+                    _, _, complete = processes.proc_scan()
+                    self.assertFalse(complete)
                     with patch.object(processes.shutil, "which", return_value=None), \
                             self.assertRaisesRegex(processes.Refused, "incomplete"):
                         processes.listeners()

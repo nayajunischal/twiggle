@@ -93,12 +93,6 @@ def listening_inodes():
     return inodes
 
 
-def proc_listeners():
-    """The /proc result, or None when it alone could clear a checkout wrongly."""
-    sockets, dirs, complete = proc_scan()
-    return (sockets, dirs) if complete else None
-
-
 def proc_scan():
     """Same result as the lsof scan: this user's TCP listeners and their working
     directories, plus whether it is complete. It is not when a listener's
