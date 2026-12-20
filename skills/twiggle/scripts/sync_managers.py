@@ -29,7 +29,8 @@ INSTALL = {
     "npm": tuple(npm_deps.INSTALL[1:]),
 }
 # In particular, uv's JSON graph is experimental and can change between patches.
-VERSIONS = {"pnpm": "10.27.0", "uv": "0.12.15", "yarn": "4.17.1", "poetry": "2.4.3"}
+VERSIONS = {"pnpm": "10.27.0", "uv": "0.14.0", "yarn": "4.17.1", "poetry": "2.4.3"}
+OFFLINE_UV = "0.12.15"
 
 
 class Failed(Refused):
@@ -194,7 +195,12 @@ class Manager:
         tools = tool_evidence(self.name, self.env)
         version = self.command("--version")
         number = version.removeprefix("Poetry (version ").removeprefix("uv ").split()[0].rstrip(")")
-        require(self.name == "npm" or number == VERSIONS[self.name], "unsupported manager version")
+        if self.name == "uv" and number == OFFLINE_UV:
+            # GHSA-hq85-5cpj-mr62: legacy uv may still use a revoked trust root.
+            require(self.env.get("UV_OFFLINE") in ("1", "true"),
+                    "upgrade to uv 0.14.0 or use UV_OFFLINE=1 with uv 0.12.15")
+        else:
+            require(self.name == "npm" or number == VERSIONS[self.name], "unsupported manager version")
         if self.part == "node":
             pin = json.loads(read(self.root, "package.json")).get("packageManager")
             require((not pin and self.name == "npm") or

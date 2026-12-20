@@ -24,8 +24,8 @@ import mcp_server
 
 
 class Client:
-    def __init__(self, case, cwd=None, env=None):
-        self.proc = subprocess.Popen([CLI, "mcp"], cwd=cwd or case.repo, stdin=subprocess.PIPE,
+    def __init__(self, case, cwd=None, env=None, flags=()):
+        self.proc = subprocess.Popen([CLI, *flags, "mcp"], cwd=cwd or case.repo, stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, env=env or case.env, text=True)
         self.case = case
         self.next_id = 0
@@ -215,15 +215,28 @@ class McpServer(RepoCase):
 
     def test_project_commands_never_see_the_hosts_own_credentials(self):
         self.env.update(CLAUDE_CODE_OAUTH_TOKEN="host-secret", CODEX_API_KEY="host-secret",
-                        CLAUDE_CODE_ENTRYPOINT="cli", APP_TOKEN="project-value")
+                        CLAUDE_CODE_ENTRYPOINT="cli", APP_TOKEN="project-value",
+                        OPENAI_API_KEY="host-secret", ANTHROPIC_AUTH_TOKEN="host-secret",
+                        OPENCODE_CONFIG_CONTENT="host-secret")
         client = Client(self)
         task = client.tool("twiggle_acquire", branch="task/creds", cold=True)
-        show = [sys.executable, "-c", "import json, os; print(json.dumps(dict(os.environ)))"]
+        show = [sys.executable, "-c", "import json, os; print(json.dumps({k:v for k,v in os.environ.items() "
+                "if v in ('host-secret','project-value') or k == 'CLAUDE_CODE_ENTRYPOINT'}))"]
         seen = json.loads(client.tool("twiggle_run", receipt=task["receipt"], command=show)["stdout"])
         self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", seen)
         self.assertNotIn("CODEX_API_KEY", seen)
         self.assertNotIn("host-secret", json.dumps(seen))
         self.assertEqual((seen["APP_TOKEN"], seen["CLAUDE_CODE_ENTRYPOINT"]), ("project-value", "cli"))
+
+    def test_restricted_server_uses_only_operator_selected_variables(self):
+        self.env.update(APP_TOKEN="project", GH_TOKEN="private", BUILD_TARGET="test")
+        client = Client(self, flags=["--restricted-env", "--pass-env", "BUILD_TARGET"])
+        task = client.tool("twiggle_acquire", branch="task/limited", cold=True)
+        show = [sys.executable, "-c", "import os; print(os.getenv('BUILD_TARGET'), "
+                "any(k in os.environ for k in ('APP_TOKEN','GH_TOKEN','TWIGGLE_MCP_IDENTITY')))"]
+        result = client.tool("twiggle_run", receipt=task["receipt"], command=show)
+        self.assertEqual(result["stdout"].strip(), "test False")
+        client.tool("twiggle_release", receipt=task["receipt"])
 
     def test_a_planted_hold_folder_link_is_refused(self):
         client = Client(self)

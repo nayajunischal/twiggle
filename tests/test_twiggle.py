@@ -187,6 +187,23 @@ class Workspaces(RepoCase):
         self.assertEqual(sum(t["state"] == "reserved" for t in listing["worktrees"]), 6)
         self.assertNotIn(tasks[0]["lease"], json.dumps(listing))
 
+    def test_inventory_retries_a_vanished_registration_lock_only(self):
+        import sys
+        from unittest.mock import patch
+
+        sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
+        self.addCleanup(sys.path.pop, 0)
+        import discovery
+
+        vanished = discovery.Refused("fatal: failed to read '.git/worktrees/peer/locked': No such file or directory")
+        with patch.object(discovery, "git", side_effect=[vanished, "worktree /repo\0locked maintenance\0\0"]):
+            self.assertEqual(discovery.worktrees(self.repo)["/repo"]["locked"], "maintenance")
+        for error, attempts in ((vanished, 3), (discovery.Refused("permission denied"), 1)):
+            with patch.object(discovery, "git", side_effect=error) as call:
+                with self.assertRaises(discovery.Refused):
+                    discovery.worktrees(self.repo)
+                self.assertEqual(call.call_count, attempts)
+
     def test_empty_peer_commondir_retries_only_before_local_writes(self):
         shim = self.repo.parent / "git"
         attempts = self.repo.parent / "attempts"

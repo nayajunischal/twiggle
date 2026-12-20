@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import stat
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -246,7 +247,10 @@ def preserve(reg, root, files, head, origin=None):
                 folder.mkdir(mode=0o700)
                 if origin:
                     write_label(folder, {**origin, "released": int(time.time())})
-                target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                parent = folder
+                for part in target.relative_to(folder).parts[:-1]:
+                    parent /= part
+                    parent.mkdir(mode=0o700)
                 with safepath.parent(root, relative, what=SOURCE) as (directory, name):
                     if stamp(relative, owned_regular(safepath.lstat_at(directory, name))) != stamp(relative, info):
                         raise Refused("environment file changed before backup")
@@ -289,6 +293,36 @@ def entry(folder):
         raise Refused("private backup changed; inspect private storage")
     return {"id": folder.name, "file": relative, **read_label(folder), "bytes": info.st_size,
             "allocated_bytes": info.st_blocks * 512, "modified": int(info.st_mtime)}
+
+
+def encrypted_copy(folder, record, recipient):
+    """Stream one checked descriptor to GnuPG. Never overwrite or remove the original."""
+    if not re.fullmatch(r"[a-fA-F0-9]{40}|[a-fA-F0-9]{64}", recipient):
+        raise Refused("use the full verified GPG recipient fingerprint")
+    relative = record["file"]
+    with safepath.parent(folder, relative) as (directory, name), \
+            safepath.open_file(directory, name, what="private backup") as (source, info):
+        expected = folder.name.rsplit("-", 1)[1]
+        if info.st_mode & 0o077 or stamp(relative, owned_regular(info)) != expected:
+            raise Refused("private backup changed before export")
+        fd, path = tempfile.mkstemp(prefix="export-", suffix=".gpg", dir=folder.parent.parent)
+        try:
+            with os.fdopen(fd, "wb") as output:
+                # Trust only the exact fingerprint the owner supplied. No lookup
+                # over the network, inherited extra recipients or gpg.conf hooks.
+                result = subprocess.run(
+                    ["gpg", "--no-options", "--batch", "--no-tty", "--no-auto-key-locate",
+                     "--trust-model", "always", "--recipient", recipient, "--encrypt"],
+                    cwd=folder.parent.parent, stdin=source, stdout=output, stderr=subprocess.DEVNULL,
+                    timeout=120, check=False)
+                if result.returncode or not output.tell() or stamp(relative, os.fstat(source)) != expected:
+                    raise Refused("GPG export failed; verify the local encryption key and backup")
+                os.fsync(output.fileno())
+        except BaseException:
+            quietly(os.unlink, path)
+            raise
+    return {"path": path, "plaintext_retained": True,
+            "note": "Verify decryption before deleting the original with twiggle sensitive delete."}
 
 
 def manage(reg, args):
@@ -350,6 +384,11 @@ def manage(reg, args):
             raise Refused("repeat the exact backup ID after --confirm")  # Before anything changes.
         folder = vault(reg, name) / args.id
         record = entry(folder)
+        if op == "export":
+            try:
+                return encrypted_copy(folder, record, args.recipient)
+            except subprocess.TimeoutExpired as error:
+                raise Refused("GPG export timed out; original retained") from error
         if op == "restore":
             destination = Path(tempfile.mkdtemp(prefix="recovered-", dir=folder.parent.parent)) / "files"
             folder.rename(destination)
@@ -357,7 +396,9 @@ def manage(reg, args):
             result = {"restored": args.id, **{k: record[k] for k in ("branch", "workspace") if k in record},
                       "path": str(destination / record["file"])}
             return tidy(result, folder, labels=[label_path(folder)])
-        return discard(folder, record)
+        if op == "delete":
+            return discard(folder, record)
+        raise Refused("unknown sensitive file operation")
 
 
 def discard(folder, record):

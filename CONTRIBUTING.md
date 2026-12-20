@@ -1,7 +1,8 @@
 # Contributing
 
-Twiggle is a stdlib-only Python tool. There is no hosted CI, so every change
-is checked locally.
+Twiggle uses only the Python standard library at runtime. Run local checks
+before opening a PR. CI also checks Linux, macOS, secrets and distributions.
+See [release checks](docs/releasing.md) and the [security policy](SECURITY.md).
 
 ## Checks
 

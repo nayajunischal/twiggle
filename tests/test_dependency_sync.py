@@ -43,11 +43,20 @@ class DependencySync(RepoCase):
         if name in version:
             result = subprocess.run([name, "--version"], cwd=self.repo, env=self.env,
                                     capture_output=True, text=True, timeout=10, check=False)
-            if version[name] not in result.stdout:
+            if version[name] not in result.stdout and not (name == "uv" and sync_managers.OFFLINE_UV in result.stdout):
                 self.skipTest(f"{name} version unavailable offline")
         fixture.project(self.repo, name, fixture.INITIAL, self.env)
         self.commit()
         return self.acquire("initial", "--needs", self.part)
+
+    def test_legacy_uv_requires_explicit_offline_mode(self):
+        manager = sync_managers.Manager(self.repo, "uv", "python", {}, None)
+        with patch.object(manager, "command", return_value="uv 0.12.15"), \
+                patch.object(sync_managers, "tool_evidence", return_value={}):
+            with self.assertRaisesRegex(Refused, "UV_OFFLINE=1"):
+                manager.context()
+            manager.env["UV_OFFLINE"] = "1"
+            self.assertTrue(manager.context())
 
     def sync(self, task, *opts, failure=False):
         proc = subprocess.run([CLI, "-C", self.repo, "sync", "--needs", self.part, "--json",

@@ -45,6 +45,11 @@ def build_parser(description):
     if hasattr(parser, "color"):
         parser.color = False
     parser.add_argument("-C", dest="directory", default=".", help="target Git checkout")
+    parser.add_argument("--version", action="version", version="%(prog)s 0.1.0b1")
+    parser.add_argument("--restricted-env", action="store_true",
+                        help="inherit only basic system, locale and configuration paths")
+    parser.add_argument("--pass-env", action="append", default=[], metavar="NAME",
+                        help="also inherit this project variable with --restricted-env (repeatable)")
     parser.add_argument("--brief", action="store_true", help="print the overview without waiting for input")
     parser.add_argument("--timings", action="store_true", help="report command, child and lock timings on stderr")
     commands = parser.add_subparsers(dest="action")
@@ -62,7 +67,8 @@ def build_parser(description):
     sensitive_parser = commands.add_parser(
         "sensitive", help="manage private backups of approved ignored .env files",
         description="Opt in exact ignored .env paths for private backups on release. "
-        "File contents are never read. Manage from the primary checkout.")
+        "Release moves files without reading them. Backups remain plaintext until deleted. "
+        "Manage from the primary checkout.")
     custody = sensitive_parser.add_subparsers(dest="operation", required=True)
     custody.add_parser("show", help="show this clone's approved paths")
     custody.add_parser("set", help="replace approved paths, e.g. .env app/.env.local").add_argument(
@@ -70,6 +76,9 @@ def build_parser(description):
     custody.add_parser("disable", help="stop future backups; keep existing files")
     custody.add_parser("list", help="list backup IDs, original paths and disk usage")
     custody.add_parser("restore", help="move one backup into a new private recovery folder").add_argument("id")
+    export = custody.add_parser("export", help="encrypt a copy with GnuPG; keep the original until verified")
+    export.add_argument("id")
+    export.add_argument("--recipient", required=True, metavar="FINGERPRINT", help="verified local GPG key fingerprint")
     delete = custody.add_parser("delete", help="permanently remove one backup after review")
     delete.add_argument("id")
     delete.add_argument("--confirm", required=True, metavar="ID", help="repeat the exact backup ID")

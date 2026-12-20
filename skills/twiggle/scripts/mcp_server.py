@@ -27,7 +27,7 @@ from types import SimpleNamespace
 
 import private_state
 from drain import FINAL_BUDGET
-from integration import PRIVATE_VARS, SESSION_VARS, handle
+from integration import PRIVATE_VARS, handle, host_secret, session_value
 from outcome import Cleanup, quietly
 from registry import HoldFile, seal
 
@@ -311,18 +311,6 @@ def forget_legacy(legacy, key):
         pass
 
 
-HOST_PREFIXES = ("CLAUDE_CODE_", "CODEX_", "OPENCODE_")
-SECRET_WORDS = ("TOKEN", "KEY", "SECRET", "AUTH", "PASSWORD", "CREDENTIAL")
-
-
-def host_secret(name):
-    """Credentials the agent host passed to this server for its own use.
-    Project commands never need them, and an MCP-only agent could otherwise
-    read them with twiggle_run."""
-    upper = name.upper()
-    return upper.startswith(HOST_PREFIXES) and any(word in upper for word in SECRET_WORDS)
-
-
 class Server:
     def __init__(self, directory):
         self.directory = os.path.abspath(directory)
@@ -352,8 +340,7 @@ class Server:
     def env(self):
         """Child environment: this server's identity only, never the host chat's.
         Without a key yet, no receipt can exist, and none is needed to read."""
-        hidden = {*SESSION_VARS.values(), *PRIVATE_VARS}
-        env = {k: v for k, v in os.environ.items() if k not in hidden and not host_secret(k)}
+        env = {k: v for k, v in os.environ.items() if k not in PRIVATE_VARS and not host_secret(k)}
         if self.key():
             env["TWIGGLE_MCP_IDENTITY"] = self.key()
         return env
@@ -363,7 +350,7 @@ class Server:
         enabled = self.git("config", "--local", "--bool", "--default", "false", "--get", "twiggle.enabled")
         if enabled != "true":
             raise ToolError("chat workspaces are off for this clone; the user can run twiggle enable")
-        if os.getenv("TWIGGLE_SESSION"):
+        if session_value("TWIGGLE_SESSION"):
             raise ToolError("already launched by Twiggle; check the existing session")
         if self.git("rev-parse", "--path-format=absolute", "--git-dir") != self.common():
             raise ToolError("use the existing task checkout; work starts only from the primary checkout")

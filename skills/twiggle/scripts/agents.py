@@ -186,6 +186,11 @@ def launch(reg, token, args, release):
         binary = executable(host, args)
         path = slot["path"]
         _, env = alignment.snapshot(reg)
+        # Keep other hosts' credentials out of the requested agent. OpenCode
+        # supports both OpenAI and Anthropic as backends.
+        prefixes = {"claude": ("CLAUDE_", "ANTHROPIC_"), "codex": ("CODEX_", "OPENAI_"),
+                    "opencode": ("OPENCODE_", "OPENAI_", "ANTHROPIC_")}[HOSTS[host]]
+        env.update((k, v) for k, v in args.host_env.items() if k.upper().startswith(prefixes))
         env.update(PWD=path, TWIGGLE_SESSION=agent["ticket"],
                    TWIGGLE_CLI=str(Path(__file__).resolve().with_name("twiggle.py")))
         env.pop("TWIGGLE_ATTACHMENT", None)

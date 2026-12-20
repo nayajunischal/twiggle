@@ -73,7 +73,9 @@ def project(root, manager, packages, env=None):
             manifest["packageManager"] = manager + "@" + version
         (root / "package.json").write_text(json.dumps(manifest))
         args = {"pnpm": ["install", "--offline", "--ignore-scripts", "--lockfile-only"],
-                "yarn": ["install", "--mode=skip-build"],
+                # This disposable project must create its first lock even on CI.
+                # Twiggle's actual sync still requires --immutable.
+                "yarn": ["install", "--no-immutable", "--mode=skip-build"],
                 "npm": ["install", "--ignore-scripts", "--package-lock-only"]}[manager]
     else:
         if manager == "uv":

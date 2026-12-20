@@ -1,0 +1,4 @@
+title = "Twiggle: upstream rules, no project-wide exemptions"
+
+[extend]
+useDefault = true

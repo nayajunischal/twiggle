@@ -11,6 +11,14 @@ the project by hand.
 
 [Ask an agent to set it up](#ask-an-agent-to-set-it-up) · [Install it yourself](#install-it-yourself) · [Use Twiggle](#use-twiggle) · [How it works](#how-it-works)
 
+**Use Twiggle with trusted projects and agents.** Worktrees separate edits
+but share your account, Git configuration, filesystem and network. Git hooks,
+package managers and MCP tools can run code with your access. For untrusted
+work, use a separate account or VM without your credentials. For trusted work
+with fewer inherited variables, use `twiggle --restricted-env run` or
+`twiggle --restricted-env mcp`. [Security and backups](SECURITY.md) ·
+[Environment options](docs/cli.md#child-environment).
+
 ## Ask an agent to set it up
 
 Open **Claude Code, Codex CLI or OpenCode** in the project you want to use.
@@ -32,12 +40,17 @@ Once setup passes, open a **new chat** in the same project and
 ## Install it yourself
 
 You'll need macOS or Linux, Git 2.35+, Python 3.9+ and access to the
-Twiggle repository. Install `lsof` for listener checks and worktree removal.
+Twiggle repository for a source install. Install `lsof` for listener checks and worktree removal.
 Twiggle needs no Python packages or background service.
 
 ### Install the CLI
 
-Run once per machine. Keep the Twiggle folder in place: the command links
+The `0.1.0b1` package is a release candidate for testing locally. Until a
+release is announced, use the source instructions below or build the
+[reviewed wheel](docs/releasing.md) yourself. Avoid installing similarly
+named packages from other registries. Use one installation at a time.
+
+For a source install, keep the Twiggle folder in place: the command links
 to it.
 
 ```sh
@@ -74,7 +87,7 @@ Project commands still ask. [Details](docs/agent-launchers.md#claude-code-permis
 a receipt that keeps working after a client restart:
 
 ```sh
-claude mcp add twiggle -- twiggle mcp
+claude mcp add twiggle -- twiggle --restricted-env mcp
 ```
 
 See the [MCP tools](docs/cli.md#mcp-server).

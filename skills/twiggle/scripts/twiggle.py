@@ -742,13 +742,15 @@ def print_doctor(result, resources):
 
 
 def main():
-    from integration import capture_private
+    from integration import capture_private, child_policy
 
     capture_private()  # Before any child process, hook or setup command can start.
     from cli_args import build_parser
 
     parser, commands = build_parser(__doc__)
     args = parser.parse_args()
+    args.host_env = child_policy(restricted=args.restricted_env, extra=args.pass_env,
+                                 launching=args.action in ("start", "resume"))
     if args.action == "help":
         (commands.choices[args.topic] if args.topic else parser).print_help()
         return 0

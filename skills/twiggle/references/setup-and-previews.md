@@ -8,7 +8,8 @@ for this task.
 ## In the reserved directory
 
 - **Locked root setup:** for trusted single-root npm, pinned pnpm 10.27.0 or
-  Yarn 4.17.1 (`node-modules` only), uv 0.12.15 or Poetry 2.4.3 projects,
+  Yarn 4.17.1 (`node-modules` only), uv 0.14.0 (legacy 0.12.15 only with
+  `UV_OFFLINE=1`) or Poetry 2.4.3 projects,
   inspect `twiggle sync --needs node --dry-run --json LEASE` (or `python`).
   Use only if dependency-only setup with builds and scripts disabled, default
   groups and a local ignored directory matches project policy. With setup

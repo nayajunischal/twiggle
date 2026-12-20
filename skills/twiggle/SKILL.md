@@ -8,6 +8,13 @@ description: In Git clones with twiggle.enabled=true, manage workspaces for inde
 Treat the task branch, working directory and running services as separate resources.
 The bundled CLI coordinates cooperating sessions of the same Git clone.
 
+Use only with trusted projects, managers and agents. Worktrees share your
+account, files and Git configuration. For a limited inherited environment,
+put `--restricted-env` before the command and repeat `--pass-env NAME` only
+for approved variables. Keep this consistent across setup, tests and previews.
+Never pass secrets in arguments, print the environment or assume this limits
+filesystem, credential helper, network or Docker access.
+
 Requires macOS or Linux, Git 2.35+ and Python 3.9+. Listener checks and
 slot removal use `lsof`; resource samples use `ps` and `du`. Shared
 services require a local Docker engine.

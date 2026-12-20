@@ -10,7 +10,7 @@ export default {
     let current
     function observe(name, sessionID) {
       const event = { hook_event_name: name, session_id: sessionID, cwd: ctx.location.directory }
-      execFileSync(ctx.options.python, [bridge, "opencode"], {
+      execFileSync(ctx.options.python, ["-EBS", bridge, "opencode"], {
         input: JSON.stringify(event),
         timeout: 3000,
         stdio: ["pipe", "ignore", "pipe"],
