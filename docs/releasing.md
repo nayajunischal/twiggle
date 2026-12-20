@@ -13,6 +13,11 @@ GnuPG, Node/npm, Ruff, Gitleaks, actionlint and uv 0.14.0. The CI workflow
 lists the other manager versions. Ensure `dist/` is empty or absent; move
 any earlier artifacts aside.
 
+Run `./check` with the intended Python interpreter first on `PATH`. In a
+Linux container, use `docker run --init` or an equivalent init process to
+reap orphaned children. Otherwise exited processes can keep workspaces
+marked busy during MCP shutdown tests.
+
 ```sh
 ./check --strict
 gitleaks git --redact --log-opts="--all --full-history -m" .
