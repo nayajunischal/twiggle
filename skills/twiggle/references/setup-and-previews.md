@@ -7,6 +7,19 @@ for this task.
 
 ## In the reserved directory
 
+- **Locked root setup:** for trusted single-root npm, pinned pnpm 10.27.0 or
+  Yarn 4.17.1 (`node-modules` only), uv 0.12.15 or Poetry 2.4.3 projects,
+  inspect `twiggle sync --needs node --dry-run --json LEASE` (or `python`).
+  Use only if dependency-only setup with builds and scripts disabled, default
+  groups and a local ignored directory matches project policy. With setup
+  authorized, execute without `--dry-run`. Use `--incremental` on both calls
+  only for an approved in-place refresh. npm keeps its exact/restore/clean
+  strategy. Require exit zero, `mode: execute` and `verified: true` before
+  `twiggle run --level test --needs node LEASE -- PROGRAM ARGS...`. On
+  `review`, `deferred` or `failed`, stop and inspect the reason and any retained
+  files. Never clear a tree or run a second installer to bypass a refusal.
+  An interrupted sync blocks release. The next sync for that lease and part
+  reconciles the journal only; review recovery before a separate retry.
 - **Warm:** inspect `profile.inputs`, `scripts` and `modified_inputs`. A matching
   `preparation_matches` means a prior setup succeeded with matching committed inputs.
   Check the actual interpreter, package versions, paths and relevant artifacts before

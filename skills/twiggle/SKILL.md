@@ -166,6 +166,9 @@ Give each independent writer its own lease. Read-only helpers can inspect an agr
   so dependency-heavy tasks can use the prepared directories.
 - **Verify:** prefer `twiggle run LEASE -- PROGRAM ARGS...` with the smallest
   meaningful test. One command at a time per lease.
+- **Locked setup:** for a supported, approved project root, see
+  [setup and previews](references/setup-and-previews.md) before `twiggle sync`.
+  Require verified execution before guarded tests. A preview never records setup.
 - **Everything else:** before installing or reusing dependencies (npm, Yarn,
   Python, `--prepare`), checking a patch, starting a preview or live command,
   using PostgreSQL or Redis, routing application settings or stopping a

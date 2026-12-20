@@ -148,6 +148,16 @@ def build_parser(description):
     adoption.add_argument("part", type=components.component, help="python or python:relative/path")
     adoption.add_argument("lease")
     adoption.add_argument("command", nargs=argparse.REMAINDER, help="trusted verification script or test module")
+    sync = commands.add_parser("sync", help="verify or refresh a locked root installation",
+                               description="Opt in to locked dependency setup in a trusted managed checkout. "
+                               "Supports simple npm, pnpm, Yarn, uv and Poetry projects. "
+                               "Review unfamiliar installations; never use previews as setup evidence.")
+    sync.add_argument("--needs", choices=["node", "python"], required=True, help="one root component")
+    sync.add_argument("--dry-run", action="store_true", help="predict without running the package manager")
+    sync.add_argument("--incremental", action="store_true",
+                      help="opt in to a backed-up in-place refresh for eligible changed inputs (except npm)")
+    sync.add_argument("--json", action="store_true", help="return a machine-readable report")
+    sync.add_argument("lease")
     deps = commands.add_parser("deps", help="restore a portable npm snapshot or run script-free npm ci")
     deps.add_argument("lease")
     deps.add_argument("--strategy", choices=["auto", "snapshot"], default="auto",

@@ -120,6 +120,11 @@ def reusable(reg, key, slot, cold):
     for part, mark in slot.get("components", {}).items():
         kind, _, scope = part.partition(":")
         venv = path / scope / ".venv"
+        if kind == "node" and mark.get("sync_tree") and os.path.lexists(modules) and not slot.get("npm_key"):
+            from snapshots import directory_stamps
+
+            if directory_stamps(modules)[1] != mark["sync_tree"]:
+                raise Refused("managed dependencies changed since sync")
         # Like node_modules above: a Python environment set up through Twiggle
         # must be as setup left it. Once someone deletes it there is nothing to check.
         if kind == "python" and mark.get("tree") and os.path.lexists(venv):
@@ -791,6 +796,8 @@ def main():
         if all(paths.values()):
             print("Open a new chat after running twiggle enable in a chosen clone.")
         return int(args.check and not all(paths.values()))
+    if args.action == "sync" and args.dry_run:
+        os.environ.update(GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
     if args.action == "preflight":
         os.environ["GIT_NO_LAZY_FETCH"] = "1"
         if args.lease is None and args.base is None:
@@ -799,6 +806,13 @@ def main():
             parser.error("--fresh cannot select a different workspace with --lease")
     base = "HEAD" if args.action == "inspect" else getattr(args, "base", None)
     reg = Registry(args.directory, base)
+    if args.action == "sync":
+        from dependency_sync import dispatch
+
+        return dispatch(reg, args)
+    if args.action == "current":
+        # The original chat can retrieve its handle to reconcile a killed sync.
+        reg.recovering_sync = True
     if getattr(args, "lease", None) is not None:
         if args.lease.startswith("@chat-"):
             from integration import resolve_chat

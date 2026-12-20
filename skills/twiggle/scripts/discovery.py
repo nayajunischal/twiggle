@@ -50,11 +50,15 @@ SAFE_GIT = ("--no-optional-locks", "-c", "core.fsmonitor=false")
 
 
 def git(root, *args):
+    return os.fsdecode(git_bytes(root, *args)).removesuffix("\n")
+
+
+def git_bytes(root, *args):
     command = [git_program(), *SAFE_GIT, "-C", str(root), *args]
     result = subprocess.run(command, capture_output=True, check=False)
     if result.returncode:
         raise Refused(os.fsdecode(result.stderr).strip() or f"git {args[0]} failed")
-    return os.fsdecode(result.stdout).removesuffix("\n")
+    return result.stdout
 
 
 def worktrees(root):

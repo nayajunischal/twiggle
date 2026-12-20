@@ -830,11 +830,73 @@ it. Anything it could not remove is in `skipped`.
 ## Setup and verification
 
 ```text
+sync --needs node|python [--dry-run] [--incremental] [--json] LEASE
 deps LEASE [--strategy auto|snapshot]
 prewarm [--base REF] [--count N]
 run [--level test|preview|full] [--needs PARTS] [--prepare | --prepare-part PART | --live | --reuse-live | --patch FILE] [--services LIST] [--isolated] [--routes NAME --route-check FILE] [--wait SECONDS] [--priority LEVEL] [--orphan-grace SECONDS] [--release-on-success] LEASE -- PROGRAM [ARG ...]
 stop LEASE
 ```
+
+### Refresh a locked root after a pull
+
+Use `sync` in a trusted managed workspace when the project's approved setup
+matches the table below. It operates on the **current task commit**. It never
+pulls, switches branches or advances a reservation to the new `main`. After
+a pull, reserve a new task from the updated base as usual.
+
+```sh
+twiggle check "$lease"
+twiggle sync --needs node --dry-run --json "$lease"
+twiggle sync --needs node --json "$lease"
+twiggle run --level test --needs node "$lease" -- node --test
+```
+
+Run each step only after the preceding one succeeds. Substitute `python`
+and your project's `.venv/bin/python` test command for Python. Run sync
+once per root ecosystem. It needs committed setup inputs, one supported
+lockfile, an ignored root `node_modules/` or `.venv/`, and installed tools.
+Use absolute `PATH` entries so the calling shell and reserved checkout
+resolve the same package manager.
+Setup can download locked packages. Review unfamiliar projects first.
+
+| Lockfile | Supported setup |
+| --- | --- |
+| `package-lock.json` | The portable npm projects described below. Exact reuse, compatible snapshot restore or script-free `npm ci`. Never incremental. |
+| `pnpm-lock.yaml` | `packageManager` pinned to pnpm 10.27.0. Frozen install, isolated virtual store, no hoisting or scripts. Checks package links, versions and edges. |
+| `yarn.lock` | `packageManager` pinned to Yarn 4.17.1, `.yarnrc.yml` containing only `nodeLinker: node-modules`. Immutable install without builds. The install state lives inside `node_modules` for rollback. Existing external `.yarn/install-state.gz` requires review. |
+| `uv.lock` | uv 0.12.15, locked default groups, wheels only, project itself excluded. Checks `uv sync --check`, `uv pip check` and the selected graph against installed distributions. |
+| `poetry.lock` | Poetry 2.4.3, project-local environment, default groups, binary packages, no project install or plugins. Checks the lock, installed versions and an empty second sync plan. |
+
+Workspaces, nested roots, custom installation locations, pnpm/Yarn peer
+or optional dependencies, and unknown existing trees require project-specific
+review. For other layouts, follow the project's approved `run --prepare-part`
+route below. That command's success alone doesn't grant `sync` ownership.
+Never remove an unfamiliar tree to make a check pass.
+
+* `--dry-run` reports `mode: preview`, `predicted_action`, `reason`,
+  `deferred_checks` and `verified: false`. It runs no manager and records no
+  setup. Even a `reuse` prediction needs verification.
+* Execution checks the old directory, toolchain and settings before choosing
+  a path. By default a changed trusted setup gets a clean locked install.
+  `--incremental` opts into a private backup followed by an in-place update
+  for eligible changed inputs. Use the same flag on the preview. A changed
+  toolchain or settings can still require a clean install. The CLI doesn't
+  select a strategy by package count or size; [benchmarks](../benchmarks/README.md#can-the-dependency-graph-predict-the-faster-setup)
+  found that similar-sized changes can favor different strategies.
+* Only `mode: execute` with exit zero and `verified: true` authorizes testing.
+  `action` is `reused`, `restored`, `refreshed` or `installed`. The package
+  count is the verified inventory, not a download count. `review`, `deferred`
+  and `failed` exit nonzero. A failed installation is never retried automatically.
+* Once locked, sync invalidates overlapping setup evidence. A failed refresh
+  restores the previous environment and leaves tests blocked until setup
+  succeeds. Review any `warning` for retained files. Recovery uses private
+  `$XDG_STATE_HOME/twiggle/sync/` (default `~/.local/state/twiggle/sync/`)
+  on the same filesystem as the workspace. After interruption, invoke sync
+  again for the same reservation and component. That invocation only recovers
+  and exits nonzero. Retry explicitly after reviewing the result. If recovery
+  cannot establish ownership, release and reuse stay blocked for inspection.
+
+### npm snapshots and other setup commands
 
 `deps` supports a single committed root npm package with a v2/v3 lockfile,
 ignored `node_modules`, no lifecycle hooks, workspaces or linked/local
@@ -859,8 +921,8 @@ install: names, inodes, sizes and change times, which cannot be set back.
 Only the build tools' own caches directly in it (`.cache`, `.vite`) may
 change. A workspace whose dependencies changed during a lease is skipped as
 `checkout needs review`; delete its `node_modules` and run
-`twiggle gc --remove ID` to retire it. This covers only what `deps`
-installed.
+`twiggle gc --remove ID` to retire it. Node installations recorded by
+`sync` also get an integrity check on reuse and before guarded tests.
 
 A `.venv` recorded by `run --prepare-part python` is checked the same way
 before reuse: every name, link target, inode, size and change time in it.

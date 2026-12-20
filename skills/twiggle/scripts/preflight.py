@@ -1,6 +1,7 @@
 """Advisory, local checks. No reservation, project command, Docker query or cache publication."""
 
 import re
+from pathlib import Path
 
 import alignment
 import components
@@ -87,6 +88,35 @@ def predict(reg, summary, cold, fresh, needs, reusable, env):
                             capacity=pool_limit(reg.root))
     choice["skipped"] = skipped
     return choice, scan is False
+
+
+def predict_sync(reg, slot, part, manager, profile, incremental):
+    """Prediction only. No toolchain, snapshot or private journal access."""
+    path = components.dependency_path(Path(slot["path"]), part)
+    mark = slot.get("components", {}).get(part, {})
+    if not path.exists():
+        if manager == "npm":
+            # Only a hint. Execution recomputes the effective settings and
+            # checks the snapshot again while holding its shared lock.
+            import private_state
+            from sync_verify import read
+
+            clone = private_state.clone_id(reg.home.parent)
+            marker = Path("npm-snapshots") / clone / "npm-snapshot" / f"{clone}-key"
+            try:
+                key = read(private_state.state_home(), marker, 128).decode()
+            except FileNotFoundError:
+                key = None
+            if key and any(s.get("npm_key") == key and s.get("npm_fingerprint") == profile["fingerprint"]
+                           for s in reg.slots.values()):
+                return "restore", "matching snapshot recorded; npm settings still need verification"
+            return "clean", "empty target; check for an exact npm snapshot during setup"
+        return "clean", "empty target"
+    if mark.get("sync_manager") != manager and not (manager == "npm" and slot.get("npm_key")):
+        return "review", "existing installation lacks sync provenance"
+    if mark.get("fingerprint") == profile["component_fingerprints"][part]:
+        return "reuse", "recorded inputs match; integrity checks still required"
+    return ("refresh" if incremental and manager != "npm" else "clean"), "committed dependency inputs changed"
 
 
 def setup(slot, summary, needs, cold, env, ranked=None):

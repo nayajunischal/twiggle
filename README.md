@@ -130,6 +130,23 @@ Leave the other two drafts open.
 You should see the login workspace become available again. Its commit
 stays on the task branch. The other two drafts stay in their own folders.
 
+### After pulling dependency changes
+
+Start a new task from the updated `main`. Pulling in your own checkout
+leaves existing tasks on their current commits. In the new chat, ask:
+
+```text
+Check whether this project's locked setup is supported by twiggle sync.
+Preview the plan. If it matches the project's setup, sync the dependencies
+and run the guarded tests. Stop if the environment needs review.
+```
+
+[`twiggle sync`](docs/cli.md#refresh-a-locked-root-after-a-pull) supports
+simple npm, pnpm, Yarn, uv and Poetry projects. It verifies an exact match
+before reusing it. Changed inputs normally get a clean locked installation.
+[In-place refresh](docs/dependency-refresh.md) requires `--incremental`
+and an eligible environment. npm uses exact reuse, a snapshot or `npm ci`.
+
 ## How it works
 
 Twiggle uses Git worktrees: separate folders that share one Git repository.
@@ -170,6 +187,7 @@ Run `twiggle` in your project to open the command picker.
 | See which workspaces are in use | `twiggle status` |
 | Watch agents work | `twiggle ui`, then press **w** |
 | Check my installation | `twiggle doctor` |
+| Check supported dependency setup options | `twiggle help sync` |
 | Understand why a workspace won't release | `twiggle help release` |
 | [Keep ignored `.env` files out of the next task](docs/cli.md#private-environment-file-backups) | `twiggle help sensitive` |
 | Allow more workspaces or previews | `git config twiggle.poolLimit 12` ([capacity](docs/cli.md#capacity)) |

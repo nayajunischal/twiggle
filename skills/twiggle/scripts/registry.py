@@ -204,6 +204,9 @@ def lease_matches(stored, token):
 
 
 class Registry:
+    # Only `sync` may resume its own interrupted filesystem transaction.
+    recovering_sync = False
+
     def __init__(self, directory, base=None):
         if any(os.getenv(key) for key in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE",
                                          "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY")):
@@ -313,6 +316,11 @@ class Registry:
 
     def begin_setup(self, slot, part=None):
         """An interrupted or failed install must not inherit a previous success."""
+        self.invalidate_setup(slot, part)
+        self.save()
+
+    @staticmethod
+    def invalidate_setup(slot, part=None):
         slot.pop("prepared", None)
         if part is None:
             slot.pop("components", None)
@@ -326,7 +334,6 @@ class Registry:
         if part in (None, "node"):
             for field in NPM_FIELDS:
                 slot.pop(field, None)
-        self.save()
 
     def begin(self, key, slot, operation):
         """Caller holds the writer lock. Pending slots are exclusive, even after a crash."""
@@ -369,10 +376,13 @@ class Registry:
     def lookup(self, token):
         for key, slot in self.slots.items():
             if token and slot.get("lease") and lease_matches(slot["lease"], token):
-                if slot.get("pending"):
+                if slot.get("pending") and not self.resuming_sync(slot):
                     raise Refused("interrupted transition; inspect the checkout manually")
                 return key, slot
         raise Refused("unknown or expired lease; do not use the old workspace path")
+
+    def resuming_sync(self, slot):
+        return self.recovering_sync and slot.get("pending") == "sync"
 
     def find_lease(self, token):
         key, slot = self.lookup(token)
@@ -389,7 +399,7 @@ class Registry:
         """A directory name alone is insufficient: another tool could replace the tree."""
         path = Path(slot["path"])
         info = self.trees.get(str(path))
-        if slot.get("pending") or not info or not path.is_dir():
+        if (slot.get("pending") and not self.resuming_sync(slot)) or not info or not path.is_dir():
             raise Refused("interrupted transition or missing worktree")
         if info.get("locked") or info.get("prunable") or path.resolve() != path:
             raise Refused("worktree locked, prunable or moved")

@@ -19,6 +19,7 @@ Allocating those resources separately is the main design decision.
 | How do I use my usual coding chat? | [Enable a project](agent-launchers.md#use-an-existing-chat), [ask two agents](use-cases.md#ask-two-agents-to-build-features) and [watch the terminal](cli.md#interactive-terminal) |
 | What if the chat lost its lease? | [Find the original receipt or recover a closed workspace](use-cases.md#lost-chat-receipt) |
 | Why do two chats disagree about Python reuse? | [Compare the environments](use-cases.md#codex-sees-a-match-but-claude-reports-python-or-pyenv-changes) and [review clone-local alignment](cli.md#python-alignment) |
+| How do I refresh dependencies after pulling `main`? | [Walkthrough and recovery](dependency-refresh.md), [supported setups](cli.md#refresh-a-locked-root-after-a-pull) and [offline comparison](../benchmarks/README.md#locked-dependency-refresh) |
 | How do I run a private project pilot? | [Concurrent tasks, isolated previews, five writers and a full day](pilot.md) |
 | How do I start a new client in a chosen worktree? | [Launch, pause, resume and release](agent-launchers.md#launch-a-separate-agent) |
 | How do the components fit together? | [System diagram](architecture.md#system-diagram), [allocation sequence](architecture.md#allocation-and-release) and [state machine](architecture.md#workspace-and-host-states) |
@@ -93,6 +94,7 @@ every participating writer following the lease protocol.
 | 9.6.6. Service isolation | Passed on native disposable engines | [PostgreSQL, Redis and two concurrent workers](../benchmarks/README.md#native-service-isolation): four jobs, 16 cross-access denials, independent revocation and fresh replacement. |
 | 9.7. Five-writer comparison | Passed on `2d81657` | [Guarded trial and control](pilot.md#guarded-comparison-and-source-only-control): 23.620 s active with fresh Git, 12.146 s with Twiggle. Git won the source-only comparison. [Raw trials](../benchmarks/pilot-guarded-five-macos.json). |
 | 9.8. Development day | Passed on `aac7a5d` | [Eight hours](pilot.md#eight-hour-result): 49 waves, 294/294 branch tips verified, eight slots returned. [Final samples](../benchmarks/pilot-day-macos.json) and [acceptance criteria](pilot.md#repeatable-endurance-check). |
+| Locked dependency refresh | Implemented and tested | [Root sync](dependency-refresh.md) for npm, pnpm, Yarn, uv and Poetry. [Public lockfile replays](../benchmarks/README.md#replay-public-lockfile-updates) cover uv and npm. |
 | 10. Distribution | Packaging planned | [Source install and upgrade](../benchmarks/README.md#portable-install-and-upgrade) passed on macOS. Still to verify: packaged artifact, Linux installation and rollback. |
 
 ### Remaining validation
@@ -109,9 +111,10 @@ every participating writer following the lease protocol.
 - Exercise Codex command hooks in a signed-in interactive session after
   reviewing their definitions. The signed-in CLI probe used `thread.started`;
   the command hooks were tested separately with a local model fixture.
-- Investigate native pnpm, Yarn, uv and Poetry preparation strategies. Today
-  Twiggle discovers common inputs and supports explicit `run --prepare`
-  commands. Only eligible npm trees have automatic snapshots.
+- Measure pnpm, Yarn and Poetry on upstream dependency changes and repeat
+  the uv comparison on Linux. Keep `--incremental` opt-in: neither
+  [selection rule](../benchmarks/README.md#can-the-dependency-graph-predict-the-faster-setup)
+  reliably chose the faster setup.
 - The [Phase 8.6 targets](../benchmarks/performance.md) are median
   six-writer acquisition below 300 ms, release below 250 ms and mixed
   repository inspection below 100 ms. Investigate interpreter startup,

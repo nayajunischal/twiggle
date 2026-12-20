@@ -136,7 +136,7 @@ def directory_stamps(root):
     return full.hexdigest(), reuse.hexdigest()
 
 
-def copy_modules(source, destination):
+def copy_modules(source, destination, *, venv_backup=False):
     """Copy into a private staging area. Only internal relative links can relocate.
 
     The source is walked through folder descriptors that refuse links, and
@@ -169,7 +169,10 @@ def copy_modules(source, destination):
                 dest = os.path.join(dst, entry.name)
                 if entry.is_symlink():
                     raw = os.readlink(entry.name, dir_fd=src_fd)
-                    raw = checked_link(base, src_path / entry.name, raw)
+                    # Interpreter links in a venv may be absolute. A private
+                    # rollback copy preserves them verbatim and never runs them.
+                    if not venv_backup:
+                        raw = checked_link(base, src_path / entry.name, raw)
                     if not cloned_tree:
                         os.symlink(raw, dest)
                 elif entry.is_dir(follow_symlinks=False):
