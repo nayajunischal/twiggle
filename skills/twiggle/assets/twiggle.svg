@@ -1,20 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 256 256" role="img" aria-label="Weasel carrying a forked twig">
-  <title>Weasel carrying a forked twig</title>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="-2 -9 246 246" role="img" aria-label="Sprig, the smiling Twiggle weasel">
+  <title>Sprig, the smiling Twiggle weasel</title>
   <defs>
-    <path id="sprig0" d="M40 132C18 128 15 104 27 93C36 84 49 84 59 90C68 79 79 70 92 65C92 44 113 34 128 45C134 49 136 55 137 62C164 62 180 80 206 73C222 69 225 80 220 96C210 132 155 174 107 185C63 195 32 177 40 132Z"/>
-    <path id="sprig1" d="M161 124Q186 137 202 174"/>
-    <path id="sprig2" d="M200 168C197 150 211 134 234 137C235 157 221 170 200 168ZM202 172C220 173 231 191 224 213C204 209 193 195 202 172Z"/>
+    <path id="head" d="M40 132C18 128 15 104 27 93C36 84 49 84 59 90C68 79 79 70 92 65C92 44 113 34 128 45C134 49 136 55 137 62C164 62 180 80 206 73C222 69 225 80 220 96C210 132 155 174 107 185C63 195 32 177 40 132Z"/>
   </defs>
   <g stroke-linecap="round" stroke-linejoin="round">
-    <use xlink:href="#sprig0" fill="white" stroke="white" stroke-width="25"/>
-    <use xlink:href="#sprig1" fill="none" stroke="white" stroke-width="20"/>
-    <use xlink:href="#sprig2" fill="white" stroke="white" stroke-width="14"/>
-    <use xlink:href="#sprig0" fill="white" stroke="black" stroke-width="14"/>
-    <use xlink:href="#sprig1" fill="none" stroke="black" stroke-width="9"/>
-    <use xlink:href="#sprig2" fill="black" stroke="black" stroke-width="3"/>
+    <use xlink:href="#head" fill="white" stroke="white" stroke-width="25"/>
+    <use xlink:href="#head" fill="white" stroke="black" stroke-width="14"/>
     <path d="M183 79C181 69 215 62 222 71C228 79 216 99 209 99C200 99 184 87 183 79Z"/>
     <path d="M97 126Q106 105 127 109M146 120C166 134 190 115 201 93" stroke="black" fill="none" stroke-width="12"/>
-    <path d="M171 130Q184 140 194 158" stroke="white" fill="none" stroke-width="17"/>
-    <path d="M161 124Q186 137 202 174" stroke="black" fill="none" stroke-width="9"/>
   </g>
 </svg>
