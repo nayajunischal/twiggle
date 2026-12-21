@@ -85,13 +85,21 @@ outside Poetry. In-place refresh remains opt-in.
   npm must skip both stale slots and install into fresh worktrees even with
   `--incremental`. This case checks the fallback and exact reuse.
 
-`python3 -EBS benchmarks/sync_replay.py flask fastapi commander --rounds 3 --report /path/to/results.json`
-requires Python 3.11+ for the runner, a local Python 3.13 interpreter for the
-uv environments, Git, curl, uv 0.12.15, Node and npm. Use an unused output
-path. The script downloads the root manifest and lockfile for each commit
-and its parent, verifies their pinned digests, and warms a temporary package
-cache. It disables install scripts and source builds. All measured commands
-use the package managers' offline modes.
+Use **uv 0.14.0** for this replay. The cache warm-up needs network access.
+The historical results below used uv 0.12.15. Keep that version offline
+because of a [TLS advisory](https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62).
+
+You'll also need Python 3.11+ for the runner, a local Python 3.13 interpreter
+for the uv environments, Git, curl, Node and npm. Choose an unused output path:
+
+```sh
+python3 -EBS benchmarks/sync_replay.py flask fastapi commander --rounds 3 --report /path/to/results.json
+```
+
+The script downloads the root manifest and lockfile for each commit and its
+parent, verifies their pinned digests, and warms a temporary package cache.
+It disables install scripts and source builds. All measured commands use the
+package managers' offline modes.
 
 Each round prepares two disposable worktrees at the parent revision, releases
 them, commits the updated inputs to the fixture's `main`, then requests two
