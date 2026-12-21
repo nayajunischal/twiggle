@@ -15,6 +15,7 @@ Allocating those resources separately is the main design decision.
 
 | Question | Read |
 | --- | --- |
+| How do I install Twiggle and try my first task? | [Keep an unfinished edit while an agent works](quickstart.md) |
 | Can I see two independent tasks reuse a directory? | [Finch Coffee tutorial](use-cases.md#tutorial-two-tasks-one-prepared-workspace) or `./twiggle demo` |
 | How do I use my usual coding chat? | [Enable a project](agent-launchers.md#use-an-existing-chat), [ask two agents](use-cases.md#ask-two-agents-to-build-features) and [watch the terminal](cli.md#interactive-terminal) |
 | What if the chat lost its lease? | [Find the original receipt or recover a closed workspace](use-cases.md#lost-chat-receipt) |
@@ -95,7 +96,7 @@ every participating writer following the lease protocol.
 | 9.7. Five-writer comparison | Passed on `2d81657` | [Guarded trial and control](pilot.md#guarded-comparison-and-source-only-control): 23.620 s active with fresh Git, 12.146 s with Twiggle. Git won the source-only comparison. [Raw trials](../benchmarks/pilot-guarded-five-macos.json). |
 | 9.8. Development day | Passed on `aac7a5d` | [Eight hours](pilot.md#eight-hour-result): 49 waves, 294/294 branch tips verified, eight slots returned. [Final samples](../benchmarks/pilot-day-macos.json) and [acceptance criteria](pilot.md#repeatable-endurance-check). |
 | Locked dependency refresh | Implemented and tested | [Root sync](dependency-refresh.md) for npm, pnpm, Yarn, uv and Poetry. [Public lockfile replays](../benchmarks/README.md#replay-public-lockfile-updates) cover uv and npm. |
-| 10. Distribution | Packaging planned | [Source install and upgrade](../benchmarks/README.md#portable-install-and-upgrade) passed on macOS. Still to verify: packaged artifact, Linux installation and rollback. |
+| 10. Distribution | Beta preparation | [Local release checks](releases/0.1.0b1-audit.md) covered packaging, installation and rollback. [Hosted checks and publication](releasing.md) remain pending. |
 
 ### Remaining validation
 

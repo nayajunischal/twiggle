@@ -70,10 +70,15 @@ release build. Prefer a maintained Python and the prebuilt wheel.
    files and Git history, including author addresses, before changing
    repository visibility. Enable private vulnerability reporting, secret
    scanning and push protection where available. Test the reporting link.
-2. Protect `main`, require PR review and passing checks, and restrict `v*`
-   tag creation, updates and deletion to release maintainers. Require review
-   for workflow, packaging and security policy changes. Restrict Actions to
-   trusted, SHA-pinned actions and use read-only default permissions.
+2. Protect `main` with at least one PR approval, dismissal of stale approvals
+   on new changes and resolved conversations. Once CI succeeds, require
+   `secrets`, `source (Linux)`, `source (macOS)` and `distribution` from
+   GitHub Actions. Keep those names stable across tool and runner updates.
+   Restrict `v*` tag creation to the owner and block updates and deletion.
+   Review workflow, packaging and security policy changes. Keep read-only
+   default permissions, full SHA pinning and an allowlist of individual
+   action repositories. Before adding an action, review its source and any
+   actions it calls, then update the allowlist if needed.
 3. Create GitHub environments named **testpypi** and **pypi**. Allow only
    protected release tags matching `v*`. Require independent reviewers,
    prevent self-review and disable administrator bypass. Verify protections

@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest a change to the way Twiggle works.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This request will be public. Use invented examples and omit private project details,
+        credentials, prompts, lease handles and receipts.
+        [Report security concerns privately](https://github.com/nayajunischal/twiggle/security/advisories/new).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Walk us through a task and tell us where you get stuck or repeat work.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would make that task easier?
+      description: Describe what you would expect to see. A sample command or result can help.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How do you handle it today?
+      description: Mention any workarounds, agent or tool versions, and constraints that matter for your workflow.
