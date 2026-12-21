@@ -16,9 +16,9 @@ from registry import Registry
 TEAL, GREEN = 30, 29
 # Three rows of Unicode Braille dots, using the terminal's own foreground.
 SMALL_SPRIG = (
-    "⢀⠤⣠⠞⠙⠦⠤⣤⡄",
-    "⠘⡆ ⠊⠁⠢⣔⠝⣀",
-    " ⠙⠲⠶⠚⠋ ⠹⠇",
+    "⢀⠤⣠⠞⠙⠦⠤⣤⣄",
+    "⠘⡆ ⠊⠁⠢⢤⣪⠇",
+    " ⠙⠦⠤⠖⠚⠉",
 )
 MARK_WIDTH = max(map(len, SMALL_SPRIG)) + 2
 COMMANDS = {
