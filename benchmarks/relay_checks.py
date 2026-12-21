@@ -275,7 +275,7 @@ def main():
                 if live["url"] != info[role]["url"] or not live["revision_matches"]:
                     raise RuntimeError("Preview discovery mismatch")
             refused(tasks["full"], env, "still running", CLI, "release", tasks["full"].lease)
-            refused(tasks["docs"], env, "all three live slots", *tasks["docs"].command("true", live=True))
+            refused(tasks["docs"], env, "all live slots are busy", *tasks["docs"].command("true", live=True))
             verify_apps(tasks, info, both_full=True)
             print("Isolated databases, workers, Redis results, ports and live permits: passed")
             if args.signed_in:
