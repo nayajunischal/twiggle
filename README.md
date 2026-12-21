@@ -46,8 +46,9 @@ dependencies and needs no background service.
 
 ### Install the CLI
 
-Twiggle `0.1.0b1` is a beta. Until the PyPI release is announced, install
-from source below or [build a local wheel](docs/releasing.md#local-validation).
+Read the [Twiggle 0.1.0b1 release notes](docs/releases/0.1.0b1.md) for changes,
+upgrade steps and beta limitations. Until the PyPI release is announced,
+install from source below or [build a local wheel](docs/releasing.md#local-validation).
 Avoid similarly named packages on other registries.
 Use one installation at a time. If you already have a linked checkout,
 follow the [update instructions](docs/agent-launchers.md#updating-a-linked-installation).
