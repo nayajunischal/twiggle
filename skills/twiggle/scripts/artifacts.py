@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 import safepath
-from discovery import SAFE_GIT, Refused, git_program
+from discovery import SAFE_GIT, Refused, git_program, sensitive_name
 
 DEFAULTS = {"build", ".build", "dist", "target", "out", "coverage"}
 
@@ -39,11 +39,14 @@ Ignored files need review
   also block archiving. Keep unknown data and secrets for owner review.
   Never run git clean or broaden ignore rules just to release.
 
-Ignored .env files
-  Get explicit approval first. From the primary checkout, review:
+Ignored sensitive files
+  Release suggests common credential names together. Check the paths
+  before approving private plaintext backups. From the primary checkout:
     twiggle sensitive show
-  To replace the clone's approved list with just the root .env:
-    twiggle sensitive set .env
+  Any individually ignored regular file can be approved by exact path:
+    twiggle sensitive add -- .env api/client_secret.json company-auth.dat
+  Future releases remember these paths in this clone. The set command
+  replaces all approvals. Never approve a directory, cache or link.
   Retry release in the owning chat. Check twiggle sensitive list for
   backup IDs and sizes. Never print values or put secrets in build rules.
 
@@ -82,8 +85,8 @@ def unsafe_contents(directory, device):
         with os.scandir(current) as entries:
             for entry in entries:
                 name = entry.name.casefold()
-                if name in (".git", ".env") or name.startswith(".env."):
-                    return "a nested repository or environment file"
+                if name == ".git" or sensitive_name(name):
+                    return "a nested repository or sensitive file"
                 info = entry.stat(follow_symlinks=False)
                 if stat.S_ISDIR(info.st_mode):
                     pending.append(Path(entry.path))
@@ -92,7 +95,18 @@ def unsafe_contents(directory, device):
     return None
 
 
-def archive(home, root, outputs, head):
+def check_protected(root, protected):
+    """Check approved custom paths before preservation and again in the moved archive."""
+    for relative in protected:
+        try:
+            with safepath.parent(root, relative, what="output directory parent") as (directory, name):
+                safepath.lstat_at(directory, name)
+        except FileNotFoundError:
+            continue
+        raise Refused(f"approved sensitive file inside a whole ignored output directory: {str(relative)!a}")
+
+
+def archive(home, root, outputs, head, protected=()):
     """Only rename into a new private directory; no copy/delete fallback.
 
     Each output is reached from the checkout one folder at a time without
@@ -101,6 +115,7 @@ def archive(home, root, outputs, head):
     from outside the checkout. Only a failed move raises. Returns (archive,
     warning): the warning names anything added after the checks that makes
     the archive unsafe to use, or says the archive could not be verified."""
+    check_protected(root, protected)
     destination = Path(tempfile.mkdtemp(prefix=f"outputs-{head[:12]}-", dir=home))
     for relative in outputs:
         target = destination / relative
@@ -116,15 +131,18 @@ def archive(home, root, outputs, head):
     # Everything has moved: from here on, the archive is the outcome and is
     # always returned. Checking it again where it now is catches what changed
     # after release's checks; a check that cannot finish says so instead.
-    return destination, recheck(destination, outputs)
+    return destination, recheck(destination, outputs, protected)
 
 
-def recheck(destination, outputs):
+def recheck(destination, outputs, protected=()):
     """A warning about the moved trees, or None when they are still plain output."""
     review = "Review the archive before using anything in it; never run git inside it."
     try:
         device = destination.stat().st_dev
         unsafe = {str(relative): unsafe_contents(destination / relative, device) for relative in outputs}
+        check_protected(destination, protected)
+    except Refused as error:
+        return f"needs review after the move: {error}. {review}"
     except OSError as error:
         return f"could not be verified after the move ({error.strerror or error}). {review}"
     unsafe = {name: reason for name, reason in unsafe.items() if reason}

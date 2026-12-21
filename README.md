@@ -207,7 +207,7 @@ Run `twiggle` in your project to open the command picker.
 | Check my installation | `twiggle doctor` |
 | Check supported dependency setup options | `twiggle help sync` |
 | Understand why a workspace won't release | `twiggle help release` |
-| [Keep ignored `.env` files out of the next task](docs/cli.md#private-environment-file-backups) | `twiggle help sensitive` |
+| [Keep ignored secrets out of the next task](docs/cli.md#private-backups-of-sensitive-files) | `twiggle help sensitive` |
 | Allow more workspaces or previews | `git config twiggle.poolLimit 12` ([capacity](docs/cli.md#capacity)) |
 | Turn off Twiggle for this clone | `twiggle disable` |
 

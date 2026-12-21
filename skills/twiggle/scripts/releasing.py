@@ -1,7 +1,7 @@
 """A workspace's way back to the pool: release, retirement and removal.
 
 Release keeps the order that protects a task's work: check the checkout,
-preserve what may be kept (approved environment files, build outputs),
+preserve what may be kept (approved sensitive files, build outputs),
 switch back, and only then free the slot. A failure after something was
 preserved raises outcome.Partial, naming it first."""
 
@@ -100,7 +100,7 @@ def preserved(kept):
     """What this release already kept, for an error that must say it first."""
     parts = []
     if kept["backups"]:
-        parts.append(f"approved environment files moved to private backups ({', '.join(kept['backups'])})")
+        parts.append(f"approved sensitive files moved to private backups ({', '.join(kept['backups'])})")
     if kept["archived"]:
         parts.append(f"ignored build outputs archived at {str(kept['archived'])!a}"
                      + (f" (it {kept['archive_warning']})" if kept.get("archive_warning") else ""))
@@ -129,7 +129,7 @@ def begin_release(reg, token):
 
 
 def check_and_preserve(reg, key, slot, kept):
-    """Check the checkout, then move approved environment files and archive
+    """Check the checkout, then move approved sensitive files and archive
     build outputs, recording each in `kept` as soon as it is done. Returns the
     checkout's confirmed state."""
     path = Path(slot["path"])
@@ -141,23 +141,24 @@ def check_and_preserve(reg, key, slot, kept):
                           explain_ignored=True, outputs=outputs, sensitive_files=sensitive_files)
     if original and resolve(path, original) != slot["original_head"]:
         raise Refused("original branch moved; inspect before restoring")
-    if sensitive_files:
+    if sensitive_files or outputs:
         from sensitive import preserve
 
-        kept["backups"] = preserve(reg, path, sensitive_files, info["HEAD"],
-                                   origin={"branch": slot["branch"], "workspace": key})
+        kept["backups"], protected = preserve(reg, path, sensitive_files, info["HEAD"],
+                                              origin={"branch": slot["branch"], "workspace": key}, outputs=outputs)
+    if kept["backups"]:
         # Automatic releases return no receipt: this line is the caller's own record.
         print(f"twiggle: private backups saved for branch {slot['branch']!a}: {', '.join(kept['backups'])}; "
               "see twiggle sensitive list", file=sys.stderr)
     if outputs:
         from artifacts import archive
 
-        kept["archived"], kept["archive_warning"] = archive(reg.home, path, outputs, info["HEAD"])
+        kept["archived"], kept["archive_warning"] = archive(reg.home, path, outputs, info["HEAD"], protected)
         # Also visible for implicit releases and a subsequent failed Git switch.
         print(f"twiggle: preserved ignored outputs at {str(kept['archived'])!a}", file=sys.stderr)
         if kept["archive_warning"]:
             print(f"twiggle: warning: the output archive {kept['archive_warning']}", file=sys.stderr)
-    if outputs or sensitive_files:
+    if outputs or kept["backups"]:
         validate_checkout(path, info, pooled=True, verified_gitdir=slot["gitdir"], explain_ignored=True)
     return info
 

@@ -726,29 +726,47 @@ The lease stays valid. Shared inventory reports omit that path. See
 [Yarn reuse](use-cases.md#reuse-a-yarn-install) or
 [TypeScript checks](use-cases.md#release-after-a-typescript-check).
 
-### Private environment file backups
+<a id="private-environment-file-backups"></a>
 
-By default, an ignored `.env` file blocks release. To keep it out of the
-next task without deleting it, approve **exact paths** from the primary
-checkout. This works for existing reservations too. `set` replaces the
-list for this clone, so include every path you intend to keep approved.
+### Private backups of sensitive files
+
+When release finds new ignored files, Twiggle groups likely credentials
+into one suggested command and lists other files separately for review.
+It checks filenames without opening the files. Suggestions include `.env`
+variants, `client_secret.json`, `service-account.json`, `secrets.yaml`,
+`.netrc`, `.npmrc`, common SSH private keys and `.pem` or `.key` files.
+Recognition never grants permission to move a file.
+
+You can approve **any individually Git-ignored regular file** by exact
+relative path, including custom names and files without an extension.
+Review the paths and approve them together from the primary checkout:
 
 ```sh
 twiggle sensitive show
-twiggle sensitive set .env
+twiggle sensitive add -- backend/example/api/client_secret.json company-auth.dat
 ```
 
-For both a root file and a nested one, use `twiggle sensitive set .env app/.env.local`.
+Retry `twiggle release LEASE` on the same reservation. Twiggle automatically
+moves approved files to **owner-only plaintext storage** on this and future
+releases in this clone. `add` keeps previous approvals. `set` replaces them
+all, for example `twiggle sensitive set .env app/.env.local`. Use up to 64
+paths without wildcards. A different name or location needs separate approval.
+
+A file can be absent from the primary checkout. If present there, it must
+also be individually ignored and untracked. Twiggle checks the task workspace again at
+release. Use the paths from `git status --short --ignored=matching`. If Git
+reports a whole ignored directory, Twiggle won't extract files from it.
+
 The approved list lives outside the project and its `.git` folder, where
 agents can write, in `$XDG_STATE_HOME/twiggle/sensitive-policies/` (by
 default `~/.local/state`), in owner-only folders that Twiggle refuses if they
 are shared or linked. A list an older version kept in
 `.git/twiggle/sensitive.json` approves nothing: `sensitive show` reports it
-as `previous_paths` for review, and the next `set` or `disable` replaces it
+as `previous_paths` for review, and the next `add`, `set` or `disable` replaces it
 and keeps listing the backups it made.
-Retry `twiggle release LEASE` in the original chat. No need to open the
-file or change ignore rules. The release receipt includes `sensitive_backups`,
-one ID per file. A separate backup is made even if two tasks share a commit.
+
+The release receipt includes `sensitive_backups`, one ID per file.
+A separate backup is made even if two tasks share a commit.
 Each backup also records, privately beside it, the branch and workspace ID
 it came from, so `sensitive list` tells same-commit backups apart without
 opening them. Automatic releases (`run --release-on-success`, `start
@@ -799,13 +817,14 @@ the checkout, or the release record could not be cleared, the error says not
 to retry yet: the workspace stays marked as in transition until a person
 inspects it.
 
-Only individually Git-ignored regular files named `.env` or `.env.*`
-at approved paths are eligible. Links, foreign-owned files and
-cross-filesystem moves are refused. The policy doesn't scan dependency
-caches, handle arbitrary keys or certificates, or grant permission to
-clean borrowed or idle worktrees. Build archives reject nested `.env`
-files. Each approved file is made owner-only (`0600`) in place before any
-file moves, so every moved file is one `restore` accepts. Moves are per
+Only individually Git-ignored regular files at approved paths are
+eligible. Links, foreign-owned files and cross-filesystem moves are
+refused. The policy doesn't scan dependency
+caches or grant permission to clean borrowed or idle worktrees.
+Build archives reject nested `.env` files, recognized credential names
+and files at approved custom paths. If one appears during the move, the
+release receipt warns you to review the archive. Twiggle makes approved
+files owner-only in place before moving any of them. Moves are per
 file: if one fails, the release keeps the reservation, and its error says
 how many files already moved and names their backup IDs. Nothing the
 failed attempt created stays behind empty. Check `twiggle sensitive list`,

@@ -28,6 +28,15 @@ class OutputCase(RepoCase):
 
 
 class OutputRelease(OutputCase):
+    def test_nested_credentials_are_never_treated_as_build_artifacts(self):
+        for name in ("client_secret.json", "CREDENTIALS.JSON", "service-account.yaml", "tls.key", ".netrc"):
+            with self.subTest(name=name):
+                source = self.output / name
+                source.touch()
+                self.release(error="build/")
+                self.assertTrue(source.exists())
+                source.unlink()
+
     def test_release_isolates_nested_and_root_outputs_without_deleting(self):
         (self.root / "dist").mkdir()
         (self.root / "dist/bundle").write_text("bundle")

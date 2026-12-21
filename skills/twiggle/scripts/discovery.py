@@ -232,6 +232,20 @@ EGG_INFO_FILES = EGG_INFO_REQUIRED | {
     "dependency_links.txt", "entry_points.txt", "namespace_packages.txt",
     "requires.txt", "top_level.txt", "zip-safe", "not-zip-safe",
 }
+CREDENTIAL_NAMES = {".netrc", ".npmrc", ".pypirc", "id_rsa", "id_ed25519", "id_ecdsa"}
+CREDENTIAL_FILE = re.compile(
+    r"\.?(?:client[_-]?secrets?|service[_-]?account|credentials?|secrets?|tokens?)"
+    r"(?:[._-][a-z0-9][a-z0-9_.-]*)?\.(?:json|yaml|yml|toml)"
+    r"|[a-z0-9_-][a-z0-9_.-]*\.(?:pem|key|p12|pfx)"
+)
+
+
+def sensitive_name(name):
+    """Recognize likely credentials for suggestions and archive safety, never for approval."""
+    lower = name.lower()
+    if lower == ".env" or lower.startswith(".env."):
+        return True
+    return lower in CREDENTIAL_NAMES or CREDENTIAL_FILE.fullmatch(lower) is not None
 
 
 def changes(path):
@@ -308,11 +322,13 @@ def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=Non
                 relative = Path(record[3:])
                 # Only the releasing writer gets a path, never the shared inventory.
                 detail = f": {record[3:]!a}" if explain_ignored else ""
+                # Git must report the individual file. An explicitly approved
+                # path can even override a normally reusable tool state file.
+                if (sensitive_files is not None and not removing and not record.endswith("/")
+                        and not CACHES.intersection(relative.parts)):
+                    sensitive_files.append(relative)
+                    continue
                 if not allowed_ignored(path, relative, removing=removing, managed_npm=managed_npm):
-                    if (sensitive_files is not None and not removing and not record.endswith("/")
-                            and (relative.name == ".env" or relative.name.startswith(".env."))):
-                        sensitive_files.append(relative)
-                        continue
                     if outputs is not None and not removing and record.endswith("/"):
                         from artifacts import output_directory
 

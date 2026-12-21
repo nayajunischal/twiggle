@@ -164,12 +164,12 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [twiggle.py](../skills/twiggle/scripts/twiggle.py) | Command dispatch, base resolution, allocation, inspection, reporting, prewarm and command execution |
 | [cli_args.py](../skills/twiggle/scripts/cli_args.py) | Every command, option and help text of the command line |
 | [releasing.py](../skills/twiggle/scripts/releasing.py) | Release in steps (check and preserve, switch back, free the slot), automatic release, retirement and removal |
-| [private_state.py](../skills/twiggle/scripts/private_state.py) | Owner-only per-clone folders outside the checkout and `.git` for the MCP key, npm snapshot, sync records and approved `.env` list |
-| [safepath.py](../skills/twiggle/scripts/safepath.py) | Reaching files below a checkout through folder descriptors that refuse links, so an action happens in the folder that was checked: used to move `.env` backups and output archives and to copy dependency snapshots |
+| [private_state.py](../skills/twiggle/scripts/private_state.py) | Owner-only per-clone folders outside the checkout and `.git` for the MCP key, npm snapshot, sync records and approved sensitive paths |
+| [safepath.py](../skills/twiggle/scripts/safepath.py) | Reaching files below a checkout through folder descriptors that refuse links, so an action happens in the folder that was checked: used to move sensitive files and output archives and to copy dependency snapshots |
 | [outcome.py](../skills/twiggle/scripts/outcome.py) | The shared rule that a completed effect is reported before cleanup: `Cleanup` and `cleanup_warning`, and `Partial` errors that say what is already done |
 | [mcp_server.py](../skills/twiggle/scripts/mcp_server.py) | MCP stdio server: receipts, tool schemas, and holding, running and collecting chat commands |
 | [drain.py](../skills/twiggle/scripts/drain.py) | Output relay for MCP commands: keeps each stream's tail and confirms when no writer remains |
-| [sensitive.py](../skills/twiggle/scripts/sensitive.py) | Opt-in custody of approved ignored `.env` files: move on release, list, restore and delete |
+| [sensitive.py](../skills/twiggle/scripts/sensitive.py) | Suggest likely credentials, remember exact ignored paths per clone, move approved files on release, list, restore, export, prune and delete |
 | [archives.py](../skills/twiggle/scripts/archives.py) | Listing and age-based pruning of release output archives (`outputs list`, `outputs prune`) |
 | [leftovers.py](../skills/twiggle/scripts/leftovers.py) | Finding and removing what a stopped MCP server or live command left in the Twiggle folder, for `gc` |
 | [artifacts.py](../skills/twiggle/scripts/artifacts.py) | Release guide and archiving of ignored build outputs |
@@ -251,7 +251,7 @@ where agents write, in owner-only folders:
 ```text
 $XDG_STATE_HOME/twiggle/          default ~/.local/state/twiggle, mode 0700
   mcp-keys/<clone-id>.key           MCP receipt key, mode 0600
-  sensitive-policies/<clone-id>.json  approved ignored .env paths and backup folder, mode 0600
+  sensitive-policies/<clone-id>.json  approved sensitive file paths and backup folder, mode 0600
   npm-snapshots/<clone-id>/
     npm-snapshot.lock              exclusive publisher or concurrent readers
     npm-snapshot/                  compatibility marker and node_modules/

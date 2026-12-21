@@ -1,10 +1,11 @@
-"""Opt-in, rename-only custody of individually ignored environment files."""
+"""Opt-in, rename-only custody of individually ignored sensitive files."""
 
 import hashlib
 import json
 import os
 import re
 import secrets
+import shlex
 import stat
 import subprocess
 import tempfile
@@ -12,23 +13,26 @@ import time
 from pathlib import Path
 
 import safepath
-from discovery import CACHES, Refused, valid_scope
+from discovery import CACHES, Refused, allowed_ignored, git, sensitive_name
 from outcome import Cleanup, Partial, quietly
 from registry import write_json
 
 POLICY = "sensitive.json"
 LIMIT = 16384
+MAX_PATHS = 64
 BACKUP = re.compile(r"[0-9a-f]{12}-[0-9a-f]{16}-[0-9a-f]{16}")
 
 
 def validate(paths):
-    if not isinstance(paths, list) or len(paths) > 64:
-        raise Refused("expected up to 64 exact environment file paths")
+    if not isinstance(paths, list) or len(paths) > MAX_PATHS:
+        raise Refused(f"expected up to {MAX_PATHS} exact sensitive file paths")
     for name in paths:
-        if (not isinstance(name, str) or not valid_scope(name)
-                or not re.fullmatch(r"\.env(?:\.[A-Za-z0-9_-]+)*", Path(name).name)
-                or set(Path(name).parts) & CACHES or any(c in name for c in "*?[]")):
-            raise Refused("use exact relative paths such as .env or app/.env.local, outside caches")
+        # Unlike component selectors, these paths are literal arguments. A comma
+        # or colon in a filename has no special meaning, even to Git.
+        if (not isinstance(name, str) or not name.isprintable() or any(c in name for c in "\\*?[]")
+                or re.match(r"^[A-Za-z]:/", name)
+                or any(p in ("", ".", "..", ".git") or p in CACHES for p in name.lower().split("/"))):
+            raise Refused("use exact relative file paths outside caches, without wildcards")
     return sorted(set(paths))
 
 
@@ -100,7 +104,7 @@ def vault(reg, name, *, create=False):
 
 def owned_regular(info):
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
-        raise Refused("expected an owner-held regular environment file without links")
+        raise Refused("expected an owner-held regular sensitive file without links")
     return info
 
 
@@ -108,7 +112,70 @@ def regular(path):
     return owned_regular(path.lstat())
 
 
-SOURCE = "environment file parent"  # safepath reports "linked or replaced environment file parent".
+SOURCE = "sensitive file parent"
+
+
+def source_info(root, relative):
+    with safepath.parent(root, relative, what=SOURCE) as (directory, name):
+        return owned_regular(safepath.lstat_at(directory, name))
+
+
+def check_approval(root, paths):
+    """A task-only path can be absent here. Release checks the actual worktree independently."""
+    present = set()
+    for path in paths:
+        try:
+            source_info(root, path)
+        except FileNotFoundError:
+            continue
+        present.add(path)
+    # Literal pathspecs, including names starting with '-'. Also catches tracked
+    # files missing on disk. Don't read file contents or run project commands.
+    tracked = git(root, "--literal-pathspecs", "ls-files", "-z", "--cached", "--", *paths)
+    if tracked:
+        first = tracked.partition("\0")[0]
+        raise Refused(f"tracked file in the primary checkout: {first!a}")
+    if present:
+        # --directory reports the parent instead of its children when an
+        # entire tree is ignored, matching release's --ignored=matching.
+        ignored = git(root, "--literal-pathspecs", "ls-files", "-z", "--others", "--ignored",
+                      "--directory", "--exclude-standard", "--", *sorted(present))
+        missing = present.difference(ignored.split("\0"))
+        if missing:
+            raise Refused(f"non-ignored file or whole ignored directory in the primary checkout: {min(missing)!a}")
+
+
+def require_approval(reg, root, files, vault_name, approved):
+    """One prompt for all new credentials. Don't suggest approving other ignored files blindly."""
+    pending = sorted(path for path in files if str(path) not in approved)
+    if not pending:
+        return
+    recognized, other = [], []
+    for path in pending:
+        try:
+            validate([str(path)])
+            source_info(root, path)
+        except Refused as error:
+            raise Refused(f"ignored files need review before reuse or removal: {str(path)!a}; {error}") from error
+        (recognized if sensitive_name(path.name) else other).append(str(path))
+    lines = ["ignored files need review before reuse or removal"]
+    if recognized:
+        for path in recognized[:MAX_PATHS]:
+            kind = "environment" if Path(path).name.lower().startswith(".env") else "credential"
+            lines.append(f"unapproved {kind} file: {path!a}")
+        if len(recognized) + len(approved) <= MAX_PATHS:
+            lines.append("To approve private plaintext backups on future releases, run in the primary checkout:")
+            lines.append(shlex.join(["twiggle", "sensitive", "add", "--", *recognized]))
+        else:
+            lines.append(f"Approval limit: {MAX_PATHS} paths per clone. Review twiggle sensitive show.")
+    if other:
+        lines.append("Other ignored files: " + ", ".join(ascii(p) for p in other[:10]))
+        if len(other) > 10:
+            lines.append(f"and {len(other) - 10} more; see git status --short --ignored=matching")
+        lines.append("For custom secrets only, approve exact paths with twiggle sensitive add -- PATH ...")
+    if vault_name is None and legacy(reg):
+        lines.append("an older version's list is no longer used, see twiggle sensitive show")
+    raise Refused("\n".join(lines))
 
 
 def stamp(relative, info):
@@ -187,9 +254,9 @@ def secure(dir_fd, name, info):
     always one `restore` accepts. Opens without following links and never reads."""
     if not info.st_mode & 0o077:
         return info
-    with safepath.open_file(dir_fd, name, what="environment file") as (fd, opened):
+    with safepath.open_file(dir_fd, name, what="sensitive file") as (fd, opened):
         if not os.path.samestat(info, opened):
-            raise Refused("environment file changed before backup")
+            raise Refused("sensitive file changed before backup")
         os.fchmod(fd, 0o600)
         return os.fstat(fd)
 
@@ -207,21 +274,28 @@ def unwind(folder, target):
             return
 
 
-def preserve(reg, root, files, head, origin=None):
+def preserve(reg, root, files, head, origin=None, outputs=()):
     """Recheck approval and all sources before moving any. Never read a payload.
 
     Files move one at a time. If one cannot move, the backups already made are
     named in the error, and nothing this attempt created stays behind empty.
     `origin` ({"branch", "workspace"}) is recorded privately beside each backup,
-    so the owner can tell same-commit backups apart without opening them."""
+    so the owner can tell same-commit backups apart without opening them.
+    Return backup IDs and the paths to protect during output archiving."""
     with reg.locked():
         name, approved = policy(reg)
-        for relative in files:
-            if str(relative) not in approved:
-                hint = ("; an older version's list is no longer used, see twiggle sensitive show"
-                        if name is None and legacy(reg) else "")
-                raise Refused("ignored files need review before reuse or removal; "
-                              f"unapproved environment file: {str(relative)!a}{hint}")
+        # An ignore rule can change from one file to its entire parent.
+        # Never silently put an approved secret into a build archive.
+        protected = [p for p in map(Path, approved) if any(p.is_relative_to(output) for output in outputs)]
+        if protected and files:
+            from artifacts import check_protected
+
+            check_protected(root, protected)  # Before the first sensitive file can move.
+        files = [p for p in files if str(p) in approved or
+                 not allowed_ignored(root, p, removing=False, managed_npm=False)]
+        if not files:
+            return [], protected
+        require_approval(reg, root, files, name, approved)
         store = vault(reg, name)
         # Every source is reached from the checkout one folder at a time without
         # following links, and acted on through that folder's descriptor: a
@@ -229,10 +303,9 @@ def preserve(reg, root, files, head, origin=None):
         # instead of leading outside the checkout.
         sources = {}
         for relative in files:
-            with safepath.parent(root, relative, what=SOURCE) as (directory, name):
-                info = owned_regular(safepath.lstat_at(directory, name))
+            info = source_info(root, relative)
             if info.st_dev != store.stat().st_dev:
-                raise Refused("environment file and private storage must be on the same filesystem")
+                raise Refused("sensitive file and private storage must be on the same filesystem")
             sources[relative] = info
         for relative, info in sources.items():
             with safepath.parent(root, relative, what=SOURCE) as (directory, name):
@@ -253,13 +326,13 @@ def preserve(reg, root, files, head, origin=None):
                     parent.mkdir(mode=0o700)
                 with safepath.parent(root, relative, what=SOURCE) as (directory, name):
                     if stamp(relative, owned_regular(safepath.lstat_at(directory, name))) != stamp(relative, info):
-                        raise Refused("environment file changed before backup")
+                        raise Refused("sensitive file changed before backup")
                     with safepath.directory(target.parent, what="private backup folder") as destination:
                         safepath.rename_at(directory, name, destination, target.name)
                         moved = True
                         after = safepath.lstat_at(destination, target.name)
                 if not os.path.samestat(info, owned_regular(after)) or after.st_mode & 0o077:
-                    raise Refused("environment file changed during backup; inspect private storage")
+                    raise Refused("sensitive file changed during backup; inspect private storage")
             except (OSError, Refused) as error:
                 if not moved:
                     unwind(folder, target)
@@ -273,7 +346,7 @@ def preserve(reg, root, files, head, origin=None):
                                        f"backups ({', '.join(done)})",
                               "Check twiggle sensitive list before retrying.") from error
             saved.append(backup)
-        return saved
+        return saved, protected
 
 
 def entry(folder):
@@ -333,22 +406,25 @@ def manage(reg, args):
             raise Refused("manage sensitive files from the primary checkout")
         name, paths = policy(reg)
         old = None if name else legacy(reg)
-        if op == "set" or (op == "disable" and (paths or old)):
-            paths = validate(args.paths) if op == "set" else []
+        if op in ("set", "add") or (op == "disable" and (paths or old)):
+            requested = validate(args.paths) if op != "disable" else []
+            if requested:
+                check_approval(reg.primary, requested)
+            paths = validate(list(set(paths).union(requested))) if op == "add" else requested
             # Keep finding an older version's backups: its vault name only
             # chooses a folder inside the private backup storage.
             name = name or (old and old[0]) or secrets.token_hex(16)
             data = {"vault": name, "paths": paths}
             if len(json.dumps(data, indent=2)) > LIMIT:
                 raise Refused("sensitive file policy too large")
-            if op == "set":
+            if op in ("set", "add"):
                 vault(reg, name, create=True)
             write_json(policy_file(reg), data)
             old = None
         if op != "show" and name and os.path.lexists(reg.home / POLICY):
             # Replaced by the private policy: it approves nothing. Retried until it succeeds.
             quietly((reg.home / POLICY).unlink, missing_ok=True)
-        if op in ("show", "set", "disable"):
+        if op in ("show", "set", "add", "disable"):
             result = {"scope": "clone", "paths": paths}
             if old:
                 result["previous_paths"] = old[1]

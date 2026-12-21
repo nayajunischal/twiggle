@@ -65,12 +65,17 @@ def build_parser(description):
     commands.add_parser("enable", help="use Twiggle for coding chats in this clone")
     commands.add_parser("disable", help="turn off automatic chat routing in this clone")
     sensitive_parser = commands.add_parser(
-        "sensitive", help="manage private backups of approved ignored .env files",
-        description="Opt in exact ignored .env paths for private backups on release. "
-        "Release moves files without reading them. Backups remain plaintext until deleted. "
-        "Manage from the primary checkout.")
+        "sensitive", help="manage private backups of individually ignored files",
+        description="Release suggests common credentials such as .env and client_secret.json. "
+        "Approve any individually Git-ignored regular file by exact path from the primary checkout. "
+        "Future releases in this clone move approved files automatically without reading them. "
+        "Backups remain plaintext until deleted.")
     custody = sensitive_parser.add_subparsers(dest="operation", required=True)
     custody.add_parser("show", help="show this clone's approved paths")
+    custody.add_parser("add", help="approve additional paths without replacing previous approvals",
+                       description="Approve one or more exact paths, e.g. twiggle sensitive add -- "
+                       "api/client_secret.json company-auth.dat. No globs, links or caches.").add_argument(
+        "paths", nargs="+", metavar="PATH")
     custody.add_parser("set", help="replace approved paths, e.g. .env app/.env.local").add_argument(
         "paths", nargs="+", metavar="PATH")
     custody.add_parser("disable", help="stop future backups; keep existing files")

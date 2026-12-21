@@ -1,8 +1,9 @@
-"""Exercise private environment file retention with disposable files and homes."""
+"""Exercise sensitive file retention with disposable files and homes."""
 
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -38,6 +39,156 @@ class SensitiveCase(RepoCase):
 
 class SensitiveRelease(SensitiveCase):
 
+    def test_one_suggestion_for_credentials_and_explicit_approval_for_custom_files(self):
+        directory = "my team's $app"
+        known = [".env", f"{directory}/client_secret.json", f"{directory}/server.key"]
+        custom = ["production-config.json", "my-google-oauth.json", "company-auth.dat", "no-extension",
+                  "--local", "company,service:prod"]
+        (self.repo / ".gitignore").write_text(".env\nclient_secret.json\nserver.key\n" + "\n".join(custom) + "\n")
+        self.git("commit", "-qam", "ignore private files")
+        for branch in ("first", "later"):
+            task = self.acquire(branch)
+            root = Path(task["path"])
+            (root / directory).mkdir(exist_ok=True)
+            for path in known + custom:
+                (root / path).write_bytes(b"\x00private fixture\xff")
+            if branch == "first":
+                blocked = subprocess.run([CLI, "-C", self.repo, "release", task["lease"]], env=self.env,
+                                         text=True, capture_output=True, timeout=30)
+                self.assertNotEqual(blocked.returncode, 0)
+                self.assertNotIn("private fixture", blocked.stdout + blocked.stderr)
+                self.assertNotIn(task["lease"], blocked.stderr)
+                command, = [line for line in blocked.stderr.splitlines() if line.startswith("twiggle sensitive add")]
+                self.assertEqual(shlex.split(command), ["twiggle", "sensitive", "add", "--", *known])
+                for path in custom:
+                    self.assertIn(path, blocked.stderr)
+                self.assertFalse(self.store.exists())
+                self.assertEqual(self.cli("sensitive", "show")["paths"], [])
+                self.cli(*shlex.split(command)[1:])
+                self.cli("release", task["lease"], error="Other ignored files")
+                self.assertTrue(all((root / path).exists() for path in known + custom))
+                self.cli("sensitive", "add", "--", *custom)
+            result = self.cli("release", task["lease"])
+            self.assertEqual(len(result["sensitive_backups"]), len(known + custom))
+            self.assertTrue(all(not (root / path).exists() for path in known + custom))
+        self.cli("sensitive", "disable")
+        report = self.cli("sensitive", "list")
+        self.assertEqual(report["review"], [])
+        self.assertEqual(len(report["backups"]), 2 * len(known + custom))
+        entry = next(row for row in report["backups"] if row["file"] == "company-auth.dat")
+        restored = Path(self.cli("sensitive", "restore", entry["id"])["path"])
+        self.assertEqual(restored.read_bytes(), b"\x00private fixture\xff")
+
+    def test_approved_custom_file_cannot_be_archived_when_the_parent_becomes_ignored(self):
+        self.cli("sensitive", "add", "build/config.dat", ".env")
+        task = self.acquire("custom")
+        root = Path(task["path"])
+        (root / "build").mkdir()
+        file = root / "build/config.dat"
+        file.touch()
+        (root / ".env").touch()
+        self.cli("release", task["lease"], error="whole ignored output directory")
+        self.assertTrue(file.exists())
+        self.assertTrue((root / ".env").exists())
+        self.assertEqual(self.cli("sensitive", "list")["backups"], [])
+
+    def test_late_custom_file_in_an_archive_is_reported(self):
+        import artifacts
+        import registry
+        import releasing
+
+        self.cli("sensitive", "add", "build/custom.dat")
+        task = self.acquire("late")
+        root = Path(task["path"])
+        (root / "build").mkdir()
+        (root / "build/result").touch()
+        rename = artifacts.safepath.rename_at
+
+        def add_before_rename(*args):
+            (root / "build/custom.dat").touch()
+            rename(*args)
+
+        with patch.object(artifacts.safepath, "rename_at", add_before_rename), redirect_stderr(io.StringIO()):
+            result = releasing.release(registry.Registry(str(self.repo)), task["lease"])
+        self.assertIn("approved sensitive file", result["output_archive_warning"])
+        self.assertTrue((Path(result["output_archive"]) / "build/custom.dat").is_file())
+
+    def test_custom_approval_does_not_move_files_committed_on_a_task_branch(self):
+        self.cli("sensitive", "add", "custom.dat")
+        task = self.acquire("tracked")
+        root = Path(task["path"])
+        (root / "custom.dat").write_text("tracked")
+        self.git("add", "custom.dat", cwd=root)
+        self.git("commit", "-qm", "record file", cwd=root)
+        self.assertNotIn("sensitive_backups", self.cli("release", task["lease"]))
+        self.assertEqual(self.git("show", "tracked:custom.dat"), "tracked")
+        self.assertEqual(self.cli("sensitive", "list")["backups"], [])
+
+    def test_existing_task_can_add_one_credential_path_without_replacing_env_approval(self):
+        relative = "backend/example/api/client_secret.json"
+        (self.repo / ".gitignore").write_text(".env\nclient_secret.json\n")
+        self.git("commit", "-qam", "ignore local credentials")
+        self.cli("sensitive", "set", ".env")
+        task = self.acquire("oauth")
+        root = Path(task["path"])
+        source = root / relative
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"private fixture\xff")  # No parsing or reserialization.
+        source.chmod(0o644)
+        inode = source.stat().st_ino
+        (root / ".env").write_text("also private")
+        self.cli("release", task["lease"], error="unapproved credential file")
+        self.cli("sensitive", "add", relative, cwd=root, error="primary checkout")
+        self.cli("sensitive", "add", "other/client_secret.json")
+        self.cli("release", task["lease"], error=relative)
+        self.assertTrue((root / ".env").is_file())
+        self.assertEqual(source.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(self.cli("sensitive", "list")["backups"], [])
+        expected = [".env", relative, "other/client_secret.json"]
+        self.assertEqual(self.cli("sensitive", "add", relative, ".env")["paths"], expected)
+        self.assertEqual(self.cli("sensitive", "add", relative)["paths"], expected)
+        result = self.cli("release", task["lease"])
+        report = self.cli("sensitive", "list")
+        self.assertNotIn("private fixture", json.dumps([result, report]))
+        self.assertEqual(report["review"], [])
+        backups = {row["file"]: row["id"] for row in report["backups"]}
+        self.assertEqual(set(backups), {".env", relative})
+        self.assertEqual(set(result["sensitive_backups"]), set(backups.values()))
+        reused = self.acquire("next")
+        self.assertEqual(reused["path"], task["path"])
+        self.assertFalse(source.exists())
+        self.cli("sensitive", "disable")
+        restored = Path(self.cli("sensitive", "restore", backups[relative])["path"])
+        self.assertTrue(restored.is_relative_to(self.store))
+        self.assertEqual(restored.stat().st_ino, inode)
+        self.assertEqual(restored.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(restored.read_bytes(), b"private fixture\xff")
+        self.assertFalse(source.exists())
+
+    def test_key_and_json_links_block_all_moves_and_unignored_files_still_block_release(self):
+        self.cli("sensitive", "add", "local.key", "credentials.json")
+        task = self.acquire("credentials")
+        root = Path(task["path"])
+        source = root / "local.key"
+        source.write_bytes(b"\x00fixture")
+        other = root / "credentials.json"
+        other.touch()
+        self.cli("release", task["lease"], error="changes")
+        other.unlink()
+        self.assertTrue(source.is_file())
+        source.unlink()
+        source.symlink_to(self.repo / "README")
+        self.cli("release", task["lease"], error="without links")
+        source.unlink()
+        os.link(self.repo / "README", source)
+        self.cli("release", task["lease"], error="without links")
+        source.unlink()
+        source.write_bytes(b"\x00fixture")
+        backup, = self.cli("release", task["lease"])["sensitive_backups"]
+        self.assertEqual(self.cli("sensitive", "list")["backups"][0]["file"], "local.key")
+        self.cli("sensitive", "delete", backup, "--confirm", backup)
+        self.assertEqual(self.cli("sensitive", "list")["backups"], [])
+
     @unittest.skipUnless(shutil.which("gpg"), "encrypted export requires GnuPG")
     def test_encrypted_export_requires_full_local_fingerprint_and_preserves_original(self):
         with tempfile.TemporaryDirectory() as keys:
@@ -47,12 +198,19 @@ class SensitiveRelease(SensitiveCase):
                 return subprocess.check_output(["gpg", "--no-options", "--batch", *args], env=self.env,
                                                stderr=subprocess.DEVNULL, timeout=30)
 
-            self.cli("sensitive", "set", "app/config/.env")
+            custom = "app/config/company-auth.dat"
+            (self.repo / ".gitignore").write_text(".env\ncompany-auth.dat\n")
+            self.git("commit", "-qam", "ignore custom credential")
+            self.cli("sensitive", "set", "app/config/.env", custom)
             task = self.acquire("export")
-            source = Path(task["path"]) / "app/config/.env"
+            source = Path(task["path"]) / custom
             source.parent.mkdir(parents=True)
-            source.write_bytes(b"private fixture\n")
-            backup = self.cli("release", task["lease"])["sensitive_backups"][0]
+            source.write_bytes(b"\x00private fixture\xff")
+            source.with_name(".env").write_bytes(b"private fixture\n")
+            self.cli("release", task["lease"])
+            backups = self.cli("sensitive", "list")["backups"]
+            self.assertEqual({b["file"] for b in backups}, {"app/config/.env", custom})
+            backup = backups[0]["id"]
             args = ("sensitive", "export", backup, "--recipient")
             self.cli(*args, "short", error="full verified")
             self.cli(*args, "1" * 40, error="GPG export failed")
@@ -61,14 +219,15 @@ class SensitiveRelease(SensitiveCase):
                 "Fixture <fixture@example.org>", "rsa2048", "encr", "1d")
             fingerprint = next(row.split(":")[9] for row in gpg("--with-colons", "--list-keys").decode().splitlines()
                                if row.startswith("fpr:"))
-            result = self.cli(*args, fingerprint)
-            self.assertTrue(result["plaintext_retained"])
-            output = Path(result["path"])
-            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
-            self.assertNotIn(b"private fixture", output.read_bytes())
-            restored = Path(self.cli("sensitive", "restore", backup)["path"])
-            self.assertEqual(restored.parent.parent.stat().st_mode & 0o777, 0o700)
-            self.assertEqual(gpg("--decrypt", output), restored.read_bytes())
+            for entry in backups:
+                result = self.cli("sensitive", "export", entry["id"], "--recipient", fingerprint)
+                self.assertTrue(result["plaintext_retained"])
+                output = Path(result["path"])
+                self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+                self.assertNotIn(b"private fixture", output.read_bytes())
+                restored = Path(self.cli("sensitive", "restore", entry["id"])["path"])
+                self.assertEqual(restored.parent.parent.stat().st_mode & 0o777, 0o700)
+                self.assertEqual(gpg("--decrypt", output), restored.read_bytes())
 
     def test_two_existing_chat_tasks_back_up_independently_and_reuse_clean_slots(self):
         for key in ("TWIGGLE_SESSION", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID"):
@@ -164,7 +323,7 @@ class SensitiveRelease(SensitiveCase):
         task = self.acquire("task")
         root = Path(task["path"])
         self.cli("sensitive", "set", ".env", cwd=root, error="primary checkout")
-        for name in ("../.env", ".env*", "app/../.env", "/.env", "local.key", "node_modules/.env"):
+        for name in ("../.env", ".env*", "app/../.env", "/.env", "local/", "node_modules/.env"):
             self.cli("sensitive", "set", name, error="exact relative")
         self.cli("sensitive", "set", ".env")
         (root / "app").mkdir()
@@ -325,6 +484,61 @@ class SensitivePrune(SensitiveCase):
 
 class SensitivePolicy(SensitiveCase):
     """The approved list is kept outside .git, where agents can write."""
+
+    def test_supported_credentials_and_rejected_additions(self):
+        from discovery import sensitive_name
+
+        paths = ["client_secret_123-abc.apps.googleusercontent.com.json", "api/client-secrets.json",
+                 "service_account.json", "service-account-prod.json", "credentials.json",
+                 "secrets.local.yaml", "secrets.yml", ".secrets.toml", "token.json", ".netrc",
+                 ".pypirc", ".npmrc", "id_ed25519", "id_rsa", "id_ecdsa", "tls/server.pem",
+                 "private.key", "bundle.p12", "signing.pfx"]
+        for path in paths:
+            self.assertTrue(sensitive_name(Path(path).name), path)
+        self.assertEqual(self.cli("sensitive", "add", *paths)["paths"], sorted(paths))
+        for bad in ("*.json", "api/*/credentials.json", "/private.key", ".git/credentials.json",
+                    "app/../secrets.yml", "node_modules/client_secret.json", ".venv/client_secret.json",
+                    "C:/private", "a\\file", "a//file", ".GiT/objects/file", "app/.NEXT/other", "a\nfile"):
+            with self.subTest(bad=bad):
+                self.cli("sensitive", "add", ".env", bad, error="exact relative")
+        self.assertEqual(self.cli("sensitive", "show")["paths"], sorted(paths))
+        self.assertEqual(self.cli("sensitive", "set", ".env")["paths"], [".env"])
+
+    def test_primary_approval_rejects_unsafe_files_as_a_batch(self):
+        (self.repo / "untracked").touch()
+        (self.repo / "build").mkdir()
+        (self.repo / "build/hidden.dat").touch()
+        (self.repo / "folder").mkdir()
+        (self.repo / "link").symlink_to(self.repo / "folder")
+        (self.repo / "local.key").symlink_to(self.repo / "README")
+        os.mkfifo(self.repo / "pipe")
+        self.cli("sensitive", "add", ".env")
+        for path, error in (("package.json", "tracked"), ("untracked", "non-ignored"),
+                            ("build/hidden.dat", "whole ignored directory"),
+                            ("folder", "regular"), ("local.key", "without links"),
+                            ("link/new.dat", "linked"), ("pipe", "regular")):
+            with self.subTest(path=path):
+                self.cli("sensitive", "add", "safe.dat", path, error=error)
+        self.assertEqual(self.cli("sensitive", "show")["paths"], [".env"])
+
+    def test_existing_ignored_file_and_task_only_path_can_be_approved_together(self):
+        (self.repo / "config").mkdir()
+        primary = self.repo / "config/local.key"
+        primary.write_bytes(b"primary fixture")
+        paths = ["config/local.key", "task-only.dat"]
+        self.assertEqual(self.cli("sensitive", "add", *paths)["paths"], paths)
+        self.assertEqual(primary.read_bytes(), b"primary fixture")
+        (self.repo / "package.json").unlink()
+        self.cli("sensitive", "add", "package.json", error="tracked file")
+        self.assertEqual(self.cli("sensitive", "show")["paths"], paths)
+
+    def test_add_respects_total_limit_and_does_not_adopt_a_shared_policy(self):
+        self.legacy([".env"])
+        paths = [f"service{i}/client_secret.json" for i in range(64)]
+        self.assertEqual(self.cli("sensitive", "add", *paths)["paths"], sorted(paths))
+        self.assertEqual(self.cli("sensitive", "add", paths[0])["paths"], sorted(paths))
+        self.cli("sensitive", "add", ".env", error="64 exact")
+        self.assertEqual(self.cli("sensitive", "show")["paths"], sorted(paths))
 
     def legacy(self, paths, vault="0" * 32):
         file = self.repo / ".git/twiggle/sensitive.json"
@@ -592,7 +806,7 @@ class SensitiveFaults(SensitiveCase):
                 backups = [p.read_text() for p in self.store.rglob(".env")]
                 self.assertNotIn("outside fixture", backups)
                 if when == "before checks":
-                    self.assertIn("linked or replaced environment file parent", str(saved))
+                    self.assertIn("linked or replaced sensitive file parent", str(saved))
                 else:  # The checked folder's own file moved, through its descriptor.
                     self.assertFalse((root / "app-real/.env").exists())
                     self.assertIn("task fixture", backups)

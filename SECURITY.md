@@ -46,4 +46,4 @@ cross-task changes; it cannot defend against a malicious process on the account.
   Backups are plaintext, owner-only, and retained until explicit action.
   Review `twiggle sensitive list` and `twiggle sensitive prune --older-than 30`
   regularly. Review recovered files and encrypted exports separately.
-  [Backup and export instructions](docs/cli.md#private-environment-file-backups).
+  [Backup and export instructions](docs/cli.md#private-backups-of-sensitive-files).
