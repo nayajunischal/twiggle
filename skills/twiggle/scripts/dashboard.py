@@ -1,7 +1,6 @@
 """Interactive, local view of public Twiggle reports. No background workers."""
 
 import io
-import os
 import time
 from contextlib import redirect_stdout, suppress
 from pathlib import Path
@@ -12,68 +11,51 @@ from discovery import Refused
 from registry import Registry
 from welcome import cells, clean, fit
 
+# The menu has 21 columns by 8 rows for the weasel. Render the dots as
+# ordinary text so light, dark and NO_COLOR terminals use the same artwork.
+SPRIG = (
+    "       ⣠⣶⠶⢶⣤",
+    "     ⣠⣴⡿⠃  ⠻⠿⠶⣶⣤⣤⣤⣤⣄",
+    "⢀⣴⠾⠿⠿⠟⠁        ⠈⢻⣿⣿⣿",
+    "⢸⣿⡀    ⢀⣴⠟⠛⠂⣤⣀⣠⣴⠟⣡⣿⠃",
+    " ⠙⣿⡇   ⠈⠁   ⠈⠉⠙⢶⡸⢟⣡⣤⡄",
+    "  ⢻⣧       ⣀⣤⣶⠿⠃⠹⣾⡿⠟⠁",
+    "   ⠙⠿⢶⣶⣶⡶⠾⠟⠛⠉    ⣿⣿⣆",
+    "                 ⠈⠻⠿",
+)
+DASH = (
+    "               ⣀⡀",
+    "           ⣀⣀⣤⡾⠋⠹⠶⣦⣤⡄",
+    "⢀⣤⣄    ⢀⣀⣀⣼⣏⠉⠁⡴⠒⢠⣠⣽⣿⠇",
+    "⠸⣿⣿⡷⠶⠶⠾⠛⠉⠉⠉⠁   ⣠⣴⠾⠛⠁",
+    " ⠙⠿⣦⣤⣄⡀    ⣀⣤⣶⣤⣬⣽⠇",
+    "     ⣿⠃⢠⡶⠶⠛⠋⠁",
+    "    ⠸⢧⡴⠟",
+)
+PEEK = (
+    "           ⣀⣀⣠⣶⢶⣦⡄",
+    "  ⣠⣤⣤⣤⣴⡶⠿⠛⠛⠛⠛⠋  ⢘⣿",
+    " ⢸⣿⠁ ⠉⠁         ⠈⢻⣦",
+    " ⠈⣿⡆  ⣤⡄  ⣀⣀ ⢺⡷   ⢿⡇",
+    " ⣸⡟   ⠙⠃ ⡛⣿⣟⣠     ⣸⡇",
+    " ⢻⣇⢠⣴⠶⣦⡀ ⠉⠁⠈ ⢀⣴⠶⣦⣤⣿⠃",
+    "⠘⠛⠛⣿⡁ ⢸⣿⠛⠛⠛⠛⠛⣿⡇ ⢈⣿⠛⠛⠛",
+    "   ⠘⠳⠶⠟⠃     ⠘⠻⠶⠾⠃",
+)
+SMALL_SNOOZE = (
+    "⢀⡤⠒⣩⠭⠵⠦⢤⡀",
+    "⢸⣴⣞⡁⠒⢂⣀⣼⡇",
+    "⠈⠓⠬⠭⣉⠭⠿⠛⠁",
+)
 MENU = (
-    ("Worktrees", "Branches, agents and previews"),
-    ("Activity", "CPU, memory, ports and queues"),
-    ("Doctor", "Check this project's setup"),
-    ("Agents", "Connect your everyday chats"),
-    ("Demo", "Try two tasks in a temporary repo"),
+    ("Worktrees", "Branches, agents and previews", SPRIG),
+    ("Activity", "CPU, memory, ports and queues", DASH),
+    ("Doctor", "Check this project's setup", PEEK),
+    ("Agents", "Connect your everyday chats", PEEK),
+    ("Demo", "Try two tasks in a temporary repo", DASH),
 )
 HOSTS = {"claude": "Claude Code", "codex": "Codex CLI", "codex-app": "Codex App", "opencode": "OpenCode"}
 ERRORS = (Refused, OSError, ValueError, KeyError)
-
-# Terminal rendition of assets/twiggle.svg. Each pair of rows shares a cell.
-SQUIRREL = (
-    ".........##...##.........",
-    ".........#o#.#o#...###...",
-    ".........#bo##o#...#g#...",
-    ".........#oooooo#...b....",
-    "..####..#oboooooo#..b.###",
-    ".#oooob##oo########.b.#g#",
-    "#ooooob##oc#ww##ww#.b.b..",
-    "#ooooob##cc#w###w##bbb...",
-    "#bo#oob##bc########bb....",
-    "#b#ooob###occc#cc#bb.....",
-    ".##ooob#o#occc###bb......",
-    "..#ooo##b#occc#######....",
-    "..#obo#bo####c#=====#....",
-    "..##bo#bo#ccc#=====#.....",
-    "...#bb#bo#ccc#=====#.....",
-    "....################.....",
-)
-
-
-def mascot(curses):
-    """Use half blocks on color terminals, line art on monochrome terminals."""
-    if curses.has_colors() and curses.COLORS >= 256 and not os.getenv("NO_COLOR"):
-        palette = {".": -1, "#": 235, "o": 173, "b": 95, "g": 154, "c": 230, "w": 231, "=": 237}
-        styles = {}
-
-        def style(fg, bg):
-            if (fg, bg) not in styles:
-                number = len(styles) + 1
-                curses.init_pair(number, palette[fg], palette[bg])
-                styles[fg, bg] = curses.color_pair(number)
-            return styles[fg, bg]
-
-        pixels = []
-        with suppress(curses.error):
-            for y in range(0, len(SQUIRREL), 2):
-                for x, (top, bottom) in enumerate(zip(SQUIRREL[y], SQUIRREL[y + 1])):
-                    if top != ".":
-                        pixels.append((y // 2, x, "▀", style(top, bottom)))
-                    elif bottom != ".":
-                        pixels.append((y // 2, x, "▄", style(bottom, top)))
-            pixels.append((6, 16, ">_", style("w", "=")))
-            return pixels
-    return [(i + 1, 2, row, curses.A_NORMAL) for i, row in enumerate((
-        r"        /\_/\      o",
-        r"  ___  /     \     | o",
-        r" / _ \ | [o][o]    |/",
-        r"| / \ \ \_ ^_/   _/",
-        r" \  | | /  _____",
-        r"  \_|_|/__/ >_ /",
-    ))]
 
 
 def wrap(text, width):
@@ -219,10 +201,6 @@ class Dashboard:
             curses.curs_set(0)
         if hasattr(curses, "set_escdelay"):
             curses.set_escdelay(35)
-        if curses.has_colors():
-            with suppress(curses.error):
-                curses.use_default_colors()
-        self.mascot = mascot(curses)
 
     def put(self, y, x, text, style=0, width=None):
         remaining = self.width - x
@@ -234,12 +212,12 @@ class Dashboard:
     def home(self):
         top = (self.height - 16) // 2
         x = max(0, (self.width - 53) // 2)
-        for y, column, pixels, style in self.mascot:
-            self.put(top + y, x + column, pixels, style)
+        for y, line in enumerate(MENU[self.index][2]):
+            self.put(top + y, x + 2, line)
         self.put(top + 2, x + 27, "twiggle", self.bold)
         self.put(top + 4, x + 27, "Git worktrees", self.muted)
         self.put(top + 5, x + 27, "for parallel agents" if self.width >= 46 else "for agents", self.muted)
-        for i, (name, hint) in enumerate(MENU):
+        for i, (name, hint, _) in enumerate(MENU):
             y = top + 9 + i
             style = self.selected if self.index == i else 0
             self.put(y, x, " " * min(53, self.width), style)
@@ -359,12 +337,18 @@ class Dashboard:
         elif not self.page:
             self.home()
         else:
-            self.put(1, 0, ">_ twiggle", self.accent | self.bold)
+            idle = self.page == 1 and self.report and self.selected_row()["state"] == "available"
+            for y, line in enumerate(SMALL_SNOOZE if idle else welcome.SMALL_SPRIG):
+                self.put(y, 0, line)
             title = self.reg.root.name if self.reg else "Local"
-            self.put(1, 13, title, self.bold, self.width - 30)
+            start = welcome.MARK_WIDTH
+            if self.width >= 54:
+                self.put(1, start, "twiggle", self.bold)
+                start += len("twiggle  ")
+            self.put(1, start, title, self.bold, self.width - start - 17)
             self.put(1, self.width - 15, ("watch  " if self.watch else "       ") + self.clock, self.muted)
             x = 0
-            for i, (name, _) in enumerate(MENU[:4], 1):
+            for i, (name, _, _) in enumerate(MENU[:4], 1):
                 short = ("Trees", "Stats", "Check", "Chats")
                 tab = f" {i} {name if self.width >= 50 else short[i - 1]} "
                 self.put(3, x, tab, self.selected if self.page == i else self.muted)

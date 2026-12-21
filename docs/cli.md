@@ -57,7 +57,8 @@ you can try the demo or check your agent setup.
 
 ![Inline keyboard picker with worktree counts and six actions on a light background](welcome.png)
 
-All text uses the terminal's own foreground color. [Dark terminal example](welcome-dark.png).
+The picker uses the terminal's own foreground color for text and the weasel.
+It hides the weasel when the project name or counts need the space. [Dark terminal example](welcome-dark.png).
 The filled square marks the selection even with `NO_COLOR=1`.
 
 `twiggle --brief` prints the overview and exits immediately. In a project,
@@ -73,6 +74,12 @@ Worktrees. Outside Git it opens the menu. Use a UTF-8 terminal at least 46
 columns by 17 rows with Python's standard `curses` module.
 
 ![Worktrees showing branches, owners, live capacity and the selected protected primary checkout](worktrees.png)
+
+[Sprig](../skills/twiggle/assets/twiggle.svg) [curls up](mascots/snooze.svg)
+when you select an `available` workspace. Press **Esc** to open the menu
+and use **↑ / ↓** to see the [running](mascots/dash.svg) and
+[peeking](mascots/peek.svg) poses. The artwork uses Unicode Braille
+characters and needs no terminal graphics support.
 
 | Key | Action |
 | --- | --- |

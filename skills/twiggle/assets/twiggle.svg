@@ -1,1 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="660" height="440" viewBox="1 5 132 88"><title>Twiggle squirrel with a terminal and branching twig</title><g id="tail"><path fill="#202426" d="M5 38H9V34H13V31H17V28H36V32H40V36H44V42H51V78H45V86H26V82H21V77H17V64H12V59H5Z"/><path fill="#bd7444" d="M9 40H13V36H18V32H35V36H39V41H42V55H38V64H34V82H27V78H24V74H21V57H17V55H9Z"/><path fill="#d88b50" d="M13 39H18V33H34V36H20V40H16V48H13Z"/><path fill="#874a30" d="M9 49H13V55H17V58H9ZM24 71H28V77H34V82H27V78H24ZM35 47H39V42H42V56H38V64H34V56H35Z"/><path fill="#202426" d="M17 54H21V50H25V55H22V64H18Z"/></g><g id="twig"><path fill="#693c29" d="M89 61V54H101V45H104V24H109V42H113V39H119V44H115V47H108V53H104V61Z"/><g transform="translate(102 14)"><path fill="#202426" d="M0 2H2V0H12V2H14V10H12V12H2V10H0Z"/><path fill="#78c82a" d="M3 3H11V9H3Z"/><path fill="#adfa30" d="M4 3H10V8H4Z"/></g><g transform="translate(115 30)"><path fill="#202426" d="M0 2H2V0H12V2H14V10H12V12H2V10H0Z"/><path fill="#78c82a" d="M3 3H11V9H3Z"/><path fill="#adfa30" d="M4 3H10V8H4Z"/></g></g><g id="body"><path fill="#202426" d="M35 89V77H38V68H41V55H46V48H77V89Z"/><path fill="#bd7444" d="M39 85V78H42V68H45V58H52V54H70V85Z"/><path fill="#874a30" d="M39 85V78H42V68H45V59H50V68H47V73H44V85Z"/><path fill="#ffedc9" d="M55 85V74H59V60H74V85Z"/><path fill="#202426" d="M49 56H53V66H55V70H68V74H54V85H51V73H48V69H51V65H49Z"/></g><g id="head"><path fill="#202426" d="M44 40H47V29H51V25H48V13H51V10H59V13H62V17H65V21H72V14H75V10H83V13H86V27H90V30H94V35H97V46H93V54H89V58H77V64H59V60H52V57H47V51H44Z"/><path fill="#d88b50" d="M48 41H51V31H55V24H52V14H58V17H61V21H64V24H76V15H78V14H82V29H86V33H90V44H87V51H76V57H55V53H51V48H48Z"/><path fill="#874a30" d="M76 23V16H81V26H78V23ZM52 24V16H55V21H58V25H55V27H52ZM48 41H52V48H56V53H51V49H48Z"/><path fill="#ffedc9" d="M53 44H58V40H62V37H91V52H87V55H74V60H60V56H55V51H53Z"/><path fill="#693c29" d="M53 31H60V34H53Z"/><path fill="#202426" d="M58 35H78V38H81V35H97V47H81V41H78V47H62V39H58Z"/><path fill="#ffffff" d="M65 38H75V44H65ZM84 38H94V44H84Z"/><path fill="#202426" d="M70 40H74V45H70ZM89 40H93V45H89ZM77 47H83V49H81V51H79V49H77Z"/><path fill="#874a30" d="M74 50H76V52H81V53H76V52H74Z"/></g><g id="terminal"><path fill="#202426" d="M52 85H71L76 65H109L104 88H52Z"/><path fill="#303638" d="M79 67H106L102 84H75Z"/><path fill="#ffffff" d="M84 71L85.5 69.5L92 74.5L85.5 80L84 78L89 74.5ZM93 77H100V79H93Z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 256 256" role="img" aria-label="Weasel carrying a forked twig">
+  <title>Weasel carrying a forked twig</title>
+  <defs>
+    <path id="sprig0" d="M40 132C18 128 15 104 27 93C36 84 49 84 59 90C68 79 79 70 92 65C92 44 113 34 128 45C134 49 136 55 137 62C164 62 180 80 206 73C222 69 225 80 220 96C210 132 155 174 107 185C63 195 32 177 40 132Z"/>
+    <path id="sprig1" d="M161 124Q186 137 202 174"/>
+    <path id="sprig2" d="M200 168C197 150 211 134 234 137C235 157 221 170 200 168ZM202 172C220 173 231 191 224 213C204 209 193 195 202 172Z"/>
+  </defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <use xlink:href="#sprig0" fill="white" stroke="white" stroke-width="25"/>
+    <use xlink:href="#sprig1" fill="none" stroke="white" stroke-width="20"/>
+    <use xlink:href="#sprig2" fill="white" stroke="white" stroke-width="14"/>
+    <use xlink:href="#sprig0" fill="white" stroke="black" stroke-width="14"/>
+    <use xlink:href="#sprig1" fill="none" stroke="black" stroke-width="9"/>
+    <use xlink:href="#sprig2" fill="black" stroke="black" stroke-width="3"/>
+    <path d="M183 79C181 69 215 62 222 71C228 79 216 99 209 99C200 99 184 87 183 79Z"/>
+    <path d="M97 126Q106 105 127 109M146 120C166 134 190 115 201 93" stroke="black" fill="none" stroke-width="12"/>
+    <path d="M171 130Q184 140 194 158" stroke="white" fill="none" stroke-width="17"/>
+    <path d="M161 124Q186 137 202 174" stroke="black" fill="none" stroke-width="9"/>
+  </g>
+</svg>

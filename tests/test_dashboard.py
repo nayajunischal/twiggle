@@ -15,6 +15,8 @@ import unittest
 
 from test_twiggle import CLI, RepoCase
 
+BRAILLE = r"[\u2801-\u28ff]"
+
 
 class Dashboard(RepoCase):
     def brief(self, *args, width=80, color=True, cwd=None):
@@ -45,6 +47,7 @@ class Dashboard(RepoCase):
 
     def test_brief_prints_a_read_only_summary_and_returns_without_a_keypress(self):
         text = self.brief()
+        self.assertNotRegex(text, BRAILLE)
         self.assertIn("test project / main", text)
         self.assertIn("1 worktree ", text)
         self.assertIn("twiggle enable", text)
@@ -116,6 +119,7 @@ class Dashboard(RepoCase):
 
     def test_inline_picker_uses_terminal_text_color_and_runs_selected_command(self):
         text = self.picker(keys=b"\x1b[A\r")  # Wrap from status to --help.
+        self.assertRegex(text, BRAILLE)
         self.assertIn("What would you like to do?", text)
         self.assertIn("└  twiggle --help", text)
         self.assertIn("usage: twiggle", text)
@@ -127,12 +131,23 @@ class Dashboard(RepoCase):
     def test_inline_selection_respects_target_and_cancellation(self):
         task = self.acquire("review/my-work")
         text = self.picker("-C", task["path"], keys=b"\x1b[B\x1b", width=36, color=False)
+        self.assertNotRegex(text, BRAILLE)
         self.assertIn("review/my-work", text)
         self.assertIn("■ Check task readiness", text)
         self.assertIn("Cancelled", text)
         self.assertNotIn("\x1b[38;", text)
         self.assertNotIn(task["lease"], text)
         self.cli("release", task["lease"])
+
+    def test_picker_mascot_yields_to_long_project_names(self):
+        text = self.picker(keys=b"q", color=False)
+        self.assertRegex(text, BRAILLE)
+        self.assertNotIn("\x1b[38;", text)
+        branch = "task/" + "x" * 41
+        self.git("switch", "-qc", branch)
+        text = self.picker(keys=b"q", color=False)
+        self.assertNotRegex(text, BRAILLE)
+        self.assertIn(f"test project / {branch}", text)
 
     def test_picker_interrupt_restores_echo_and_default_action_is_read_only(self):
         self.assertIn("Cancelled", self.picker(keys=None))
@@ -148,6 +163,7 @@ class Dashboard(RepoCase):
             self.assertIn("twiggle setup", result.stdout)
             self.assertIn("twiggle demo", result.stdout)
             self.assertNotIn("\x1b", result.stdout)
+            self.assertNotRegex(result.stdout, BRAILLE)
 
     def test_redirected_guide_keeps_project_out_of_logs(self):
         self.git("switch", "-qc", "sensitive-name")
@@ -184,9 +200,10 @@ class Dashboard(RepoCase):
                 output += os.read(master, 8192)
             self.assertNotIn(task["lease"].encode(), output)
             self.assertIn(needle, output)
+            return output.decode(errors="replace")
 
-        expect(b"review/my-work")
-        expect(b"choose", b"\x1b")
+        self.assertRegex(expect(b"review/my-work"), BRAILLE)
+        self.assertRegex(expect(b"choose", b"\x1b"), BRAILLE)
         expect(b"review/my-work", b"1")
         expect(task["id"].encode(), b"\r")
         expect(b"Allocated", b"d")

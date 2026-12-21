@@ -3,6 +3,6 @@ interface:
   short_description: "Reuse Git worktrees and isolate parallel agent previews"
   icon_small: "./assets/twiggle-small.png"
   icon_large: "./assets/twiggle.png"
-  brand_color: "#BD7444"
+  brand_color: "#171717"
 policy:
   allow_implicit_invocation: true
