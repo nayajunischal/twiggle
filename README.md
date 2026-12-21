@@ -1,6 +1,6 @@
 # Twiggle
 
-<img src="skills/twiggle/assets/twiggle.svg" alt="Sprig, the Twiggle weasel carrying a forked twig" width="112" height="112" align="right">
+<img src="skills/twiggle/assets/twiggle.svg" alt="Sprig, the smiling Twiggle weasel" width="112" height="112" align="right">
 
 **Give each coding task its own branch and folder. Keep working in yours.**
 

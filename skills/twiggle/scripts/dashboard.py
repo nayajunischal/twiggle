@@ -14,14 +14,14 @@ from welcome import cells, clean, fit
 # The menu has 21 columns by 8 rows for the weasel. Render the dots as
 # ordinary text so light, dark and NO_COLOR terminals use the same artwork.
 SPRIG = (
-    "       ⣠⣶⠶⢶⣤",
-    "     ⣠⣴⡿⠃  ⠻⠿⠶⣶⣤⣤⣤⣤⣄",
-    "⢀⣴⠾⠿⠿⠟⠁        ⠈⢻⣿⣿⣿",
-    "⢸⣿⡀    ⢀⣴⠟⠛⠂⣤⣀⣠⣴⠟⣡⣿⠃",
-    " ⠙⣿⡇   ⠈⠁   ⠈⠉⠙⢶⡸⢟⣡⣤⡄",
-    "  ⢻⣧       ⣀⣤⣶⠿⠃⠹⣾⡿⠟⠁",
-    "   ⠙⠿⢶⣶⣶⡶⠾⠟⠛⠉    ⣿⣿⣆",
-    "                 ⠈⠻⠿",
+    "       ⢀⣤⣶⣶⣄",
+    "      ⣠⣾⡏  ⢻⣷⣦⣤⣀⣀⣀⣀⣀",
+    " ⣠⣤⣦⣤⡾⠛⠉      ⠉⠙⠻⣿⣿⣿⡇",
+    "⢰⣿⠁ ⠉   ⢀⣤⣤⡄    ⣠⡿⢻⣿⠃",
+    "⠘⢿⣦⡄   ⠠⠿⠁  ⠘⠷⠶⠟⢋⣴⡿⠃",
+    "  ⣿⡇          ⣠⣴⡿⠋",
+    "  ⠸⣿⣄⡀   ⢀⣀⣤⣶⠿⠛⠁",
+    "   ⠈⠛⠻⠿⠿⠿⠛⠛⠉",
 )
 DASH = (
     "               ⣀⡀",
