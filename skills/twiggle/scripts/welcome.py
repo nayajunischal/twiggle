@@ -14,6 +14,13 @@ from policy import LIVE_MAX
 from registry import Registry
 
 TEAL, GREEN = 30, 29
+# Three rows of Unicode Braille dots, using the terminal's own foreground.
+SMALL_SPRIG = (
+    "⢀⠤⣠⠞⠙⠦⠤⣤⡄",
+    "⠘⡆ ⠊⠁⠢⣔⠝⣀",
+    " ⠙⠲⠶⠚⠋ ⠹⠇",
+)
+MARK_WIDTH = max(map(len, SMALL_SPRIG)) + 2
 COMMANDS = {
     "ui": "Open the dashboard",
     "setup": "Connect your coding agents",
@@ -164,7 +171,14 @@ def show(directory=".", *, prompt=False):
     else:
         summary = "Git worktrees for parallel agents"
         commands = ("demo", "setup --check", "ui", "--help")
-    print(f"┌  {bold}Twiggle{reset}{project}\n{rail}  {fit(summary, width)}\n{rail}")
+    # Keep the same three header lines and never wrap a project to fit the logo.
+    title = f"{bold}Twiggle{reset}{project}"
+    footer = rail
+    if prompt and "\n" not in project and max(len("Twiggle") + cells(project), cells(summary)) + MARK_WIDTH <= width:
+        title = SMALL_SPRIG[0].ljust(MARK_WIDTH) + title
+        summary = SMALL_SPRIG[1].ljust(MARK_WIDTH) + summary
+        footer += "  " + SMALL_SPRIG[2]
+    print(f"┌  {title}\n{rail}  {fit(summary, width)}\n{footer}")
     if not prompt or size.columns < 28 or size.lines < len(commands) + 8:
         print("└  Commands")
         if info:
