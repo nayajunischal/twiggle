@@ -2,7 +2,7 @@
 
 Agents edit files in their checkout and, through Git, in the shared Git
 folder, so anything Twiggle must trust later (the MCP key, the npm snapshot,
-the approved .env list) lives under the user's state folder instead,
+the approved sensitive file list) lives under the user's state folder instead,
 owner-only. This scopes what a sandboxed agent can reach; it is not a
 boundary against code running freely as the same user.
 """
