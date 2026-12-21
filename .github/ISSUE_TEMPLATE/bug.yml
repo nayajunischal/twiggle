@@ -1,0 +1,50 @@
+name: Bug report
+description: Report a command, workspace or agent behaving unexpectedly.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. [Report security concerns privately](https://github.com/nayajunischal/twiggle/security/advisories/new).
+        Use a disposable repo and invented data. Omit credentials, private paths, prompts,
+        lease handles, MCP receipts, session IDs, environment files and raw logs.
+  - type: input
+    id: version
+    attributes:
+      label: Twiggle version
+      description: Run `twiggle --version` or give the source commit. For an install failure, say how you tried to install it.
+      placeholder: "0.1.0b1, source install"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: System and tools
+      description: Include your OS, Git and Python versions. Add your agent or package manager version if relevant.
+      placeholder: "macOS 15, Git 2.48, Python 3.12, Codex CLI"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Which commands did you run, and in which checkout? Replace private identifiers with examples.
+      placeholder: |
+        1. Start in a clone with one commit.
+        2. Run …
+        3. Open another chat and …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Include a short, redacted error if useful. Tell us whether the command changed anything before it stopped.
+    validations:
+      required: true

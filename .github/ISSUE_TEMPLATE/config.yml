@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/nayajunischal/twiggle/security/advisories/new
+    about: Send sensitive security reports directly to the maintainers.
+  - name: Installation and first task
+    url: https://github.com/nayajunischal/twiggle/blob/main/docs/quickstart.md
+    about: Try the offline demo and check where your agent saved its work.

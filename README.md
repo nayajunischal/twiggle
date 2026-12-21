@@ -9,7 +9,7 @@ it and another to update the docs. With Twiggle, you can keep typing without
 stashing your changes, switching branches or setting up two more copies of
 the project by hand.
 
-[Ask an agent to set it up](#ask-an-agent-to-set-it-up) · [Install it yourself](#install-it-yourself) · [Use Twiggle](#use-twiggle) · [How it works](#how-it-works)
+[First task tutorial](docs/quickstart.md) · [Ask an agent to set it up](#ask-an-agent-to-set-it-up) · [Install it yourself](#install-it-yourself) · [Use Twiggle](#use-twiggle) · [How it works](#how-it-works)
 
 **Use Twiggle with trusted projects and agents.** Worktrees separate edits
 but share your account, Git configuration, filesystem and network. Git hooks,
