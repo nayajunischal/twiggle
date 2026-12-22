@@ -1,20 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 256 256" role="img" aria-label="Sleeping weasel curled up on its black-tipped tail">
-  <title>Sleeping weasel curled up on its black-tipped tail</title>
-  <defs>
-    <path id="snooze0" d="M193 58C132 -9 35 27 26 118C18 188 66 231 129 231C202 231 238 179 229 111Q226 78 193 58Z"/>
-    <path id="snooze1" d="M62 114C83 109 85 92 109 80C102 55 137 42 148 67Q166 62 181 66C201 40 230 60 218 87C234 110 220 158 180 177C135 198 76 168 59 136Q51 119 62 114Z"/>
-    <path id="snooze2" d="M27 111C30 189 159 199 213 130C223 117 231 116 231 129C234 188 190 231 129 231C62 231 15 181 27 111Z"/>
-  </defs>
-  <g stroke-linecap="round" stroke-linejoin="round">
-    <use xlink:href="#snooze0" fill="white" stroke="white" stroke-width="25"/>
-    <use xlink:href="#snooze1" fill="white" stroke="white" stroke-width="25"/>
-    <use xlink:href="#snooze2" fill="white" stroke="white" stroke-width="25"/>
-    <use xlink:href="#snooze0" fill="white" stroke="black" stroke-width="14"/>
-    <use xlink:href="#snooze1" fill="white" stroke="black" stroke-width="14"/>
-    <use xlink:href="#snooze2" fill="white" stroke="black" stroke-width="14"/>
-    <clipPath id="tailmask"><use xlink:href="#snooze2"/></clipPath>
-    <path d="M125 156Q173 164 181 226L250 199L240 99Z" clip-path="url(#tailmask)"/>
-    <path d="M57 119C63 106 87 106 89 116C90 124 78 139 68 139Q56 132 57 119Z"/>
-    <path d="M113 117Q130 134 146 116" fill="none" stroke="black" stroke-width="12"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="608" viewBox="0 0 320 190" role="img" aria-label="Sprig asleep with a closed eye and nose resting on a curled tail">
+  <title>Sprig asleep</title>
+  <g stroke="black" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="white">
+    <path d="M16 121C4 40 95 9 156 60L146 162H53Z"/>
+    <path d="M79 142Q70 121 86 98C56 76 89 41 111 65Q134 53 154 57C166 28 200 43 192 70C218 86 209 100 259 108C290 114 261 152 220 160Z"/>
+    <path d="M157 104Q173 124 194 104" fill="none"/>
+    <path d="M237 106Q259 101 271 112Q282 122 261 136Q238 131 237 106" fill="black" stroke="none"/>
+    <path d="M15 100C45 174 208 124 267 143C296 154 282 178 258 178H93C37 178 4 152 15 100Z"/>
+    <path d="M210 143Q234 154 232 176H263C289 176 288 146 265 144Z" fill="black" stroke-width="5"/>
+    <path d="M226 39H249L226 64H249M269 10H305L269 50H305" fill="none" stroke-width="10"/>
   </g>
 </svg>

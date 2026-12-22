@@ -6,6 +6,7 @@ import os
 import pty
 import select
 import shutil
+import signal
 import struct
 import subprocess
 import termios
@@ -110,16 +111,19 @@ class Navigation(RepoCase):
                 self.assertIn("usage: twiggle cd", output.stdout)
                 self.assertFalse((self.repo / "surprise").exists())
 
-    def terminal(self, command):
+    def terminal(self, command, *, size=(24, 84)):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
         self.addCleanup(os.close, slave)
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 84, 0, 0))
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
         process = subprocess.Popen(command, cwd=self.repo, env=self.env, stdin=slave, stdout=slave, stderr=slave)
         self.addCleanup(process.wait, timeout=5)
         self.addCleanup(process.kill)
 
-        def expect(needle, keys=b""):
+        def expect(needle, keys=b"", resize=None):
+            if resize:
+                fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", *resize, 0, 0))
+                process.send_signal(signal.SIGWINCH)
             if keys:
                 os.write(master, keys)
             output = b""
@@ -130,6 +134,19 @@ class Navigation(RepoCase):
             return output
 
         return process, expect
+
+    @unittest.skipUnless(importlib.util.find_spec("curses"), "requires curses")
+    def test_picker_resize_and_clear_empty_search(self):
+        for name in ("LINES", "COLUMNS"):
+            self.env.pop(name, None)
+        process, expect = self.terminal([CLI, "cd"], size=(6, 28))
+        self.assertNotRegex(expect(b"Esc Back").decode(), r"[\u2801-\u28ff]")
+        expect(b"No matches", b"~")
+        output = expect(b"Ctrl+U Clear", resize=(24, 84))
+        self.assertRegex(output.decode(errors="replace"), r"[\u2801-\u28ff]")
+        expect(b"main", b"\x15")
+        expect(b"\x1b[?1049l", b"\x1b")
+        self.assertEqual(process.wait(timeout=5), 0)
 
     @unittest.skipUnless(importlib.util.find_spec("curses"), "requires curses")
     def test_picker_dashboard_and_cancel_in_shell(self):
@@ -155,7 +172,7 @@ class Navigation(RepoCase):
             stub.write_text('#!/bin/sh\nif [ "$#" = 0 ]; then cat; else printf %s "$1"; fi > "$HOME/target"\n')
             stub.chmod(0o700)
         process, expect = self.terminal([CLI, "ui"])
-        expect(b"g go")
+        expect(b"g Go")
         for key, message in ((b"c", b"Path copied"), (b"o", b"file manager"), (b"v", b"VS Code")):
             expect(message, key)
             self.assertEqual((self.home / "target").read_text(), task["path"])
