@@ -6,8 +6,10 @@ from contextlib import redirect_stdout, suppress
 from pathlib import Path
 
 import integration
+import navigation
 import welcome
 from discovery import Refused
+from navigation import branch
 from registry import Registry
 from welcome import cells, clean, fit
 
@@ -90,10 +92,6 @@ def state(row, report):
         if any(item["id"] == row["id"] for item in report["queue"]):
             return "queued"
     return row.get("agent", {}).get("state", row["state"])
-
-
-def branch(row):
-    return (row.get("branch") or "(detached)").removeprefix("refs/heads/")
 
 
 def details(row, report):
@@ -193,6 +191,7 @@ class Dashboard:
         self.lines = []
         self.updated = 0
         self.error = ""
+        self.notice = ""
         self.bold, self.muted = curses.A_BOLD, curses.A_NORMAL
         self.accent = self.bold
         self.warn = self.bold | curses.A_UNDERLINE
@@ -373,12 +372,23 @@ class Dashboard:
                     hints = "r refresh  w watch  Esc back  q quit"
                 elif self.page == 4 and self.reg:
                     hints = "e change routing   r refresh   Esc back   q quit"
-            self.put(self.height - 2, 0, "─" * self.width, self.muted)
+            if self.page == 1 and not self.error:
+                actions = "g go   o open folder   c copy path   v VS Code"
+                if self.width < len(actions):
+                    actions = "g go  o open  c copy path  v VS Code"
+                if idle:
+                    actions = "Idle slot · no active task to open"
+                elif self.selected_row()["state"] == "review":
+                    actions = "Review required · navigation unavailable"
+                self.put(self.height - 2, 0, self.notice or actions, self.bold)
+            else:
+                self.put(self.height - 2, 0, "─" * self.width, self.muted)
             self.put(self.height - 1, 0, hints, self.accent)
         self.screen.refresh()
 
     def handle(self, key):
         c = self.keys
+        self.notice = ""
         if self.width < 42 or self.height < 17:
             self.confirm = False
             return
@@ -417,6 +427,14 @@ class Dashboard:
         elif key == ord("e") and self.page == 4 and self.reg and not self.error:
             self.offset = 0
             self.confirm = True
+        elif self.page == 1 and not self.error and key in (ord("g"), ord("o"), ord("c"), ord("v")):
+            try:
+                path = navigation.verified(self.reg, self.selected_row())
+                if key == ord("g"):
+                    return path
+                self.notice = navigation.desktop(chr(key), path)
+            except ERRORS as error:
+                self.notice = str(error)
         elif key == ord("d") and self.page == 1:
             self.load(disk=True)
         elif key == ord("w") and self.page in (1, 2) and not self.error:
@@ -437,7 +455,8 @@ class Dashboard:
             if key in (ord("q"), ord("Q"), 4):
                 return
             if key != -1:
-                self.handle(key)
+                if path := self.handle(key):
+                    return path
             if self.watch and time.monotonic() - self.updated >= 5:
                 self.load()
 
@@ -450,11 +469,7 @@ def open_ui(directory, sample, doctor):
             pass
         else:
             try:
-                curses.wrapper(lambda screen: Dashboard(screen, curses, directory, sample, doctor).run())
-                return 0
-            except KeyboardInterrupt:
-                return 130
+                return curses.wrapper(lambda screen: Dashboard(screen, curses, directory, sample, doctor).run())
             except curses.error:
                 pass
     welcome.show(directory)
-    return 0

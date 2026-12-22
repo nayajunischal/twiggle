@@ -349,14 +349,14 @@ def instruction(path):
     return original
 
 
-def replace_rule(path, before, after):
+def replace_rule(path, before, after, *, read=instruction):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temp = Path(stream.name)
         try:
             stream.write(after)
             stream.flush()
-            if instruction(path) != before:
+            if read(path) != before:
                 raise Refused(f"instructions changed during setup; retry: {path}")
             if path.exists():
                 temp.chmod(path.stat().st_mode & 0o777)
