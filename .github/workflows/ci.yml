@@ -39,10 +39,12 @@ jobs:
           - platform: Linux
             os: ubuntu-24.04
             python: '3.12'
+            workers: 4
             uv_hash: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
           - platform: macOS
-            os: macos-15
+            os: macos-26
             python: '3.14'
+            workers: 3
             uv_hash: 9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -86,7 +88,8 @@ jobs:
           test "$(yarn --version)" = 4.17.1
           poetry --version | grep -F '2.4.3'
           uv --version | grep -F '0.14.0'
-          ./check --strict
+      - name: Run checks with ${{ matrix.workers }} parallel test shards
+        run: ./check --strict --jobs ${{ matrix.workers }}
 
   distribution:
     runs-on: ubuntu-24.04

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import sync_fixture as fixture
-from test_twiggle import CLI, RepoCase
+from test_twiggle import RepoCase
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/twiggle/scripts"))
 import dependency_sync
@@ -22,6 +22,15 @@ import sync_verify
 import test_twiggle
 from discovery import Refused
 from registry import Registry, reserve
+
+
+def resources(**overrides):
+    return {"pressure": {"cpu": False, "memory": False, "disk": False, **overrides}}
+
+
+def sync_cli(**pressure):
+    return [sys.executable, "-EBS", Path(__file__).resolve().with_name("sync_cli.py"),
+            json.dumps(resources(**pressure))]
 
 
 class DependencySync(RepoCase):
@@ -58,9 +67,9 @@ class DependencySync(RepoCase):
             manager.env["UV_OFFLINE"] = "1"
             self.assertTrue(manager.context())
 
-    def sync(self, task, *opts, failure=False):
-        proc = subprocess.run([CLI, "-C", self.repo, "sync", "--needs", self.part, "--json",
-                               *opts, task["lease"]], env=self.env, text=True, capture_output=True,
+    def sync(self, task, *opts, failure=False, **pressure):
+        proc = subprocess.run([*sync_cli(**pressure), "-C", self.repo, "sync", "--needs", self.part, "--json",
+                               *opts, task["lease"]], cwd=self.repo, env=self.env, text=True, capture_output=True,
                               check=False, timeout=60)
         self.assertEqual(proc.returncode, int(failure), proc.stdout + proc.stderr)
         self.assertNotIn(task["lease"], proc.stdout + proc.stderr)
@@ -70,7 +79,8 @@ class DependencySync(RepoCase):
 
     def execute(self, task, *, incremental=False):
         args = SimpleNamespace(lease=task["lease"], needs=self.part, dry_run=False, incremental=incremental)
-        with patch.dict(os.environ, self.env, clear=True):
+        with patch.dict(os.environ, self.env, clear=True), \
+                patch.object(dependency_sync, "budget", return_value=resources()):
             dependency_sync.execute(Registry(self.repo), args, {})
 
     def exercise(self, name):
@@ -269,22 +279,9 @@ class DependencySync(RepoCase):
         token = task["lease"]
         # A pipe barrier makes the crash deterministic, without timing sleeps
         # or a special crash option in the shipped CLI.
-        worker = """
-import sys
-from dependency_sync import Manager
-from twiggle import main
-
-def pause(self):
-    print("verifying", flush=True)
-    sys.stdin.buffer.read(1)
-    raise AssertionError("expected the test to kill this worker")
-
-Manager.verify = pause
-sys.exit(main())
-"""
-        args = [sys.executable, "-EBS", "-c", worker, "-C", self.repo, "sync", "--needs", "python",
+        args = [*sync_cli(), "--pause-before-verify", "-C", self.repo, "sync", "--needs", "python",
                 "--incremental", token]
-        with subprocess.Popen(args, cwd=Path(dependency_sync.__file__).parent, env=self.env,
+        with subprocess.Popen(args, cwd=self.repo, env=self.env,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
             try:
                 self.assertTrue(select.select([child.stdout], [], [], 30)[0], "sync never reached verification")
@@ -373,11 +370,15 @@ sys.exit(main())
         root = Path(task["path"])
         before = (root / ".venv").stat()
         self.env["UV_CONCURRENT_DOWNLOADS"] = "2"
-        with patch.object(dependency_sync, "budget", return_value={"pressure": {"disk": True}}):
-            with self.assertRaisesRegex(dependency_sync.Deferred, "disk pressure"):
-                self.execute(task)
-        self.assertTrue(os.path.samestat(before, (root / ".venv").stat()))
-        self.assertFalse(self.cli("check", task["lease"])["matching_components"])
+        for name in ("cpu", "memory", "disk"):
+            for flag in (True, None):
+                with self.subTest(resource=name, pressure=flag):
+                    result = self.sync(task, failure=True, **{name: flag})
+                    self.assertEqual(result["action"], "deferred")
+                    self.assertEqual(result["reason"], f"{name} pressure" + ("" if flag else " unknown"))
+                    self.assertTrue(os.path.samestat(before, (root / ".venv").stat()))
+                    self.assertFalse(self.cli("check", task["lease"])["matching_components"])
+        self.assertEqual(self.sync(task)["action"], "installed")
 
     def test_replaced_output_leaves_recovery_pending(self):
         task = self.prepare("uv")

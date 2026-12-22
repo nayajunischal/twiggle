@@ -8,6 +8,8 @@ See [release checks](docs/releasing.md) and the [security policy](SECURITY.md).
 
 ```sh
 ./check                      # whitespace, Ruff, unit tests, offline demo, install rehearsal
+./check --jobs 4             # split the tests across four processes
+./check --shard 2/4          # reproduce just the second of four test shards
 ./check --python python3.9   # also run the unit tests under the oldest supported Python
 ./check --skip demo,install  # skip named steps while iterating
 ./check --install-hook       # run ./check before every git push
@@ -20,6 +22,22 @@ with `--strict`). `ruff.toml` pins the rule set and the oldest supported Python,
 every Ruff version checks the same rules. Fix findings rather than adding
 `noqa` comments or per-file ignores. Run the suite on macOS too before merging changes to
 process, lock or file handling.
+
+CI runs four test processes on the Linux runner and three on the macOS
+runner. Each process discovers the same suite and gets a private state
+directory. [The shard planner](tests/shard.py) assigns longer tests first,
+using timing estimates and stable test IDs. New tests are included automatically.
+Python 3.12+ prints the five slowest tests per shard to help tune the estimates.
+A failed shard fails the job, and the log includes the command
+to rerun it. Use the same revision, Python version and shard count when
+reproducing a failure. Whitespace, lint, demo and install run once per
+platform. Local checks default to one process.
+
+Dependency sync tests use real package managers with disposable local
+packages. The test helper supplies a fixed resource sample so runner load
+doesn't decide whether an install starts. Explicit pressure cases verify
+that busy or unknown CPU, memory and disk signals defer an update and
+preserve the existing installation. The shipped CLI still samples the host.
 
 `./check` clears the variables that point Git at one repository (such as
 `GIT_DIR`, which Git exports to hooks in linked worktrees) before running
