@@ -10,6 +10,7 @@ import components
 import provisioning
 import services
 from discovery import shown
+from policy import LIMITS, PRESETS
 from runtime import PRIORITIES
 
 
@@ -55,6 +56,17 @@ def build_parser(description):
     commands = parser.add_subparsers(dest="action")
     commands.add_parser("demo", help="try two tasks in a disposable offline repository")
     commands.add_parser("ui", help="open the interactive terminal dashboard")
+    settings = commands.add_parser("settings", help="view or edit workspace capacity for this clone",
+                                   description="Open the capacity editor in a terminal, or print the current limits.")
+    for name, kind, label in (("slots", "pool", "managed workspaces"), ("live", "live", "simultaneous live commands")):
+        default, low, high = LIMITS[kind]
+        settings.add_argument(f"--{name}", type=int, metavar="N",
+                              help=f"{label} ({low}–{high}, default {default})")
+    preset = settings.add_mutually_exclusive_group()
+    preset.add_argument("--preset", choices=PRESETS, help="slots/live: " + ", ".join(
+        f"{name} {slots}/{live}" for name, (slots, live) in PRESETS.items()))
+    preset.add_argument("--reset", action="store_true", help="restore the standard limits for this clone")
+    settings.add_argument("--json", action="store_true", help="print the effective limits without opening the editor")
     for name, help_text in (("cd", "pick a workspace or jump by branch (enable with twiggle setup --shell)"),
                             ("path", "print a workspace's absolute path (default: current checkout)")):
         nav = commands.add_parser(name, help=help_text, description=help_text)
@@ -191,7 +203,7 @@ def build_parser(description):
     flags.add_argument("--prepare", action="store_true", help="record successful dependency setup")
     flags.add_argument("--prepare-part", type=components.component, metavar="PART",
                        help="record a node or python tree, optionally scoped to :relative/path")
-    flags.add_argument("--live", action="store_true", help="reserve one of three local runtime slots")
+    flags.add_argument("--live", action="store_true", help="reserve a local runtime slot")
     flags.add_argument("--reuse-live", action="store_true",
                        help="reuse a matching preview on this lease, or start it in the foreground")
     flags.add_argument("--patch", metavar="FILE", help="check a patch in a scratch copy of a warm npm slot")

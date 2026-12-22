@@ -11,6 +11,7 @@ POOL_LIMIT = 8  # Default managed worktrees per clone; override with twiggle.poo
 LIVE_LIMIT = 3  # Default live permits per clone; override with twiggle.liveLimit.
 LIVE_MAX = 8  # Observers scan every possible permit, even after the limit is lowered.
 LIMITS = {"pool": (POOL_LIMIT, 1, 32), "live": (LIVE_LIMIT, 1, LIVE_MAX)}
+PRESETS = {"light": (4, 2), "standard": (POOL_LIMIT, LIVE_LIMIT), "power": (12, 4), "heavy": (16, 6)}
 DAY = 86400
 _limits = {}
 
@@ -19,22 +20,35 @@ def limits(root, *, fresh=False):
     """Clone-local capacity from Git config, validated. Cached per process unless
     fresh: a long-lived scheduler must see a limit the user changes meanwhile."""
     key = os.fspath(root)
-    if key in _limits and not fresh:
-        return _limits[key]
+    if key not in _limits or fresh:
+        _limits[key] = read_limits(root)
+    return _limits[key]
+
+
+def read_limits(root, *, replacing=(), config=None):
+    """Validate effective values, allowing settings to repair malformed local keys."""
     from discovery import SAFE_GIT, Refused, git_program
     values = {name: default for name, (default, _, _) in LIMITS.items()}
-    result = subprocess.run([git_program(), *SAFE_GIT, "-C", key, "config", "--null",
+    result = subprocess.run([git_program(), *SAFE_GIT, "-C", root, "config", "--null", "--show-scope", "--show-origin",
                              "--get-regexp", r"^twiggle\.(pool|live)limit$"], capture_output=True, check=False)
     if result.returncode not in (0, 1):
         raise Refused("could not read twiggle.poolLimit or twiggle.liveLimit")
-    for entry in filter(None, os.fsdecode(result.stdout).split("\0")):
+    fields = os.fsdecode(result.stdout).split("\0")
+    for i in range(0, len(fields) - 1, 3):
+        scope, origin, entry = fields[i:i + 3]
         name, _, raw = entry.partition("\n")
         kind = name.removeprefix("twiggle.").removesuffix("limit")
+        if kind in replacing:
+            if scope == "local":
+                if not os.path.samefile(os.path.join(root, origin.removeprefix("file:")), config):
+                    raise Refused(f"twiggle.{kind}Limit is managed by an included Git config")
+                continue
+            if scope in ("worktree", "command"):
+                raise Refused(f"remove the {scope} override for twiggle.{kind}Limit first")
         _, low, high = LIMITS[kind]
         if not (raw.strip().isdecimal() and low <= int(raw) <= high):
             raise Refused(f"twiggle.{kind}Limit must be a whole number from {low} to {high}")
         values[kind] = int(raw)
-    _limits[key] = values
     return values
 
 

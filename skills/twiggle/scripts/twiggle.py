@@ -833,6 +833,13 @@ def main():
             parser.error("--fresh cannot select a different workspace with --lease")
     base = "HEAD" if args.action == "inspect" else getattr(args, "base", None)
     reg = Registry(args.directory, base)
+    if args.action == "settings":
+        from settings import configure
+
+        try:
+            return configure(reg, args, parser)
+        except KeyboardInterrupt:
+            return 130
     if args.action == "sync":
         from dependency_sync import dispatch
 
