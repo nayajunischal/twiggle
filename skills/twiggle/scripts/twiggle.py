@@ -745,6 +745,9 @@ def main():
     from integration import capture_private, child_policy
 
     capture_private()  # Before any child process, hook or setup command can start.
+    shell_jump = os.environ.pop("TWIGGLE_SHELL_JUMP", None) == "1"
+    if shell_jump:
+        os.set_inheritable(3, False)
     from cli_args import build_parser
 
     parser, commands = build_parser(__doc__)
@@ -769,10 +772,28 @@ def main():
         if not selected:
             return 0
         args = parser.parse_args([f"-C{args.directory}", *selected.split()])
-    if args.action == "ui":
-        from dashboard import open_ui
+    if args.action in ("path", "cd", "ui"):
+        from navigation import resolve as destination
+        from shell_navigation import jump
 
-        return open_ui(args.directory, sample, doctor)
+        try:
+            if args.action == "ui":
+                from dashboard import open_ui
+
+                path = open_ui(args.directory, sample, doctor)
+            elif args.action == "cd" and args.target == "-":
+                path = os.getenv("OLDPWD", "")
+                if not path.isprintable() or not os.path.isabs(path) or not os.path.isdir(path):
+                    raise Refused("previous directory unavailable")
+            else:
+                path = destination(Registry(args.directory), args.target, pick=args.action == "cd")
+        except KeyboardInterrupt:
+            return 130
+        if args.action == "path":
+            print(path)
+        elif path:
+            jump(path, shell_jump)
+        return 0
     if args.timings:
         from timings import enable
 
@@ -787,6 +808,10 @@ def main():
         demonstrate(Path(__file__).resolve())
         return 0
     if args.action == "setup":
+        if args.shell:
+            import shell_navigation
+
+            return shell_navigation.setup(args)
         from integration import setup
 
         paths = setup(check=args.check, remove=args.remove, allow=args.permissions)

@@ -55,11 +55,18 @@ def build_parser(description):
     commands = parser.add_subparsers(dest="action")
     commands.add_parser("demo", help="try two tasks in a disposable offline repository")
     commands.add_parser("ui", help="open the interactive terminal dashboard")
+    for name, help_text in (("cd", "pick a workspace or jump by branch (enable with twiggle setup --shell)"),
+                            ("path", "print a workspace's absolute path (default: current checkout)")):
+        nav = commands.add_parser(name, help=help_text, description=help_text)
+        nav.add_argument("target", nargs="?", help="main for primary, exact branch or unique branch fragment"
+                         + (", - for previous directory" if name == "cd" else ""))
     commands.add_parser("mcp", help="serve workspace tools to MCP clients over stdio")
     setup = commands.add_parser("setup", help="link the skill and install conditional personal agent instructions")
     setup_mode = setup.add_mutually_exclusive_group()
     setup_mode.add_argument("--check", action="store_true", help="show installation status without changes")
     setup_mode.add_argument("--remove", action="store_true", help="remove this installation's links and rules")
+    setup.add_argument("--shell", nargs="?", const="auto", choices=("auto", "bash", "zsh"),
+                       help="manage only shell navigation (default: $SHELL); supports --check and --remove")
     setup.add_argument("--permissions", action="store_true",
                        help="also allow Twiggle's read-only and lease commands in Claude Code without prompts")
     commands.add_parser("enable", help="use Twiggle for coding chats in this clone")

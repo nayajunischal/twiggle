@@ -209,12 +209,14 @@ class Dashboard(RepoCase):
         expect(b"Allocated", b"d")
         expect(b"live slots", b"2")
         expect(b"Runtime", b"3")
-        expect(b"Routing", b"4")
+        # curses can reuse the R from Runtime when drawing Routing.
+        # Wait for the action hint, which is unique to the Agents page.
+        expect(b"e to change for this clone", b"4")
         expect(b"Confirm", b"e")
-        expect(b"Routing", b"n")
+        expect(b"e to change for this clone", b"n")
         self.cli("work", "claude", "blocked", error="off for this clone")
         expect(b"Confirm", b"e")
-        expect(b"Routing", b"y")
+        expect(b"e to change for this clone", b"y")
         self.assertEqual(self.git("config", "--local", "twiggle.enabled"), "true")
         expect(b"\x1b[?1049l", b"q")  # Drain the PTY through the return to xterm's normal screen.
         self.assertEqual(proc.wait(timeout=5), 0)

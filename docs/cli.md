@@ -55,7 +55,7 @@ or **Esc** or **q** to cancel. Your shell history stays visible. The picker
 shows the equivalent CLI commands when there is room. Outside a checkout
 you can try the demo or check your agent setup.
 
-![Inline keyboard picker with worktree counts and six actions on a light background](welcome.png)
+![Inline keyboard picker with worktree counts on a light background](welcome.png)
 
 The picker uses the terminal's own foreground color for text and the weasel.
 It hides the weasel when the project name or counts need the space. [Dark terminal example](welcome-dark.png).
@@ -66,6 +66,48 @@ the overview shows the current branch, chat routing setting, registered
 Git worktrees, Twiggle reservations and held live permits. A busy registry
 shows “Summary unavailable” instead of making you wait. Use `twiggle status`
 for individual branches, owners and processes.
+
+### Go to a workspace
+
+To change directories in your current terminal, put `twiggle` on `PATH`,
+run `twiggle setup --shell` once and open a new Bash or Zsh session.
+From anywhere in the clone, try:
+
+```sh
+twiggle cd                 # Type to filter, ↑/↓ to select, Enter to go, Esc to cancel
+twiggle cd login-fix       # Unique part of a branch name
+twiggle cd task/login-fix  # Exact names take priority
+twiggle cd main            # Primary checkout, even if its branch is called trunk
+twiggle cd -               # Previous directory, like cd -
+twiggle path login-fix     # Print just the absolute path
+```
+
+The picker searches branches, owners and paths. If a shortcut matches
+several branches, use a full branch name. `refs/heads/main` selects a
+literal `main` branch checked out elsewhere. `twiggle path` with no
+argument prints the current worktree root. From outside the clone,
+use `twiggle -C /path/to/project cd` or `twiggle -C /path/to/project ui`.
+
+Navigation never checks out a branch or takes a reservation. Treat another
+writer's workspace as read-only. A released directory can be reused at any
+time, so Twiggle excludes idle slots and rechecks the selection before
+opening it. Visiting a directory doesn't keep it reserved.
+
+Without the shell integration, `twiggle cd` and the dashboard's **g**
+print the chosen path. For scripts or other shells, check that lookup
+succeeded before changing directories:
+
+```sh
+dir=$(twiggle path login-fix) && cd -- "$dir"
+```
+
+`setup --shell` installs only a marked `twiggle` function in `~/.bashrc`
+or `${ZDOTDIR:-$HOME}/.zshrc`, selected by `$SHELL`. You can specify
+`twiggle setup --shell bash` or `twiggle setup --shell zsh`. Bash login
+shells must load `.bashrc` for the function to be available. Run
+`twiggle setup --shell --check` to check the file or
+`twiggle setup --shell --remove` to remove the intact block, then open a
+new shell. Agent setup is independent.
 
 ### Full dashboard
 
@@ -84,6 +126,9 @@ characters and needs no terminal graphics support.
 | Key | Action |
 | --- | --- |
 | ↑ / ↓ or `k` / `j`, Enter | Select a menu item, inspect a workspace or scroll a report. |
+| `g` in Worktrees or details | Exit and [go to the selected directory](#go-to-a-workspace). |
+| `o` / `v` | Open the selected folder in Finder or the Linux file manager (`xdg-open`) / VS Code (`code` on `PATH`). |
+| `c` | Copy the absolute path using `pbcopy` on macOS or `wl-copy`, `xclip` or `xsel` on Linux. |
 | `1`–`4`, Tab or ← / → | Worktrees, Activity, Doctor, Agents. |
 | `5` on the menu | Run the two-task demo in a disposable repository. |
 | `r` / `w` | Refresh once / toggle a five-second watch in Worktrees or Activity. Watch ends on switching pages or quitting. |

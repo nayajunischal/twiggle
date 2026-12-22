@@ -204,6 +204,8 @@ Run `twiggle` in your project to open the command picker.
 | I want to… | Run |
 | --- | --- |
 | See which workspaces are in use | `twiggle status` |
+| [Jump to a workspace](docs/cli.md#go-to-a-workspace) | `twiggle setup --shell` once, then `twiggle cd` in a new Bash or Zsh session |
+| Get a workspace's directory | `twiggle path login-fix` or press **c** in `twiggle ui` |
 | Watch agents work | `twiggle ui`, then press **w** |
 | Check my installation | `twiggle doctor` |
 | Check supported dependency setup options | `twiggle help sync` |

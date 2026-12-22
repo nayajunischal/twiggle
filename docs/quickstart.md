@@ -65,10 +65,11 @@ twiggle status
 git status --short
 ```
 
-Find the agent's branch under `BRANCH` and its folder under `LOCATION`.
-Your original file list should be unchanged. Open the task folder to review
-the test, including any new files. The task started from a commit, so it
-won't see your unfinished edits.
+Your original file list should be unchanged. Run `twiggle ui`, select the
+agent's branch and press **o** to open its folder or **v** for VS Code.
+You can also [jump there from your shell](cli.md#go-to-a-workspace).
+Review the test, including any new files. The task started from a commit,
+so it won't see your unfinished edits.
 
 If you like the change, tell **the same chat**:
 
