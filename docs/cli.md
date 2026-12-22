@@ -129,6 +129,7 @@ characters and needs no terminal graphics support.
 | `g` in Worktrees or details | Exit and [go to the selected directory](#go-to-a-workspace). |
 | `o` / `v` | Open the selected folder in Finder or the Linux file manager (`xdg-open`) / VS Code (`code` on `PATH`). |
 | `c` | Copy the absolute path using `pbcopy` on macOS or `wl-copy`, `xclip` or `xsel` on Linux. |
+| `s` | Edit [workspace and live limits](#capacity) for this clone. |
 | `1`–`4`, Tab or ← / → | Worktrees, Activity, Doctor, Agents. |
 | `5` on the menu | Run the two-task demo in a disposable repository. |
 | `r` / `w` | Refresh once / toggle a five-second watch in Worktrees or Activity. Watch ends on switching pages or quitting. |
@@ -373,16 +374,38 @@ See [the measurement guide](../benchmarks/performance.md).
 
 ### Capacity
 
-Each clone keeps up to **8** managed worktrees and **3** live permits by
-default. Change them in local Git config, ideally while no live command runs:
+Each clone defaults to **8 managed workspaces** and **3 simultaneous live
+commands**. Open `twiggle settings` or press **s** in `twiggle ui`. Use
+**↑ / ↓** to choose a limit and **← / →** to adjust it. **Enter** saves
+and **Esc** cancels. You can also start from a preset and fine-tune it:
+
+| Key | Preset | Workspace slots | Live commands |
+| --- | --- | ---: | ---: |
+| `1` | `light` | 4 | 2 |
+| `2` | `standard` | 8 | 3 |
+| `3` | `power` | 12 | 4 |
+| `4` | `heavy` | 16 | 6 |
+
+For scripts or a quick change, use:
 
 ```sh
-git config twiggle.poolLimit 12   # 1 to 32 managed worktrees
-git config twiggle.liveLimit 4    # 1 to 8 simultaneous live commands
+twiggle settings --json                # read the current limits without opening the editor
+twiggle settings --slots 12            # 1–32; keep the current live limit
+twiggle settings --live 4              # 1–8; keep the current workspace limit
+twiggle settings --slots 10 --live 2   # save both together
+twiggle settings --preset power        # 12 workspaces and 4 live commands
+twiggle settings --reset               # set this clone to 8 and 3
 ```
 
-`status --json` reports `pool_limit` and `live_limit`. Invalid values are
-refused rather than ignored. Queued live commands reread the live limit
+Settings use the existing `twiggle.poolLimit` and `twiggle.liveLimit`
+keys in local Git config, shared by the clone's worktrees. Raising the
+workspace limit creates nothing immediately. Lowering it leaves existing
+workspaces and reservations in place. Twiggle can reuse idle workspaces
+but won't create more while at or over the limit.
+
+`settings --json` and `status --json` report `pool_limit` and `live_limit`.
+Piping `twiggle settings` prints the limits without prompting. Invalid
+values are refused. Queued live commands reread the live limit
 before each admission, so lowering it takes effect without a restart;
 running work is never stopped. Pressure signals still lower the scheduled
 live limit to two, and `prewarm --count` is capped by the pool limit.

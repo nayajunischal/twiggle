@@ -2,6 +2,7 @@
 
 import fcntl
 import os
+import subprocess
 import sys
 import unittest
 
@@ -9,6 +10,98 @@ from test_twiggle import CLI, RepoCase
 
 
 class Limits(RepoCase):
+    def settings(self, *args, **kwargs):
+        return self.cli("settings", "--json", *args, **kwargs)
+
+    def test_reading_settings_is_noninteractive_and_creates_nothing(self):
+        config = self.repo / ".git/config"
+        before = config.read_bytes()
+        self.assertEqual(self.settings(), {"pool_limit": 8, "live_limit": 3})
+        text = subprocess.check_output([CLI, "settings"], cwd=self.repo, env=self.env, text=True,
+                                       stdin=subprocess.DEVNULL, timeout=5)
+        self.assertIn("Workspace slots: 8", text)
+        self.assertIn("Live commands: 3", text)
+        self.assertEqual(config.read_bytes(), before)
+        self.assertFalse((self.repo / ".git/twiggle").exists())
+
+    def test_settings_are_shared_across_worktrees_and_preserve_active_tasks(self):
+        self.git("config", "twiggle.enabled", "true")
+        self.git("config", "twiggle.liveLimit", "5")
+        first = self.acquire("one", "--cold")
+        second = self.acquire("two", "--cold")
+        self.assertEqual(self.settings("--slots", "1", cwd=first["path"]), {"pool_limit": 1, "live_limit": 5})
+        self.assertEqual(self.settings("--live", "1"), {"pool_limit": 1, "live_limit": 1})
+        self.assertEqual(self.cli("status", "--json")["pool"], 2)
+        self.acquire("three", "--cold", error="pool full")
+        self.assertEqual(self.settings("--slots", "32", "--live", "8"), {"pool_limit": 32, "live_limit": 8})
+        self.assertEqual(self.cli("status", "--json")["pool"], 2)
+        for task in (first, second):
+            self.assertEqual(self.cli("check", task["lease"])["path"], task["path"])
+        self.assertEqual(self.settings("--reset", cwd=second["path"]), {"pool_limit": 8, "live_limit": 3})
+        self.assertEqual(self.git("config", "--local", "twiggle.enabled"), "true")
+
+    def test_capacity_presets_and_repair_of_invalid_local_values(self):
+        self.git("config", "twiggle.poolLimit", "bad")
+        self.git("config", "--add", "twiggle.poolLimit", "0")
+        self.settings("--live", "2", error="must be a whole number")
+        self.assertEqual(self.settings("--reset"), {"pool_limit": 8, "live_limit": 3})
+        for name, slots, live in (("light", 4, 2), ("standard", 8, 3), ("power", 12, 4), ("heavy", 16, 6)):
+            self.assertEqual(self.settings("--preset", name), {"pool_limit": slots, "live_limit": live})
+            self.assertEqual(self.git("config", "--get-all", "twiggle.poolLimit"), str(slots))
+            self.assertEqual(self.git("config", "--get-all", "twiggle.liveLimit"), str(live))
+        self.assertFalse((self.repo / ".git/twiggle").exists())
+
+    def test_invalid_settings_and_concurrent_config_writers_leave_both_limits_intact(self):
+        config = self.repo / ".git/config"
+        before = config.read_bytes()
+        for args in (("--slots", "0"), ("--slots", "33"), ("--slots", "1", "--live", "9"),
+                     ("--live", "0"), ("--live", "lots"), ("--reset", "--slots", "1"),
+                     ("--preset", "power", "--live", "2")):
+            with self.subTest(args=args):
+                self.settings(*args, error="error:")
+                self.assertEqual(config.read_bytes(), before)
+        lock = config.with_name("config.lock")
+        lock.write_text("another writer")
+        self.settings("--preset", "power", error="locked")
+        self.assertEqual(lock.read_text(), "another writer")
+        self.assertEqual(config.read_bytes(), before)
+
+    def test_settings_refuse_conflicting_includes_and_worktree_overrides(self):
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.git("config", "--worktree", "twiggle.liveLimit", "2")
+        self.settings("--preset", "heavy", error="worktree override")
+        self.git("config", "include.path", "shared")
+        (self.repo / ".git/shared").write_text("[twiggle]\n poolLimit = 5\n")
+        self.settings("--slots", "9", error="included Git config")
+        self.assertEqual(self.settings(), {"pool_limit": 5, "live_limit": 2})
+        self.assertFalse((self.repo / ".git/config.lock").exists())
+
+    def test_stale_editor_and_failed_second_write_preserve_the_original_config(self):
+        sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
+        self.addCleanup(sys.path.pop, 0)
+        from unittest.mock import patch
+
+        import settings
+        from discovery import Refused, git
+        from registry import Registry
+
+        def interrupt_live(root, *args):
+            if args[-2] == "twiggle.liveLimit":
+                raise OSError("interrupted second write")
+            return git(root, *args)
+
+        config = self.repo / ".git/config"
+        self.git("config", "twiggle.poolLimit", "10")
+        before = config.read_bytes()
+        with patch.dict(os.environ, self.env):
+            reg = Registry(self.repo)
+            with self.assertRaisesRegex(Refused, "changed while editing"):
+                settings.save(reg, {"pool": 9}, expected={"pool": 8, "live": 3})
+            with patch.object(settings, "git", interrupt_live), self.assertRaisesRegex(OSError, "second write"):
+                settings.save(reg, {"pool": 12, "live": 4})
+        self.assertEqual(config.read_bytes(), before)
+        self.assertFalse((self.repo / ".git/config.lock").exists())
+
     def test_defaults_are_reported(self):
         report = self.cli("status", "--json")
         self.assertEqual((report["pool_limit"], report["live_limit"]), (8, 3))

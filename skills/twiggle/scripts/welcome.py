@@ -23,6 +23,7 @@ SMALL_SPRIG = (
 MARK_WIDTH = max(map(len, SMALL_SPRIG)) + 2
 COMMANDS = {
     "ui": "Open the dashboard",
+    "settings": "Adjust workspace and live limits",
     "cd": "Go to a workspace",
     "path": "Print a workspace path",
     "setup": "Connect your coding agents",
@@ -169,7 +170,7 @@ def show(directory=".", *, prompt=False):
             summary += routing
         elif len(summary) > width:
             summary = summary.replace("  ·  ", "  ")
-        commands = ("status", "preflight", "doctor", "setup --check", "ui", "cd", "--help")
+        commands = ("status", "preflight", "doctor", "setup --check", "ui", "cd", "settings", "--help")
     else:
         summary = "Git worktrees for parallel agents"
         commands = ("demo", "setup --check", "ui", "--help")

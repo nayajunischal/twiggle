@@ -7,6 +7,7 @@ from pathlib import Path
 
 import integration
 import navigation
+import settings
 import welcome
 from discovery import Refused
 from navigation import branch
@@ -222,7 +223,7 @@ class Dashboard:
             self.put(y, x, " " * min(53, self.width), style)
             self.put(y, x + 1, f"{'›' if style else ' '} {i + 1}  {name}", style or self.accent)
             self.put(y, x + 18, hint, style or self.muted)
-        self.put(top + 15, x, " ↑↓ choose   ↵ open   ? commands   q quit", self.muted)
+        self.put(top + 15, x, " ↑↓ choose  ↵ open  s settings  ? help  q quit", self.muted)
 
     def load(self, disk=False):
         self.error = ""
@@ -283,8 +284,8 @@ class Dashboard:
         meter = "▰" * pool + "▱" * (report["pool_limit"] - pool)
         sizes = f"{pool}/{report['pool_limit']}   {report['available']} idle"
         previews = f"Live {live}/{report['live_limit']}   {len(report['queue'])} queued"
-        self.put(5, 0, f"Pool  {meter}  {sizes}    {previews}" if self.width >= 54 else f"Pool {sizes}  {previews}",
-                 self.bold)
+        line = f"Pool  {meter}  {sizes}    {previews}"
+        self.put(5, 0, line if len(line) <= self.width else f"Pool {sizes}  {previews}", self.bold)
         label = self.width - 14 - min(self.width // 3, 24)
         self.put(7, 2, "BRANCH", self.muted)
         self.put(7, label, "OWNER", self.muted)
@@ -363,9 +364,9 @@ class Dashboard:
                 hints = "y confirm   Esc cancel"
             elif self.page == 1 and not self.detail:
                 self.worktrees()
-                hints = "↑↓ select  ↵ details  d disk  r refresh  w watch  Esc menu  q quit"
+                hints = "↑↓ select  ↵ details  s settings  d disk  r refresh  w watch  Esc menu  q quit"
                 if self.width < len(hints):
-                    hints = "↑↓  ↵ view  d disk  r  w  Esc back  q quit"
+                    hints = "↑↓  ↵ view  s settings  d  r  w  Esc  q"
             else:
                 self.text(details(self.selected_row(), self.report) if self.detail else self.lines)
                 if self.page in (1, 2):
@@ -409,6 +410,17 @@ class Dashboard:
             self.navigate(key - ord("0"))
         elif key == ord("?"):
             self.navigate(6)
+        elif key == ord("s"):
+            try:
+                saved = settings.edit(self.screen, c, Registry(self.directory))
+                if saved:
+                    self.navigate(1)
+                    self.notice = f"Saved · {saved['pool']} slots · {saved['live']} live commands"
+            except ERRORS as error:
+                if not self.page:
+                    self.navigate(1)
+                self.error = str(error)
+                self.watch = False
         elif key in (c.KEY_LEFT, c.KEY_RIGHT, 9) and self.page:
             self.navigate((self.page - 1 + (-1 if key == c.KEY_LEFT else 1)) % 4 + 1)
         elif key in (c.KEY_UP, c.KEY_DOWN, ord("j"), ord("k")):

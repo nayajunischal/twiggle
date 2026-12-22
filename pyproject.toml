@@ -91,6 +91,7 @@ bypass-selection = true
 "skills/twiggle/scripts/selection.py" = "share/twiggle/scripts/selection.py"
 "skills/twiggle/scripts/sensitive.py" = "share/twiggle/scripts/sensitive.py"
 "skills/twiggle/scripts/services.py" = "share/twiggle/scripts/services.py"
+"skills/twiggle/scripts/settings.py" = "share/twiggle/scripts/settings.py"
 "skills/twiggle/scripts/shell_navigation.py" = "share/twiggle/scripts/shell_navigation.py"
 "skills/twiggle/scripts/snapshots.py" = "share/twiggle/scripts/snapshots.py"
 "skills/twiggle/scripts/sync_backup.py" = "share/twiggle/scripts/sync_backup.py"

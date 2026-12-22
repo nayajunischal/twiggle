@@ -80,7 +80,7 @@ class Dashboard(RepoCase):
         self.assertLessEqual(max(map(len, text.splitlines())), 36)
         self.assertIn("twiggle demo", self.brief(cwd=self.repo.parent))
 
-    def picker(self, *args, keys, color=True, width=80):
+    def picker(self, *args, keys, color=True, width=80, fullscreen=False):
         env = dict(self.env, TERM="xterm-256color", COLUMNS=str(width), LINES="26")
         for name in ("CI", "TWIGGLE_PLAIN", "NO_COLOR"):
             env.pop(name, None)
@@ -113,9 +113,22 @@ class Dashboard(RepoCase):
         restored = termios.tcgetattr(slave)
         restored[3] &= ~getattr(termios, "PENDIN", 0)
         self.assertEqual(restored, original)
-        self.assertNotIn(b"\x1b[?1049", output)
-        self.assertNotIn(b"\x1b[2J", output)
+        if not fullscreen:
+            self.assertNotIn(b"\x1b[?1049", output)
+            self.assertNotIn(b"\x1b[2J", output)
         return output.decode()
+
+    @unittest.skipUnless(importlib.util.find_spec("curses"), "interactive terminal requires curses")
+    def test_settings_editor_saves_only_on_enter(self):
+        before = (self.repo / ".git/config").read_bytes()
+        text = self.picker("settings", keys=b"3\x1b", fullscreen=True, width=46)
+        self.assertIn("Workspace settings", text)
+        self.assertIn("unchanged", text)
+        self.assertEqual((self.repo / ".git/config").read_bytes(), before)
+        # xterm keypad mode: right, down, left.
+        self.picker("settings", keys=b"\x1bOC\x1bOB\x1bOD\r", fullscreen=True)
+        self.assertEqual(self.cli("settings", "--json"), {"pool_limit": 9, "live_limit": 2})
+        self.assertFalse((self.repo / ".git/twiggle").exists())
 
     def test_inline_picker_uses_terminal_text_color_and_runs_selected_command(self):
         text = self.picker(keys=b"\x1b[A\r")  # Wrap from status to --help.
@@ -203,6 +216,9 @@ class Dashboard(RepoCase):
             return output.decode(errors="replace")
 
         self.assertRegex(expect(b"review/my-work"), BRAILLE)
+        expect(b"Workspace settings", b"s")
+        expect(b"Saved", b"3\r")
+        self.assertEqual(self.cli("settings", "--json"), {"pool_limit": 12, "live_limit": 4})
         self.assertRegex(expect(b"choose", b"\x1b"), BRAILLE)
         expect(b"review/my-work", b"1")
         expect(task["id"].encode(), b"\r")

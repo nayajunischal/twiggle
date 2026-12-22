@@ -23,8 +23,12 @@ every Ruff version checks the same rules. Fix findings rather than adding
 `noqa` comments or per-file ignores. Run the suite on macOS too before merging changes to
 process, lock or file handling.
 
-CI runs four test processes on the Linux runner and three on the macOS
-runner. Each process discovers the same suite and gets a private state
+CI runs four test processes on Linux and three on macOS. Pull requests
+use macOS 26 on Intel. Pushes to `main` and release checks run the same
+suite on Apple Silicon. When updating uv, verify the pinned checksums for
+Linux x86-64 and both macOS architectures.
+
+Each process discovers the same suite and gets a private state
 directory. [The shard planner](tests/shard.py) assigns longer tests first,
 using timing estimates and stable test IDs. New tests are included automatically.
 Python 3.12+ prints the five slowest tests per shard to help tune the estimates.
