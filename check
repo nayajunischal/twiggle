@@ -3,6 +3,8 @@
 
     ./check                      whitespace, lint, unit tests, offline demo, install rehearsal
     ./check --python python3.9   also run the unit tests under another interpreter (repeatable)
+    ./check --jobs 4             run four parallel test shards
+    ./check --shard 2/4          reproduce just the second shard
     ./check --skip tests,demo    skip named steps
     ./check --install-hook       run ./check before every git push
 
@@ -131,13 +133,35 @@ def lint(strict):
     return run([ruff, "check", "skills", "tests", "benchmarks"])
 
 
-def tests(pythons):
-    ok = True
-    # Twiggle keeps private state under XDG_STATE_HOME: never the developer's own.
+def run_shard(python, index, count):
+    # Give every subprocess its own state, including when running extra interpreters.
     with tempfile.TemporaryDirectory() as state:
-        for python in pythons:
-            ok = run([python, "-m", "unittest", "discover", "-s", "tests"],
-                     env={**ENV, "XDG_STATE_HOME": state}) and ok
+        return subprocess.run([python, "-B", "tests/shard.py", str(index), str(count)], cwd=ROOT,
+                              env={**ENV, "XDG_STATE_HOME": state}, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, errors="replace", check=False)
+
+
+def tests(pythons, jobs, shard):
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    ok = True
+    for python in pythons:
+        if jobs == 1 and shard is None:
+            with tempfile.TemporaryDirectory() as state:
+                ok = run([python, "-m", "unittest", "discover", "-s", "tests"],
+                         env={**ENV, "XDG_STATE_HOME": state}) and ok
+            continue
+        indices, count = ([shard[0]], shard[1]) if shard else (range(1, jobs + 1), jobs)
+        print(f"{python}: running {len(indices)} of {count} test shards", flush=True)
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            workers = {pool.submit(run_shard, python, i, count): i for i in indices}
+            for worker in as_completed(workers):
+                result = worker.result()
+                label = f"{workers[worker]}/{count}"
+                print(f"\n== shard {label} (exit {result.returncode})\n{result.stdout}", flush=True)
+                if result.returncode:
+                    print(f"Failed shard: ./check --shard {label}", flush=True)
+                    ok = False
     return ok
 
 
@@ -209,17 +233,31 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--python", action="append", default=[], metavar="PY",
                         help="also run the unit tests with this interpreter")
+    parallel = parser.add_mutually_exclusive_group()
+    parallel.add_argument("--jobs", type=int, default=1, metavar="N", help="parallel test processes (1–16)")
+    parallel.add_argument("--shard", metavar="I/N", help="run only test shard I of N, numbered from 1")
     parser.add_argument("--skip", default="", metavar="STEPS", help=f"comma-separated, from: {', '.join(STEPS)}")
     parser.add_argument("--strict", action="store_true", help="fail instead of skipping lint without Ruff")
     parser.add_argument("--install-hook", action="store_true", help="run ./check before every git push")
     args = parser.parse_args()
+    if not 1 <= args.jobs <= 16:
+        parser.error("--jobs must be between 1 and 16")
+    if args.shard is not None:
+        try:
+            index, count = map(int, args.shard.split("/"))
+        except ValueError:
+            parser.error("use --shard I/N, for example --shard 2/4")
+        if not 1 <= index <= count <= 16:
+            parser.error("--shard requires 1 <= I <= N <= 16")
+        args.shard = index, count
     if args.install_hook:
         return install_hook()
     skip = {name for name in args.skip.split(",") if name}
     if skip - set(STEPS):
         parser.error(f"unknown step: {', '.join(sorted(skip - set(STEPS)))}")
     actions = {"whitespace": whitespace, "lint": lambda: lint(args.strict),
-               "tests": lambda: tests([sys.executable, *args.python]), "demo": demo, "install": install}
+               "tests": lambda: tests([sys.executable, *args.python], args.jobs, args.shard),
+               "demo": demo, "install": install}
     results = []
     for name in STEPS:
         if name in skip:

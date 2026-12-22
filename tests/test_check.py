@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import shard
 from test_twiggle import local_git_variables
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +44,7 @@ class CheckCase(unittest.TestCase):
         script = script[:start] + f"STEPS = {tuple(steps)!r}" + script[script.index("\n", start):]
         (repo / "check").write_text(script)
         (repo / "check").chmod(0o755)
+        (repo / "tests/shard.py").write_bytes((ROOT / "tests/shard.py").read_bytes())
         fixture = (ROOT / "tests/test_twiggle.py").read_text()
         (repo / "tests/test_twiggle.py").write_text(fixture[:fixture.index("\nclass Workspaces(")])
         (repo / "tests/test_fixture.py").write_text(FIXTURE_TEST.format(outcome=outcome))
@@ -59,6 +61,83 @@ class CheckCase(unittest.TestCase):
     def check(self, repo, *args, timeout=60):
         return subprocess.run([str(repo / "check"), *args], cwd=repo, env=self.env, capture_output=True,
                               text=True, timeout=timeout, check=False)
+
+
+class TestShards(CheckCase):
+    def test_shard_assignments_are_complete_stable_and_balance_slow_cases(self):
+        ids = list(shard.SECONDS) + [f"new.test_{i}" for i in range(100)]
+
+        def case(name):
+            test = unittest.FunctionTestCase(lambda: None)
+            test.id = lambda: name
+            return test
+
+        def plan(names, count):
+            suite = unittest.TestSuite(map(case, names))
+            return [[t.id() for t in shard.select(suite, i, count)] for i in range(1, count + 1)]
+
+        for count in (3, 4):
+            groups = plan(ids, count)
+            self.assertCountEqual([name for group in groups for name in group], ids)
+            self.assertEqual(list(map(set, groups)), list(map(set, plan(reversed(ids), count))))
+            loads = [sum(shard.SECONDS.get(name, 2) for name in group) for group in groups]
+            self.assertLessEqual(max(loads) - min(loads), 2)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            plan(["same", "same"], 2)
+
+    def test_parallel_processes_cover_each_test_once_and_replay_a_failure(self):
+        repo = self.repository("shards", steps=("tests",))
+        # Both workers must reach the barrier before either one can finish.
+        (repo / "tests/test_fixture.py").write_text('''import os, time, unittest
+from pathlib import Path
+
+class Fixture(unittest.TestCase):
+    def record(self):
+        with Path(self._testMethodName).open("x") as stream:
+            stream.write(os.environ["XDG_STATE_HOME"])
+
+    def test_a(self):
+        self.record()
+        deadline = time.monotonic() + 5
+        while not Path("test_b").exists():
+            self.assertLess(time.monotonic(), deadline, "workers did not overlap")
+            time.sleep(0.01)
+
+    def test_b(self):
+        self.record()
+        self.fail("deliberate shard failure")
+
+    def test_c(self):
+        self.record()
+''')
+        result = self.check(repo, "--jobs", "2")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("deliberate shard failure", result.stdout)
+        self.assertIn("shard 1/2 (exit 0)", result.stdout)
+        self.assertIn("Failed shard: ./check --shard 2/2", result.stdout)
+        a, b, c = [(repo / name).read_text() for name in ("test_a", "test_b", "test_c")]
+        self.assertEqual(a, c)
+        self.assertNotEqual(a, b)
+        self.assertFalse(Path(a).exists() or Path(b).exists())
+        (repo / "test_b").unlink()
+        result = self.check(repo, "--shard", "2/2")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Ran 1 test", result.stdout)
+        self.assertIn("deliberate shard failure", result.stdout)
+
+    def test_invalid_empty_and_broken_shards_cannot_pass(self):
+        repo = self.repository("invalid", steps=("tests",))
+        for args in (("--jobs", "0"), ("--shard", "2/1"), ("--shard", "bad"),
+                     ("--jobs", "2", "--shard", "1/2")):
+            with self.subTest(args=args):
+                self.assertEqual(self.check(repo, *args).returncode, 2)
+        result = self.check(repo, "--shard", "2/2")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("empty shard", result.stdout)
+        (repo / "tests/test_broken.py").write_text("raise ImportError('broken module')\n")
+        result = self.check(repo, "--shard", "1/2")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("broken module", result.stdout)
 
 
 class Hook(CheckCase):
