@@ -42,10 +42,12 @@ jobs:
             workers: 4
             uv_hash: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
           - platform: macOS
-            os: macos-26
+            # Keep main and release checks on Apple Silicon. PRs use the Intel queue.
+            os: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}
             python: '3.14'
             workers: 3
             uv_hash: 9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1
+            uv_intel_hash: 07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -62,7 +64,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.14.0'
-          checksum: ${{ matrix.uv_hash }}
+          checksum: ${{ matrix.os == 'macos-26-intel' && matrix.uv_intel_hash || matrix.uv_hash }}
           require-checksums: true
           enable-cache: false
       - if: runner.os == 'Linux'
