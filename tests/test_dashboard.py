@@ -119,9 +119,19 @@ class Dashboard(RepoCase):
         return output.decode()
 
     @unittest.skipUnless(importlib.util.find_spec("curses"), "interactive terminal requires curses")
+    def test_idle_workspace_has_a_visible_sleeping_pose(self):
+        task = self.acquire("task/finished")
+        self.cli("release", task["lease"])
+        text = self.picker("ui", keys=b"q", fullscreen=True, width=46, color=False)
+        self.assertIn("Idle workspace", text)
+        self.assertIn("Idle slot", text)
+        self.assertRegex(text, BRAILLE)
+
+    @unittest.skipUnless(importlib.util.find_spec("curses"), "interactive terminal requires curses")
     def test_settings_editor_saves_only_on_enter(self):
         before = (self.repo / ".git/config").read_bytes()
         text = self.picker("settings", keys=b"3\x1b", fullscreen=True, width=46)
+        self.assertRegex(text, BRAILLE)
         self.assertIn("Workspace settings", text)
         self.assertIn("unchanged", text)
         self.assertEqual((self.repo / ".git/config").read_bytes(), before)
@@ -138,7 +148,7 @@ class Dashboard(RepoCase):
         self.assertIn("usage: twiggle", text)
         self.assertNotIn("\x1b[2m", text)
         colors = re.findall(r"\x1b\[38;5;\d+m(.*?)\x1b\[0m", text)
-        self.assertEqual(set(colors), {"│", "◆", "■"})
+        self.assertEqual(set(colors), {"│", "◆", "›"})
         self.assertFalse((self.repo / ".git/twiggle").exists())
 
     def test_inline_selection_respects_target_and_cancellation(self):
@@ -146,7 +156,7 @@ class Dashboard(RepoCase):
         text = self.picker("-C", task["path"], keys=b"\x1b[B\x1b", width=36, color=False)
         self.assertNotRegex(text, BRAILLE)
         self.assertIn("review/my-work", text)
-        self.assertIn("■ Check task readiness", text)
+        self.assertIn("› Check task readiness", text)
         self.assertIn("Cancelled", text)
         self.assertNotIn("\x1b[38;", text)
         self.assertNotIn(task["lease"], text)
@@ -219,7 +229,9 @@ class Dashboard(RepoCase):
         expect(b"Workspace settings", b"s")
         expect(b"Saved", b"3\r")
         self.assertEqual(self.cli("settings", "--json"), {"pool_limit": 12, "live_limit": 4})
-        self.assertRegex(expect(b"choose", b"\x1b"), BRAILLE)
+        # The menu reuses the Worktrees pose; curses may simply scroll it into place.
+        expect(b"Enter Open", b"\x1b")
+        self.assertRegex(expect(b"1  Worktrees", b"j"), BRAILLE)
         expect(b"review/my-work", b"1")
         expect(task["id"].encode(), b"\r")
         expect(b"Allocated", b"d")

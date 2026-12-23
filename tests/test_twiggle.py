@@ -69,7 +69,9 @@ def seed_repository():
     (seed / "package.json").write_text('{"scripts":{"test":"false"}}')
     (seed / "package-lock.json").write_text("{}")
     git("add", ".")
-    git("commit", "-qm", "base")
+    # A detached maintenance run can remove objects/maintenance.lock midway
+    # through the first copy. Keep this one-commit seed idle from here on.
+    git("-c", "maintenance.auto=false", "commit", "-qm", "base")
     return seed
 
 

@@ -6,56 +6,22 @@ from contextlib import redirect_stdout, suppress
 from pathlib import Path
 
 import integration
+import mascots
 import navigation
 import settings
 import welcome
 from discovery import Refused
 from navigation import branch
 from registry import Registry
-from welcome import cells, clean, fit
+from terminal_ui import Frame
+from welcome import cells, clean
 
-# The menu has 21 columns by 8 rows for the weasel. Render the dots as
-# ordinary text so light, dark and NO_COLOR terminals use the same artwork.
-SPRIG = (
-    "       ⢀⣤⣶⣶⣄",
-    "      ⣠⣾⡏  ⢻⣷⣦⣤⣀⣀⣀⣀⣀",
-    " ⣠⣤⣦⣤⡾⠛⠉      ⠉⠙⠻⣿⣿⣿⡇",
-    "⢰⣿⠁ ⠉   ⢀⣤⣤⡄    ⣠⡿⢻⣿⠃",
-    "⠘⢿⣦⡄   ⠠⠿⠁  ⠘⠷⠶⠟⢋⣴⡿⠃",
-    "  ⣿⡇          ⣠⣴⡿⠋",
-    "  ⠸⣿⣄⡀   ⢀⣀⣤⣶⠿⠛⠁",
-    "   ⠈⠛⠻⠿⠿⠿⠛⠛⠉",
-)
-DASH = (
-    "               ⣀⡀",
-    "           ⣀⣀⣤⡾⠋⠹⠶⣦⣤⡄",
-    "⢀⣤⣄    ⢀⣀⣀⣼⣏⠉⠁⡴⠒⢠⣠⣽⣿⠇",
-    "⠸⣿⣿⡷⠶⠶⠾⠛⠉⠉⠉⠁   ⣠⣴⠾⠛⠁",
-    " ⠙⠿⣦⣤⣄⡀    ⣀⣤⣶⣤⣬⣽⠇",
-    "     ⣿⠃⢠⡶⠶⠛⠋⠁",
-    "    ⠸⢧⡴⠟",
-)
-PEEK = (
-    "           ⣀⣀⣠⣶⢶⣦⡄",
-    "  ⣠⣤⣤⣤⣴⡶⠿⠛⠛⠛⠛⠋  ⢘⣿",
-    " ⢸⣿⠁ ⠉⠁         ⠈⢻⣦",
-    " ⠈⣿⡆  ⣤⡄  ⣀⣀ ⢺⡷   ⢿⡇",
-    " ⣸⡟   ⠙⠃ ⡛⣿⣟⣠     ⣸⡇",
-    " ⢻⣇⢠⣴⠶⣦⡀ ⠉⠁⠈ ⢀⣴⠶⣦⣤⣿⠃",
-    "⠘⠛⠛⣿⡁ ⢸⣿⠛⠛⠛⠛⠛⣿⡇ ⢈⣿⠛⠛⠛",
-    "   ⠘⠳⠶⠟⠃     ⠘⠻⠶⠾⠃",
-)
-SMALL_SNOOZE = (
-    "⢀⡤⠒⣩⠭⠵⠦⢤⡀",
-    "⢸⣴⣞⡁⠒⢂⣀⣼⡇",
-    "⠈⠓⠬⠭⣉⠭⠿⠛⠁",
-)
 MENU = (
-    ("Worktrees", "Branches, agents and previews", SPRIG),
-    ("Activity", "CPU, memory, ports and queues", DASH),
-    ("Doctor", "Check this project's setup", PEEK),
-    ("Agents", "Connect your everyday chats", PEEK),
-    ("Demo", "Try two tasks in a temporary repo", DASH),
+    ("Worktrees", "Branches, agents and previews", mascots.SPRIG),
+    ("Activity", "CPU, memory, ports and queues", mascots.DASH),
+    ("Doctor", "Check this project's setup", mascots.REPAIR),
+    ("Agents", "Connect your everyday chats", mascots.PEEK),
+    ("Demo", "Try two tasks in a temporary repo", mascots.DASH),
 )
 HOSTS = {"claude": "Claude Code", "codex": "Codex CLI", "codex-app": "Codex App", "opencode": "OpenCode"}
 ERRORS = (Refused, OSError, ValueError, KeyError)
@@ -182,9 +148,9 @@ def agent_guide(reg, enabled):
     yield "Access", "Approve the skill, Git and task directory when prompted."
 
 
-class Dashboard:
+class Dashboard(Frame):
     def __init__(self, screen, curses, directory, sample, doctor):
-        self.screen, self.keys = screen, curses
+        super().__init__(screen, curses)
         self.directory, self.sample, self.doctor = directory, sample, doctor
         self.page = self.index = self.offset = 0
         self.watch = self.detail = self.confirm = False
@@ -193,37 +159,17 @@ class Dashboard:
         self.updated = 0
         self.error = ""
         self.notice = ""
-        self.bold, self.muted = curses.A_BOLD, curses.A_NORMAL
+        self.project = ""
         self.accent = self.bold
-        self.warn = self.bold | curses.A_UNDERLINE
-        self.selected = curses.A_REVERSE | self.bold
-        with suppress(curses.error):
-            curses.curs_set(0)
-        if hasattr(curses, "set_escdelay"):
-            curses.set_escdelay(35)
-
-    def put(self, y, x, text, style=0, width=None):
-        remaining = self.width - x
-        if remaining > 0 and 0 <= y < self.height:
-            # The window may resize between measuring and drawing.
-            with suppress(self.keys.error):
-                self.screen.addstr(y, self.left + x, fit(text, min(width or remaining, remaining)), style)
 
     def home(self):
-        top = (self.height - 16) // 2
-        x = max(0, (self.width - 53) // 2)
-        for y, line in enumerate(MENU[self.index][2]):
-            self.put(top + y, x + 2, line)
-        self.put(top + 2, x + 27, "twiggle", self.bold)
-        self.put(top + 4, x + 27, "Git worktrees", self.muted)
-        self.put(top + 5, x + 27, "for parallel agents" if self.width >= 46 else "for agents", self.muted)
+        self.header(MENU[self.index][2], "Dashboard", self.project, "Git worktrees")
         for i, (name, hint, _) in enumerate(MENU):
-            y = top + 9 + i
-            style = self.selected if self.index == i else 0
-            self.put(y, x, " " * min(53, self.width), style)
-            self.put(y, x + 1, f"{'›' if style else ' '} {i + 1}  {name}", style or self.accent)
-            self.put(y, x + 18, hint, style or self.muted)
-        self.put(top + 15, x, " ↑↓ choose  ↵ open  s settings  ? help  q quit", self.muted)
+            y = self.body + 1 + i
+            style = self.row(y, self.index == i)
+            self.put(y, 2, f"{i + 1}  {name}", style or self.bold)
+            self.put(y, 18, hint, style)
+        self.footer("↑↓ Select   Enter Open   s Settings   ? Help   q Quit", "↑↓ Select  Enter Open  s Settings  ?  q")
 
     def load(self, disk=False):
         self.error = ""
@@ -252,6 +198,7 @@ class Dashboard:
             else:
                 self.reg = Registry(self.directory)
                 self.report = self.sample(self.reg, disk=disk)
+                self.project = self.reg.primary.name
                 if self.page == 1 and previous:
                     rows = self.report["worktrees"]
                     self.index = next((i for i, row in enumerate(rows) if row["path"] == previous["path"]), 0)
@@ -280,113 +227,108 @@ class Dashboard:
     def worktrees(self):
         report = self.report
         rows = report["worktrees"]
-        pool, live = report["pool"], report["live"]
-        meter = "▰" * pool + "▱" * (report["pool_limit"] - pool)
-        sizes = f"{pool}/{report['pool_limit']}   {report['available']} idle"
-        previews = f"Live {live}/{report['live_limit']}   {len(report['queue'])} queued"
-        line = f"Pool  {meter}  {sizes}    {previews}"
-        self.put(5, 0, line if len(line) <= self.width else f"Pool {sizes}  {previews}", self.bold)
-        label = self.width - 14 - min(self.width // 3, 24)
-        self.put(7, 2, "BRANCH", self.muted)
-        self.put(7, label, "OWNER", self.muted)
-        self.put(7, self.width - 13, "STATE", self.muted)
-        first = max(0, self.index - (self.height - 15))
-        for y, row in enumerate(rows[first:first + self.height - 14], 8):
-            active = row is self.selected_row()
-            style = self.selected if active else 0
-            self.put(y, 0, " " * self.width, style)
-            self.put(y, 0, ("› " if active else "  ") + branch(row), style, label - 1)
-            self.put(y, label, row.get("owner") or row["kind"], style, self.width - label - 14)
+        self.workspace(self.body + 2)
+        count = self.height - self.body - 9
+        first = max(0, self.index - count + 1)
+        for y, row in enumerate(rows[first:first + count], self.body + 3):
             name = state(row, report)
-            color = self.warn if name in ("review", "interrupted", "orphaned", "unattended") else self.accent
-            self.put(y, self.width - 13, name, style or color)
+            self.workspace(y, branch(row), row.get("owner") or row["kind"], name,
+                           active=row is self.selected_row(), warning=name in ("review", "interrupted", "orphaned", "unattended"))
         row = self.selected_row()
-        self.put(self.height - 5, 0, f"{self.index + 1}/{len(rows)}  {row['path']}", self.muted)
+        self.put(self.height - 6, 0, f"{self.index + 1}/{len(rows)}  {row['path']}", self.muted)
         note = row.get("reason") or row.get("review") or row.get("live", {}).get("url")
         if not note and "allocated_kib" in row and row["allocated_kib"] is not None:
             note = f"Disk  {row['allocated_kib'] / 1024:.1f} MiB allocated"
-        if not note and not pool:
+        if not note and not report["pool"]:
             note = "No slots yet. Press 4 for agent setup."
         if not note:
             usage = [p for p in report["usage"]["processes"] if p["path"] == row["path"]]
             note = process_line(usage[0]) if usage else "Enter for checkout details"
-        self.put(self.height - 4, 0, note, self.accent)
+        self.put(self.height - 5, 0, note, self.accent)
         if report["usage"]["scan"] != "ok":
-            self.put(self.height - 3, 0, "Incomplete process scan. Press 3 for details.", self.warn)
+            self.put(self.height - 4, 0, "Incomplete process scan. Press 3 for details.", self.warn)
         elif row.get("live") and not row["live"]["revision_matches"]:
-            self.put(self.height - 3, 0, "Preview revision unverified", self.warn)
+            self.put(self.height - 4, 0, "Preview revision unverified", self.warn)
 
     def text(self, lines):
         content = [(label if i == 0 else "", line) for label, value in lines
                    for i, line in enumerate(wrap(value, self.width - 18))]
-        count = self.height - 8
+        count = self.height - self.body - (6 if self.detail else 5)
         self.offset = max(0, min(self.offset, len(content) - count))
-        for y, (label, value) in enumerate(content[self.offset:self.offset + count], 5):
+        for y, (label, value) in enumerate(content[self.offset:self.offset + count], self.body + 2):
             self.put(y, 0, label, self.warn if label in ("Review", "Missing", "Incomplete") else self.accent)
             self.put(y, 18, value)
         if len(content) > count:
-            self.put(self.height - 3, 0, f"↑↓ scroll   {self.offset + count}/{len(content)}", self.muted)
+            self.put(self.body + 2 + count, 0, f"↑↓ Scroll   {self.offset + count}/{len(content)}", self.muted)
 
     def draw(self):
-        self.screen.erase()
-        self.height, w = self.screen.getmaxyx()
-        self.width = min(108, w - 4)
-        self.left = (w - self.width) // 2
+        lines = 26 if self.page else 22
+        if self.page == 1 and self.report:
+            lines = max(lines, 19 + len(self.report["worktrees"]))
+        self.begin(lines)
         if self.width < 42 or self.height < 17:
             self.put(0, 0, "Enlarge to 46 × 17  ·  q quit", self.accent)
         elif not self.page:
             self.home()
         else:
             idle = self.page == 1 and self.report and self.selected_row()["state"] == "available"
-            for y, line in enumerate(SMALL_SNOOZE if idle else welcome.SMALL_SPRIG):
-                self.put(y, 0, line)
-            title = self.reg.root.name if self.reg else "Local"
-            start = welcome.MARK_WIDTH
-            if self.width >= 54:
-                self.put(1, start, "twiggle", self.bold)
-                start += len("twiggle  ")
-            self.put(1, start, title, self.bold, self.width - start - 17)
-            self.put(1, self.width - 15, ("watch  " if self.watch else "       ") + self.clock, self.muted)
+            title, subtitle, pose = (MENU[self.page - 1] if self.page <= len(MENU)
+                                     else ("Commands", "Twiggle command guide", mascots.PEEK))
+            if self.page == 1 and self.report:
+                r = self.report
+                title = "Workspace details" if self.detail else "Worktrees"
+                if idle:
+                    pose = mascots.SNOOZE
+                    title = "Idle workspace"
+                elif self.selected_row()["state"] == "running":
+                    pose = mascots.DASH
+                subtitle = f"Pool {r['pool']}/{r['pool_limit']}  Live {r['live']}/{r['live_limit']}"
+                if self.width >= 76:
+                    subtitle += f"  ·  {r['available']} idle  {len(r['queue'])} queued"
+            self.header(pose, title, self.project, subtitle,
+                        ("watch  " if self.watch else "") + self.clock)
             x = 0
             for i, (name, _, _) in enumerate(MENU[:4], 1):
                 short = ("Trees", "Stats", "Check", "Chats")
                 tab = f" {i} {name if self.width >= 50 else short[i - 1]} "
-                self.put(3, x, tab, self.selected if self.page == i else self.muted)
+                self.put(self.body, x, tab, self.selected if self.page == i else self.muted)
                 x += len(tab) + 1
-            hints = "Esc back   ? commands   q quit"
+            hints = "Esc Back   ? Commands   q Quit"
+            compact = "Esc Back   q Quit"
+            actions = ""
             if self.error:
                 self.text([("Review", self.error), ("Next", "Check the project or press Esc for the menu.")])
-                hints = "r retry   Esc back   q quit" if self.page <= 4 else hints
+                hints = "r Retry   Esc Back   q Quit" if self.page <= 4 else hints
             elif self.confirm:
                 action = "Disable" if self.enabled else "Enable"
                 self.text([("Confirm", f"{action} chat routing in this clone?"), ("Clone", self.reg.root),
                            ("Scope", "Local Git config, shared by this clone's worktrees.")])
-                hints = "y confirm   Esc cancel"
+                hints = "y Confirm   Esc Cancel"
             elif self.page == 1 and not self.detail:
                 self.worktrees()
-                hints = "↑↓ select  ↵ details  s settings  d disk  r refresh  w watch  Esc menu  q quit"
+                hints = "↑↓ Select  Enter View  s Settings  d Disk  r Refresh  w Watch  Esc Menu  q Quit"
                 if self.width < len(hints):
-                    hints = "↑↓  ↵ view  s settings  d  r  w  Esc  q"
+                    hints = "↑↓ Select  Enter View  s Settings  d Disk  r Refresh  w Watch  Esc  q"
+                compact = "↑↓ Select  Enter View  s Settings  Esc  q"
             else:
                 self.text(details(self.selected_row(), self.report) if self.detail else self.lines)
                 if self.page in (1, 2):
-                    hints = "r refresh  w watch  Esc back  q quit"
+                    hints = "r Refresh  w Watch  Esc Back  q Quit"
                 elif self.page == 4 and self.reg:
-                    hints = "e change routing   r refresh   Esc back   q quit"
+                    hints = "e Change routing   r Refresh   Esc Back   q Quit"
+                    compact = "e Routing  r Refresh  Esc Back  q Quit"
             if self.page == 1 and not self.error:
-                actions = "g go   o open folder   c copy path   v VS Code"
+                actions = "g Go   o Open folder   c Copy path   v VS Code"
                 if self.width < len(actions):
-                    actions = "g go  o open  c copy path  v VS Code"
+                    actions = "g Go  o Open  c Copy path  v VS Code"
                 if idle:
                     actions = "Idle slot · no active task to open"
                 elif self.selected_row()["state"] == "reclaimable":
                     actions = "Missing folder · slot freed automatically when needed"
                 elif self.selected_row()["state"] == "review":
                     actions = "Review required · navigation unavailable"
-                self.put(self.height - 2, 0, self.notice or actions, self.bold)
-            else:
-                self.put(self.height - 2, 0, "─" * self.width, self.muted)
-            self.put(self.height - 1, 0, hints, self.accent)
+                actions = self.notice or actions
+            self.footer(hints, compact, actions=actions)
         self.screen.refresh()
 
     def handle(self, key):
@@ -457,8 +399,6 @@ class Dashboard:
             self.load()
 
     def run(self):
-        self.height, self.width = self.screen.getmaxyx()
-        self.left = 0
         self.navigate(1)
         if self.reg is None:
             self.navigate(0)

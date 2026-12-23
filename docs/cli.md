@@ -58,8 +58,8 @@ you can try the demo or check your agent setup.
 ![Inline keyboard picker with worktree counts on a light background](welcome.png)
 
 The picker uses the terminal's own foreground color for text and the weasel.
-It hides the weasel when the project name or counts need the space. [Dark terminal example](welcome-dark.png).
-The filled square marks the selection even with `NO_COLOR=1`.
+It hides the weasel when the terminal is short or the project name or counts need the space.
+The `›` marks the selection even with `NO_COLOR=1`. [Dark terminal example](welcome-dark.png).
 
 `twiggle --brief` prints the overview and exits immediately. In a project,
 the overview shows the current branch, chat routing setting, registered
@@ -82,7 +82,8 @@ twiggle cd -               # Previous directory, like cd -
 twiggle path login-fix     # Print just the absolute path
 ```
 
-The picker searches branches, owners and paths. If a shortcut matches
+The picker searches branches, owners and paths. Press **Ctrl+U** to clear
+the search. If a shortcut matches
 several branches, use a full branch name. `refs/heads/main` selects a
 literal `main` branch checked out elsewhere. `twiggle path` with no
 argument prints the current worktree root. From outside the clone,
@@ -118,10 +119,10 @@ columns by 17 rows with Python's standard `curses` module.
 ![Worktrees showing branches, owners, live capacity and the selected protected primary checkout](worktrees.png)
 
 [Sprig](../skills/twiggle/assets/twiggle.svg) [curls up](mascots/snooze.svg)
-when you select an `available` workspace. Press **Esc** to open the menu
-and use **↑ / ↓** to see the [running](mascots/dash.svg) and
-[peeking](mascots/peek.svg) poses. The artwork uses Unicode Braille
-characters and needs no terminal graphics support.
+when you select an `available` workspace, [runs](mascots/dash.svg) in
+`twiggle cd`, wears a [hard hat](mascots/repair.svg) in Settings and Doctor,
+and [peeks over the edge](mascots/peek.svg) in Agents. The artwork uses
+Unicode Braille characters and needs no terminal graphics support.
 
 | Key | Action |
 | --- | --- |
@@ -377,7 +378,11 @@ See [the measurement guide](../benchmarks/performance.md).
 Each clone defaults to **8 managed workspaces** and **3 simultaneous live
 commands**. Open `twiggle settings` or press **s** in `twiggle ui`. Use
 **↑ / ↓** to choose a limit and **← / →** to adjust it. **Enter** saves
-and **Esc** cancels. You can also start from a preset and fine-tune it:
+and **Esc** cancels.
+
+![Workspace settings with Sprig in a tilted hard hat beside a wrench](settings.png)
+
+You can also start from a preset and fine-tune it:
 
 | Key | Preset | Workspace slots | Live commands |
 | --- | --- | ---: | ---: |

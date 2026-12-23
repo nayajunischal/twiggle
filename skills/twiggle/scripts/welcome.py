@@ -9,17 +9,13 @@ import tty
 import unicodedata
 
 import integration
+import mascots
 from discovery import Refused
 from policy import LIVE_MAX
 from registry import Registry
 
 TEAL, GREEN = 30, 29
-# Three rows of Unicode Braille dots, using the terminal's own foreground.
-SMALL_SPRIG = (
-    "⢀⠤⣠⠞⠙⠦⠤⣤⣄",
-    "⠘⡆ ⠊⠁⠢⢤⣪⠇",
-    " ⠙⠦⠤⠖⠚⠉",
-)
+SMALL_SPRIG = mascots.SPRIG[1]
 MARK_WIDTH = max(map(len, SMALL_SPRIG)) + 2
 COMMANDS = {
     "ui": "Open the dashboard",
@@ -112,7 +108,7 @@ def choose(commands, size, rail, marker, bold, reset):
     index = 0
     column = max(len(COMMANDS[name]) for name in commands) + 4
     show_commands = size.columns > column + 13 + max(map(len, commands))
-    hint = "↑↓ Move   Enter Select   Esc Cancel" if size.columns >= 40 else "↑↓ Move  ↵ Run  Esc Back"
+    hint = "↑↓ Select   Enter Open   Esc Cancel" if size.columns >= 40 else "↑↓ Move  ↵ Run  Esc Back"
     up = f"\r\033[{len(commands) + 1}A"
     try:
         tty.setcbreak(fd, termios.TCSANOW)
@@ -121,7 +117,7 @@ def choose(commands, size, rail, marker, bold, reset):
             for i, name in enumerate(commands):
                 label = fit(COMMANDS[name], size.columns - 6)
                 text = f"{label:<{column}}twiggle {name}" if show_commands else label
-                option = f"{marker} {bold}{text}{reset}" if i == index else f"□ {text}"
+                option = f"{marker} {bold}{text}{reset}" if i == index else f"  {text}"
                 rows.append(f"{rail}  {option}")
             print("\n".join([*rows, rail, f"└  {hint}"]), end="", flush=True)
             key = keypress(fd)
@@ -151,14 +147,14 @@ def show(directory=".", *, prompt=False):
         return None
 
     # Only color graphic marks. Text inherits the user's foreground on both light and dark themes.
-    rail, diamond, marker = "│", "◆", "■"
+    rail, diamond, marker = "│", "◆", "›"
     bold = reset = ""
     if not os.getenv("NO_COLOR"):
         bold, reset = "\033[1m", "\033[0m"
         if "256color" in os.environ["TERM"]:
             rail = f"\033[38;5;{TEAL}m│{reset}"
             diamond = f"\033[38;5;{TEAL}m◆{reset}"
-            marker = f"\033[38;5;{GREEN}m■{reset}"
+            marker = f"\033[38;5;{GREEN}m›{reset}"
 
     info = overview(directory)
     project = ""
@@ -174,14 +170,15 @@ def show(directory=".", *, prompt=False):
     else:
         summary = "Git worktrees for parallel agents"
         commands = ("demo", "setup --check", "ui", "--help")
-    # Keep the same three header lines and never wrap a project to fit the logo.
+    # The picker stays inline. Leave room for every choice and for long project names.
     title = f"{bold}Twiggle{reset}{project}"
-    footer = rail
-    if prompt and "\n" not in project and max(len("Twiggle") + cells(project), cells(summary)) + MARK_WIDTH <= width:
-        title = SMALL_SPRIG[0].ljust(MARK_WIDTH) + title
-        summary = SMALL_SPRIG[1].ljust(MARK_WIDTH) + summary
-        footer += "  " + SMALL_SPRIG[2]
-    print(f"┌  {title}\n{rail}  {fit(summary, width)}\n{footer}")
+    if (prompt and size.lines >= len(commands) + 11 and "\n" not in project
+            and max(len("Twiggle") + cells(project), cells(summary)) + MARK_WIDTH <= width):
+        for i, line in enumerate(SMALL_SPRIG):
+            label = {1: title, 3: summary}.get(i, "")
+            print(f"{'┌' if i == 0 else rail}  {bold}{line.ljust(MARK_WIDTH)}{reset}{label}")
+    else:
+        print(f"┌  {title}\n{rail}  {fit(summary, width)}\n{rail}")
     if not prompt or size.columns < 28 or size.lines < len(commands) + 8:
         print("└  Commands")
         if info:

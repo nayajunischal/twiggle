@@ -5,12 +5,14 @@ import os
 import shutil
 from contextlib import suppress
 
+import mascots
 import policy
 import safepath
 import welcome
 from discovery import Refused, git
 from orchestration import budget
 from policy import PRESETS
+from terminal_ui import Frame
 
 
 def save(reg, changes, *, expected=None):
@@ -47,10 +49,7 @@ def save(reg, changes, *, expected=None):
 
 def edit(screen, keys, reg):
     """Return to the calling terminal or dashboard on save or cancellation."""
-    with suppress(keys.error):
-        keys.curs_set(0)
-    if hasattr(keys, "set_escdelay"):
-        keys.set_escdelay(35)
+    frame = Frame(screen, keys)
     screen.timeout(-1)
     resources = budget(reg.root)
     original = policy.limits(reg.root)
@@ -63,38 +62,40 @@ def edit(screen, keys, reg):
     fields = (("pool", "Workspace slots"), ("live", "Live commands"))
     row = 0
 
-    def put(y, text, style=0):
-        with suppress(keys.error):
-            screen.addstr(top + y, left, welcome.fit(text, width - left - 1), style)
-
     while True:
-        screen.erase()
-        height, width = screen.getmaxyx()
-        compact = height < 16 or width < 42
-        left, top = max(0, (width - 50) // 2), max(0, (height - 16) // 2)
-        if compact:
-            put(0, "Enlarge to 42 × 16 or Esc to cancel")
+        frame.begin(22)
+        too_small = frame.height < 16 or frame.width < 40
+        if too_small:
+            frame.put(0, 0, "Enlarge to 42 × 16 or Esc to cancel")
         else:
-            put(0, "Workspace settings", keys.A_BOLD)
-            put(1, f"This clone · {reg.primary.name}")
+            frame.header(mascots.REPAIR, "Workspace settings", reg.primary.name,
+                         f"{reserved}/{len(pool)} slots reserved")
+            y = frame.body
+            value_x, range_x = frame.width // 2, frame.width - 9
+            frame.put(y, 2, "LIMIT")
+            frame.put(y, value_x, "VALUE")
+            frame.put(y, range_x, "RANGE")
             for i, (kind, label) in enumerate(fields):
                 _, low, high = policy.LIMITS[kind]
-                put(3 + i, f"  {label:<18} ‹ {values[kind]:2} ›    {low}–{high}  ",
-                    keys.A_REVERSE | keys.A_BOLD if row == i else 0)
+                line = y + 1 + i
+                style = frame.row(line, row == i)
+                frame.put(line, 2, label, style)
+                frame.put(line, value_x, f"‹ {values[kind]:2} ›", style or frame.bold)
+                frame.put(line, range_x, f"{low}–{high}", style)
             pair = (values["pool"], values["live"])
             preset = next((name for name, limits in PRESETS.items() if limits == pair), "custom")
-            put(6, f"Preset: {preset}")
-            put(7, "   ".join(f"{i} {name.title()}" for i, name in enumerate(PRESETS, 1)))
-            put(9, f"{reserved} reserved · {len(pool)} managed workspaces")
-            put(10, f"Pressure: {pressure or 'none'}")
-            put(11, "Keeps existing workspaces and live tasks.")
-            put(13, "↑↓ Select   ←→ Adjust")
-            put(14, "Enter Save   Esc Cancel", keys.A_BOLD)
+            presets = y + (3 if frame.height == 16 else 4)
+            frame.put(presets, 2, f"Preset: {preset.title()}", frame.bold)
+            frame.put(presets + 1, 2, "  ".join(f"{i} {name.title()}" for i, name in enumerate(PRESETS, 1)))
+            frame.put(frame.height - 4, 2, f"Pressure: {pressure or 'none'}")
+            frame.put(frame.height - 3, 2, "Keeps existing workspaces and tasks.")
+            frame.footer("↑↓ Select   ←→ Adjust   Enter Save   Esc Cancel",
+                         "↑↓ Select ←→ Edit Enter Save Esc Cancel")
         screen.refresh()
         key = screen.getch()
         if key in (27, 4, ord("q"), ord("Q")):
             return None
-        if compact:
+        if too_small:
             continue
         if key in (keys.KEY_UP, keys.KEY_DOWN, 9, ord("j"), ord("k")):
             row = 1 - row
