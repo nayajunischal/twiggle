@@ -37,6 +37,17 @@ to rerun it. Use the same revision, Python version and shard count when
 reproducing a failure. Whitespace, lint, demo and install run once per
 platform. Local checks default to one process.
 
+On macOS, `lsof` can fail a scan if a listener exits between probes.
+The parallel runner gives tests that launch short-lived listener processes
+exclusive access for their duration. Include new cases like these in
+`guarded_result` in `tests/shard.py`. Other tests still run in parallel.
+
+`RepoCase` creates one initial Git repository per test worker.
+Each test gets a separate copy, including its own Git objects, index, refs,
+hooks and configuration. Keep changes inside `self.repo` and its temporary
+parent. Each worker shares temporary compiler caches, so tests of cold startup
+or cache permissions should set their own cache directory.
+
 Dependency sync tests use real package managers with disposable local
 packages. The test helper supplies a fixed resource sample so runner load
 doesn't decide whether an install starts. Explicit pressure cases verify

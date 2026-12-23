@@ -449,6 +449,12 @@ class McpInProcess(RepoCase):
     def call(self, name, **arguments):
         return self.server.call(name, arguments)["structuredContent"]
 
+    def run_with_open_pipe(self, receipt, parent, **options):
+        # These children keep the pipe open until the test releases them.
+        # The real relay cannot finish during this call, even with its full wait.
+        with patch.object(mcp_server, "RELAY_WAIT", 0.2):
+            return self.call("twiggle_run", receipt=receipt, command=[sys.executable, "-c", parent], **options)
+
     def hold_registry(self):
         stream = open(self.repo / ".git/twiggle/registry.lock", "a")  # noqa: SIM115 -- the caller releases it.
         self.addCleanup(stream.close)
@@ -581,7 +587,7 @@ class McpInProcess(RepoCase):
             time.sleep(60)
         """)
         started = time.monotonic()
-        result = self.call("twiggle_run", receipt=receipt, timeout=5, command=[sys.executable, "-c", parent])
+        result = self.run_with_open_pipe(receipt, parent, timeout=5)
         self.assertLess(time.monotonic() - started, 25)
         pid = int(result["stdout"].split()[0])
         self.addCleanup(lambda: alive(pid) and os.kill(pid, signal.SIGKILL))
@@ -653,18 +659,18 @@ class McpInProcess(RepoCase):
         child = self.repo.parent / "child.py"
         child.write_text(textwrap.dedent(f"""
             import os, sys, time
-            sys.stdout.write("x" * 4_000_000)
+            sys.stdout.write("x" * 3_999_997 + "END")
             sys.stdout.flush()
             while not os.path.exists({str(release)!r}):
                 time.sleep(0.05)
         """))
         parent = f"import subprocess, sys; subprocess.Popen([sys.executable, {str(child)!r}], start_new_session=True)"
-        result = self.call("twiggle_run", receipt=receipt, command=[sys.executable, "-c", parent])
         self.addCleanup(release.touch)
+        result = self.run_with_open_pipe(receipt, parent)
         self.assertTrue(result["output_incomplete"])
         holds = self.repo / ".git/twiggle/holds" / self.task["id"]
-        self.wait_for(lambda: sum(p.stat().st_size for p in holds.iterdir() if p.is_file()) > 20000)
-        time.sleep(1)  # The child has written everything; only a tail is on disk.
+        self.wait_for(lambda: any(p.read_bytes().endswith(b"END") for p in holds.glob("*.out")))
+        self.assertGreater(sum(p.stat().st_size for p in holds.glob("*.out")), 20000)
         self.assertLess(sum(p.stat().st_size for p in holds.iterdir() if p.is_file()), 400_000)
         marker = self.repo.parent / "second"
         second = self.call("twiggle_run", receipt=receipt,
@@ -687,16 +693,23 @@ class McpInProcess(RepoCase):
     def test_losing_the_relay_leaves_the_workspace_unresolved(self):
         receipt, path = self.task["receipt"], self.task["path"]
         release = self.repo.parent / "release-child"
+        pid_file = self.repo.parent / "child-pid"
         child = self.repo.parent / "child.py"
         child.write_text(textwrap.dedent(f"""
             import os, time
             while not os.path.exists({str(release)!r}):
                 time.sleep(0.05)
         """))
-        parent = f"import subprocess, sys; subprocess.Popen([sys.executable, {str(child)!r}], start_new_session=True)"
-        result = self.call("twiggle_run", receipt=receipt, command=[sys.executable, "-c", parent])
+        parent = textwrap.dedent(f"""
+            import pathlib, subprocess, sys
+            child = subprocess.Popen([sys.executable, {str(child)!r}], start_new_session=True)
+            pathlib.Path({str(pid_file)!r}).write_text(str(child.pid))
+        """)
         self.addCleanup(release.touch)
+        result = self.run_with_open_pipe(receipt, parent)
         self.assertTrue(result["output_incomplete"])
+        pid = int(pid_file.read_text())
+        self.assertTrue(alive(pid))
         holds = self.repo / ".git/twiggle/holds" / self.task["id"]
         stem = next(holds.glob("*.hold")).stem
         listing = subprocess.run(["ps", "-ax", "-o", "pid=,command="], capture_output=True, text=True, check=True).stdout
@@ -704,7 +717,7 @@ class McpInProcess(RepoCase):
         os.kill(relay, signal.SIGKILL)  # A crash, not the end of the output.
         self.wait_for(lambda: not alive(relay))
         release.touch()  # Even once the child is gone, only a person can confirm it.
-        time.sleep(1)
+        self.wait_for(lambda: not alive(pid))
         self.assertTrue(self.call("twiggle_check", receipt=receipt)["running"])
         with self.assertRaisesRegex(mcp_server.ToolError, "still running"):
             self.server.twiggle_release({"receipt": receipt})
