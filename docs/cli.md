@@ -94,6 +94,18 @@ writer's workspace as read-only. A released directory can be reused at any
 time, so Twiggle excludes idle slots and rechecks the selection before
 opening it. Visiting a directory doesn't keep it reserved.
 
+If someone switches branches in a reserved workspace, the picker and
+dashboard show the checked-out branch and the original reservation.
+Search for either name. `twiggle cd` prefers an exact checkout match;
+if only the reservation matches exactly, it opens that folder and tells
+you which branch is checked out. `twiggle path` and explicit `refs/heads/`
+lookups never follow a reservation to a different branch.
+
+The workspace stays in `review` until the reserved branch is restored.
+`status --json` keeps `branch` as the reserved name and adds
+`checked_out_branch` for this mismatch. Lease checks, managed commands
+and release still require the reserved branch.
+
 Without the shell integration, `twiggle cd` and the dashboard's **g**
 print the chosen path. For scripts or other shells, check that lookup
 succeeded before changing directories:

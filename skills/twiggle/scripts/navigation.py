@@ -15,7 +15,14 @@ from terminal_ui import Frame
 
 
 def branch(row):
+    if row.get("id"):
+        return row.get("checked_out_branch") or row.get("branch") or "(detached)"
     return (row.get("branch") or "(detached)").removeprefix("refs/heads/")
+
+
+def navigable(row):
+    return row["state"] in ("protected", "reserved", "running") or (
+        row["state"] == "review" and bool(row.get("checked_out_branch")))
 
 
 def choices(reg):
@@ -31,11 +38,15 @@ def choices(reg):
                 row["kind"] = "primary"
             if path in slots:
                 key, slot = slots[path]
-                if not slot.get("lease") or slot.get("pending"):
+                if (not slot.get("lease") or slot.get("pending") or info.get("locked")
+                        or not info.get("branch", "").startswith("refs/heads/")):
                     continue
+                current = branch(row)
                 row.update(id=key, owner=slot.get("owner"), branch=slot["branch"],
                            kind="borrowed" if slot.get("borrowed") else "pool",
                            state="running" if reg.busy(key) else "reserved")
+                if current != slot["branch"]:
+                    row.update(state="review", checked_out_branch=current)
             rows.append(row)
         return rows
 
@@ -43,7 +54,7 @@ def choices(reg):
 def verified(reg, row):
     """Recheck under a fresh lock after user input. Never hold it over a prompt or external command."""
     path = row["path"]
-    if row["state"] in ("available", "review", "reclaimable"):
+    if not navigable(row):
         raise Refused("Workspace unavailable. Refresh with r.")
     if not path.isprintable() or not os.path.isabs(path):
         raise Refused("Expected a printable absolute workspace path")
@@ -52,7 +63,12 @@ def verified(reg, row):
             slot = reg.slots.get(key)
             if not slot or not slot.get("lease") or slot["path"] != path or slot["branch"] != row["branch"]:
                 raise Refused("Workspace released or changed. Refresh and try again.")
-            reg.confirm_branch(key, slot)
+            # Navigation can follow a branch switch, but never a stale selection.
+            # Keep the original branch check for all lease-bound operations.
+            info = reg.identify(key, slot)
+            expected = row.get("checked_out_branch", slot["branch"])
+            if info.get("branch") != "refs/heads/" + expected:
+                raise Refused("Branch changed. Refresh and try again.")
         else:
             info = reg.trees.get(path)
             if (not info or info.get("prunable") or info.get("bare") or info.get("branch") != row.get("branch")
@@ -85,6 +101,18 @@ def resolve(reg, target, *, pick=False):
     else:
         name = target.removeprefix("refs/heads/")
         matches = [row for row in rows if name and branch(row) == name]
+        if not matches:
+            reserved = [row for row in rows if row.get("checked_out_branch") and row["branch"] == name]
+            if len(reserved) == 1:
+                row = reserved[0]
+                path = verified(reg, row)
+                notice = f"Reserved for {shown(name)}; currently on {shown(branch(row))}"
+                if not pick or target != name:
+                    raise Refused(notice)
+                print("twiggle: " + notice, file=sys.stderr)
+                return path
+            if reserved:
+                raise Refused("ambiguous reservation; use the checked-out branch name")
         if not matches and name == target and name:
             matches = [row for row in rows if row.get("branch") and name in branch(row)]
     if not matches:
@@ -106,8 +134,10 @@ def picker(screen, curses, rows, project):
             if screen.get_wch() in ("\x1b", "\x04"):
                 return None
             continue
-        matches = [r for r in rows if query.casefold() in
-                   f"{branch(r)} {r.get('owner') or r['kind']} {r['path']}".casefold()]
+        needle = query.casefold()
+        matches = [r for r in rows if needle in
+                   f"{branch(r)} {r.get('owner') or r['kind']} {r['path']}".casefold()
+                   or (r.get("checked_out_branch") and needle in r["branch"].casefold())]
         small = frame.height < 13 or frame.width < 40
         if small:
             frame.put(0, 0, "Go to workspace", frame.bold)
@@ -131,7 +161,9 @@ def picker(screen, curses, rows, project):
             frame.workspace(first + i - start, branch(row), row.get("owner") or row["kind"],
                             row["state"], active=i == index)
         if matches:
-            frame.put(detail, 0, matches[index]["path"])
+            selected = matches[index]
+            prefix = f"Reserved for {selected['branch']}  ·  " if selected.get("checked_out_branch") else ""
+            frame.put(detail, 0, prefix + selected["path"])
         else:
             frame.put(first, 2, "No matches" if rows else "No active worktrees", frame.bold)
             frame.put(detail, 0, "Ctrl+U clears the search" if query else "Esc to return")

@@ -221,6 +221,14 @@ def lease_matches(stored, token):
     return hmac.compare_digest(stored.encode(), candidate.encode())
 
 
+class BranchChanged(Refused):
+    """The checkout passed identity checks but is on another local branch."""
+
+    def __init__(self, branch):
+        super().__init__("branch changed since acquisition; inspect the checkout")
+        self.branch = branch
+
+
 class Registry:
     # Only `sync` may resume its own interrupted filesystem transaction.
     recovering_sync = False
@@ -501,6 +509,8 @@ class Registry:
     def confirm_branch(self, key, slot):
         info = self.identify(key, slot)
         if info.get("branch") != "refs/heads/" + slot["branch"]:
+            if info.get("branch", "").startswith("refs/heads/"):
+                raise BranchChanged(info["branch"].removeprefix("refs/heads/"))
             raise Refused("branch changed since acquisition; inspect the checkout")
         return info
 
