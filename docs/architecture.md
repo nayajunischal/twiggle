@@ -327,7 +327,7 @@ sequenceDiagram
    allocating a new path needs the primary checkout location at selection
    time. Git's `switch -c` and `worktree add -b` reject existing branches.
    Save through a temporary file, flush, `fsync` and atomically replace JSON.
-   Expensive Git operations run outside this lock, so another agent can work
+   Git checkout operations run outside this lock, so another agent can work
    while a checkout hook waits.
 4. Verify the registration, real path, marker, detached commit, preserving
    refs and Git state. For a returned task the registration read also
@@ -342,6 +342,22 @@ sequenceDiagram
    the before/after inventory agrees. A changed checkout or interrupted
    operation remains blocked for review. Never assume a failed command left
    an empty directory.
+
+When allocation would otherwise fail at capacity, Twiggle checks for
+missing, released workspaces under the writer lock. The exact child of
+the trusted pool directory must be absent. An inaccessible parent, a
+dangling link, an owner, a lease, a transition, a held command or host lock,
+or remaining MCP task files all prevent recovery. The saved commit must
+still be reachable from a local branch with Git replacements disabled.
+Git must have already pruned the registration or report a prunable,
+unlocked, detached checkout with the expected commit, marker and backlink.
+
+Twiggle swaps only the entries needed for one allocation into the pending
+record in the same journal write. If too few qualify, nothing changes.
+The new checkout gets a fresh ID and path. A rollback before checkout
+creation restores the displaced entries; an interrupted transition keeps
+them in the pending record. This never runs `git worktree prune` or removes
+worktree files. Preflight makes the same assessment on a read-only snapshot.
 
 Git can encounter an empty `commondir` during another `worktree add`,
 even after creating a branch. A separate registration lock covers

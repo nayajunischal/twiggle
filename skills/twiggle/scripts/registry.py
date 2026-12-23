@@ -6,15 +6,33 @@ import hmac
 import json
 import os
 import re
+import stat
 import tempfile
 from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
 
-from discovery import Refused, digest, git, overlaps, preserved, profile, worktrees
+from discovery import (
+    OPERATIONS,
+    Refused,
+    digest,
+    git,
+    overlaps,
+    preserved,
+    profile,
+    worktrees,
+)
 
 NPM_FIELDS = ("npm_key", "npm_inode", "npm_stamp", "npm_reuse_stamp", "npm_fingerprint", "npm_context", "npm_used")
 SETUP_FIELDS = ("prepared", "components", *NPM_FIELDS)
+
+
+def absent(folder, name):
+    try:
+        os.stat(name, dir_fd=folder, follow_symlinks=False)
+    except FileNotFoundError:
+        return True
+    return False
 
 
 def write_json(path, value):
@@ -310,6 +328,76 @@ class Registry:
     def primary(self):
         return Path(next(iter(self.trees)))
 
+    def pool_folder(self, *, create=False):
+        repo_id = hashlib.sha256(os.fsencode(self.home)).hexdigest()[:12]
+        parent = self.primary.parent / f".{self.home.name}-{repo_id}"
+        if create:
+            parent.mkdir(mode=0o700, exist_ok=True)
+        # The name is predictable. Only trust an existing folder of ours.
+        info = parent.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+            raise Refused(f"pool folder {str(parent)!a} is occupied, linked, not yours or writable by others")
+        return parent
+
+    def missing_registration(self, key, path, head):
+        """Git either pruned the registration or still identifies this detached tree."""
+        import safepath
+
+        info = self.trees.get(str(path))
+        if info is None:
+            # A surviving admin directory could mean the tree moved or was repaired.
+            with safepath.directory(self.home.parent) as common:
+                if absent(common, "worktrees"):
+                    return True
+                with safepath.directory(self.home.parent, "worktrees") as folder:
+                    return absent(folder, key)
+        if (not info.get("prunable") or not info.get("detached") or info.get("HEAD") != head
+                or "locked" in info or "branch" in info or "bare" in info):
+            return False
+        with safepath.directory(self.home.parent, "worktrees/" + key) as folder:
+            if set(os.listdir(folder)).intersection((*OPERATIONS, "locked", "HEAD.lock")):
+                return False
+            return (HoldFile(folder, f"{self.home.name}-id").read_text() == key
+                    and HoldFile(folder, "gitdir").read_bytes() == os.fsencode(path / ".git") + b"\n")
+
+    def reclaimable(self, key, slot):
+        """Read-only proof for forgetting a missing, previously released checkout."""
+        import safepath
+
+        if (slot.get("lease", True) is not None or slot.get("owner", True) is not None
+                or any(name in slot for name in ("borrowed", "pending", "chat", "source", "agent",
+                                                 "original_branch", "original_head", "displaced"))
+                or not isinstance(slot.get("branch"), str) or not slot["branch"]
+                or not isinstance(slot.get("head"), str)
+                or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", slot["head"])):
+            return False
+        try:
+            path = self.pool_folder() / key
+            admin = self.home.parent / "worktrees" / key
+            if slot.get("path") != str(path) or slot.get("gitdir") != str(admin):
+                return False
+            # A missing parent, denied lookup or dangling link isn't a missing leaf.
+            with safepath.directory(path.parent) as folder:
+                if not absent(folder, key):
+                    return False
+            with safepath.directory(self.home) as home:
+                if any(HoldFile(home, name).held() for name in (f"{key}.run", f"{key}.host", f"wait-{key}.json")):
+                    return False
+            try:
+                with hold_folder(self.home, key) as folder:
+                    if os.listdir(folder):  # Don't resolve or clean up MCP holds during preflight.
+                        return False
+            except FileNotFoundError:
+                pass
+            if not self.missing_registration(key, path, slot["head"]):
+                return False
+            ref = git(self.root, "--no-replace-objects", "for-each-ref", "--count=1",
+                      "--contains=" + slot["head"], "--format=%(refname)", "refs/heads/")
+            with safepath.directory(self.pool_folder()) as folder:
+                return ref.startswith("refs/heads/") and absent(folder, key)
+        except (OSError, Refused, ValueError):
+            return False
+
     def save(self):
         write_json(self.file, {"version": 1, "slots": self.slots, "npm_demand": self.history,
                                "deps_totals": self.totals, "activity": self.activity})
@@ -335,9 +423,15 @@ class Registry:
             for field in NPM_FIELDS:
                 slot.pop(field, None)
 
-    def begin(self, key, slot, operation):
+    def begin(self, key, slot, operation, *, reclaim=()):
         """Caller holds the writer lock. Pending slots are exclusive, even after a crash."""
+        if "displaced" in slot:
+            raise Refused("unfinished workspace recovery; inspect the registry")
         pending = {**slot, "pending": operation}
+        if reclaim:
+            # One journal write swaps the missing records for the new reservation.
+            # Keep the originals until Git has actually created the checkout.
+            pending["displaced"] = {old: self.slots.pop(old) for old in reclaim}
         self.slots[key] = pending
         self.save()
         return pending
@@ -348,6 +442,10 @@ class Registry:
             if self.slots.get(key) != pending:
                 raise Refused("reservation changed during transition; inspect the checkout")
             if replacement is None:
+                displaced = pending.get("displaced", {})
+                if displaced.keys() & self.slots.keys():
+                    raise Refused("workspace ID reused during transition")
+                self.slots.update(displaced)
                 del self.slots[key]
             else:
                 self.slots[key] = replacement

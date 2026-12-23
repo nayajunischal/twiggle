@@ -1,7 +1,9 @@
 """Choose a pool entry without reserving it or creating the pool directory."""
 
+import os
+
 import components
-from policy import POOL_LIMIT
+from policy import pool_limit
 
 
 def exclusion(key, slot, skipped, fresh):
@@ -15,6 +17,10 @@ def exclusion(key, slot, skipped, fresh):
         return skipped[key] if isinstance(skipped, dict) else "already considered"
     if fresh:
         return "fresh workspace requested"
+    # Avoid journaling a trial reservation and scanning listeners for every
+    # missing checkout. This hint alone can never authorize reclamation.
+    if not os.path.isdir(slot["path"]):
+        return "checkout needs review"
     return None
 
 
@@ -53,8 +59,20 @@ def rank(slot, summary, context, cold, requested, npm, row, keys):
             "unprepared slot preferred": not warm}
 
 
-def pick(slots, summary, skipped, *, env, cold=False, fresh=False, needs=(), npm=False, explain=True,
-         capacity=POOL_LIMIT):
+def recovery(reg, needed):
+    # A lowered limit can require more than one slot. Never partly
+    # reclaim a pool that would still be full.
+    keys = []
+    for key, slot in reg.slots.items():
+        if reg.reclaimable(key, slot):
+            keys.append(key)
+            if len(keys) == needed:
+                return keys
+    return []
+
+
+def pick(reg, summary, skipped, *, env, cold=False, fresh=False, needs=(), npm=False, explain=True):
+    slots = reg.slots
     requested = set(needs)
     rows, scores = {}, {}
     context = None
@@ -73,14 +91,21 @@ def pick(slots, summary, skipped, *, env, cold=False, fresh=False, needs=(), npm
             priorities["slot ID tie-break"] = key
             scores[key] = priorities
 
-    full = sum(not s.get("borrowed") for s in slots.values()) >= capacity
+    needed = sum(not s.get("borrowed") for s in slots.values()) + 1 - pool_limit(reg.root)
+    full = needed > 0
     order = sorted(scores, key=lambda key: tuple(scores[key].values()), reverse=True)
     best = order[0] if order else None
     if best is not None and cold and not scores[best]["unprepared slot preferred"] and not full:
         best = None  # Preserve every prepared slot when room remains.
-    action = "reuse" if best is not None else "blocked" if full else "create"
+    reclaim = recovery(reg, needed) if best is None and full else []
+    action = "reuse" if best is not None else "blocked" if full and not reclaim else "create"
+    choice = {"action": action, "id": best}
+    if reclaim:
+        choice["reclaim"] = reclaim
+        for key in reclaim:
+            rows[key]["reason"] = "missing released workspace"
     if not explain:
-        return {"action": action, "id": best}
+        return choice
 
     for key, score in scores.items():
         if best is None:
@@ -94,11 +119,13 @@ def pick(slots, summary, skipped, *, env, cold=False, fresh=False, needs=(), npm
 
     if best is not None:
         reason = rows[order[1]]["comparison"]["criterion"] if len(order) > 1 else "only eligible workspace"
+    elif reclaim:
+        reason = "reclaim missing workspace" if len(reclaim) == 1 else "reclaim missing workspaces"
     else:
         reason = ("pool full" if full else "fresh workspace requested" if fresh else
                   "preserve prepared slots" if scores else "no eligible workspace")
     matched = rows[best].get("matching_components", []) if best is not None else []
     available = {key for row in rows.values() for key in row.get("matching_components", [])}
-    return {"action": action, "id": best, "reason": reason, "candidates": rows,
+    return {"reason": reason, **choice, "candidates": rows,
             "unavailable_components": sorted(requested - available),
             "unmatched_components": sorted(requested.difference(matched))}

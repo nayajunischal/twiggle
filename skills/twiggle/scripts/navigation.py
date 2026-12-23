@@ -40,7 +40,7 @@ def choices(reg):
 def verified(reg, row):
     """Recheck under a fresh lock after user input. Never hold it over a prompt or external command."""
     path = row["path"]
-    if row["state"] in ("available", "review"):
+    if row["state"] in ("available", "review", "reclaimable"):
         raise Refused("Workspace unavailable. Refresh with r.")
     if not path.isprintable() or not os.path.isabs(path):
         raise Refused("Expected a printable absolute workspace path")
