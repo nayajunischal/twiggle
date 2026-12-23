@@ -5,8 +5,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/twiggle/scripts"))
-import dependency_sync
-import twiggle
+import twiggle  # Configure the private bytecode cache before loading sync modules.
 
 
 def pause(self):
@@ -17,6 +16,8 @@ def pause(self):
 
 
 if __name__ == "__main__":
+    import dependency_sync
+
     # Keep the test controls out of the shipped executable and child environments.
     sample = json.loads(sys.argv.pop(1))
     dependency_sync.budget = lambda root: sample

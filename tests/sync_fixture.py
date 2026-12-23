@@ -59,7 +59,7 @@ def archive(root, name, version, node, payload=b""):
     return str(path.relative_to(root))
 
 
-def project(root, manager, packages, env=None):
+def project(root, manager, packages, env=None, *, version=None):
     env = offline(os.environ if env is None else env)
     (root / ".gitignore").write_text("node_modules/\n.venv/\n.yarn/install-state.gz\n")
     refs = {k: archive(root, k, v, manager in NODE) for k, v in packages.items()}
@@ -69,7 +69,8 @@ def project(root, manager, packages, env=None):
         if manager == "yarn":
             (root / ".yarnrc.yml").write_text("nodeLinker: node-modules\n")
         if manager != "npm":
-            version = subprocess.check_output([manager, "--version"], cwd=root, env=env, text=True).strip()
+            if version is None:
+                version = subprocess.check_output([manager, "--version"], cwd=root, env=env, text=True).strip()
             manifest["packageManager"] = manager + "@" + version
         (root / "package.json").write_text(json.dumps(manifest))
         args = {"pnpm": ["install", "--offline", "--ignore-scripts", "--lockfile-only"],

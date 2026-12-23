@@ -133,10 +133,10 @@ def lint(strict):
     return run([ruff, "check", "skills", "tests", "benchmarks"])
 
 
-def run_shard(python, index, count):
+def run_shard(python, index, count, gate):
     # Give every subprocess its own state, including when running extra interpreters.
     with tempfile.TemporaryDirectory() as state:
-        return subprocess.run([python, "-B", "tests/shard.py", str(index), str(count)], cwd=ROOT,
+        return subprocess.run([python, "-B", "tests/shard.py", str(index), str(count), *gate], cwd=ROOT,
                               env={**ENV, "XDG_STATE_HOME": state}, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, errors="replace", check=False)
 
@@ -153,8 +153,9 @@ def tests(pythons, jobs, shard):
             continue
         indices, count = ([shard[0]], shard[1]) if shard else (range(1, jobs + 1), jobs)
         print(f"{python}: running {len(indices)} of {count} test shards", flush=True)
-        with ThreadPoolExecutor(max_workers=jobs) as pool:
-            workers = {pool.submit(run_shard, python, i, count): i for i in indices}
+        with tempfile.TemporaryDirectory() as shared, ThreadPoolExecutor(max_workers=jobs) as pool:
+            gate = [Path(shared) / "listeners"] if sys.platform == "darwin" and len(indices) > 1 else []
+            workers = {pool.submit(run_shard, python, i, count, gate): i for i in indices}
             for worker in as_completed(workers):
                 result = worker.result()
                 label = f"{workers[worker]}/{count}"

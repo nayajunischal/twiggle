@@ -937,11 +937,13 @@ class SensitiveFaults(SensitiveCase):
             return self.release_in_process(task["lease"])
 
         def check(fault, outcome):
+            if current["setup"] and isinstance(outcome, Exception):
+                raise outcome  # Setup failed before the release under test.
             current["setup"] = True  # Steps below are the check's own.
             task, files = current["task"], current["files"]
             if isinstance(outcome, Exception):
                 self.assertIsInstance(outcome, (sensitive.Refused, OSError), repr(outcome))
-                mine = [e for e in self.cli("sensitive", "list")["backups"] if e.get("branch") == task["branch"]]
+                mine = [e for e in self.manage("list", None)["backups"] if e.get("branch") == task["branch"]]
                 if mine:  # Something already moved: the error must say so first.
                     self.assertIsInstance(outcome, Partial)
                     self.assertTrue(str(outcome).startswith("Already done: "), str(outcome))
@@ -958,12 +960,14 @@ class SensitiveFaults(SensitiveCase):
                     self.cli("release", task["lease"])  # The fault cleared: a plain retry finishes.
             else:
                 self.assertEqual(len(outcome["sensitive_backups"]), 2)
-            report = self.cli("sensitive", "list")
+            # Keep the retry across a process boundary. For the repeated checks
+            # reopen the on-disk registry via the same handlers as the CLI.
+            report = self.manage("list", None)
             self.assertEqual(report["review"], [], f"empty or broken entry after {fault}")
             recovered = {}
             for entry in report["backups"]:
                 if entry.get("branch") == task["branch"]:
-                    path = Path(self.cli("sensitive", "restore", entry["id"])["path"])
+                    path = Path(self.manage("restore", entry["id"])["path"])
                     recovered[entry["file"]] = path.read_text()
             self.assertEqual(recovered, files, f"not every file came back after {fault}")
 
@@ -1002,9 +1006,6 @@ class SensitiveFaults(SensitiveCase):
             current.update(setup=False, id=backup_id, text=f"fixture {task['branch']}")
             return backup_id
 
-        def listed():
-            return {e["id"] for e in self.cli("sensitive", "list")["backups"]}
-
         for operation in ("restore", "delete"):
             def action(operation=operation):
                 backup_id = backup()
@@ -1012,21 +1013,26 @@ class SensitiveFaults(SensitiveCase):
                 return self.manage(operation, backup_id, **confirm)
 
             def check(fault, outcome, operation=operation):
+                if current["setup"] and isinstance(outcome, Exception):
+                    raise outcome  # No backup was created for this iteration.
                 current["setup"] = True
                 backup_id = current["id"]
                 if isinstance(outcome, Exception):
                     # Not done: the backup is still listed and intact, and a retry does it.
-                    self.assertIn(backup_id, listed(), f"{operation} failed at {fault} but lost the backup")
+                    listing = self.manage("list", None)
+                    self.assertIn(backup_id, {e["id"] for e in listing["backups"]},
+                                  f"{operation} failed at {fault} but lost the backup")
                     outcome = self.manage(operation, backup_id,
                                           **({"confirm": backup_id} if operation == "delete" else {}))
-                self.assertNotIn(backup_id, listed())
+                report = self.cli("sensitive", "list")
+                self.assertNotIn(backup_id, {e["id"] for e in report["backups"]})
+                self.assertEqual(report["review"], [])
                 if operation == "restore":
                     self.assertEqual(Path(outcome["path"]).read_text(), current["text"])
                 else:
                     self.assertEqual(outcome["deleted"], backup_id)
                 if fault and fault[0] in ("rmdir", "unlink") and fault[1] != "store/<vault>/<backup>/app/.env":
                     self.assertIn("cleanup_warning", outcome)
-                self.assertEqual(self.cli("sensitive", "list")["review"], [])
 
             with self.subTest(operation):
                 found = sweep(self, ["rename", "unlink", "rmdir"], self.backup_key(current), action, check)

@@ -1,5 +1,7 @@
 """Exercise ./check and its pre-push hook in disposable repositories only."""
 
+import fcntl
+import io
 import os
 import subprocess
 import tempfile
@@ -64,6 +66,58 @@ class CheckCase(unittest.TestCase):
 
 
 class TestShards(CheckCase):
+    def test_listener_tests_exclude_scans_only_until_cleanup_finishes(self):
+        path = self.base / "listeners"
+        with path.open("a") as gate, path.open("a") as peer:
+            def expect_exclusive():
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(peer, fcntl.LOCK_SH | fcntl.LOCK_NB)
+
+            def expect_shared():
+                fcntl.flock(peer, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                fcntl.flock(peer, fcntl.LOCK_UN)
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(peer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            for name, check in (("test_processes.Lifecycle.test_server", expect_exclusive),
+                                ("test_twiggle.Workspaces.test_live_limit_and_cleanup_while_running", expect_exclusive),
+                                ("test_other.Example.test_status", expect_shared)):
+                case = unittest.FunctionTestCase(check)
+                case.id = lambda name=name: name
+                case.addCleanup(check)
+                stream = io.StringIO()
+                result = unittest.TextTestRunner(stream=stream, resultclass=shard.guarded_result(gate)).run(case)
+                self.assertTrue(result.wasSuccessful(), stream.getvalue())
+                fcntl.flock(peer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(peer, fcntl.LOCK_UN)
+
+    def test_fixture_copies_isolate_files_objects_and_git_state(self):
+        repo = self.repository("isolation", steps=("tests",))
+        (repo / "tests/test_fixture.py").write_text('''from test_twiggle import RepoCase
+
+class Fixture(RepoCase):
+    def test_a(self):
+        for path in self.seed.rglob("*"):
+            if path.is_file():
+                self.assertFalse(path.samefile(self.repo / path.relative_to(self.seed)))
+        (self.repo / "README").write_text("changed")
+        (self.repo / ".git/hooks/private").touch()
+        self.git("config", "twiggle.enabled", "true")
+        self.git("switch", "-qc", "private")
+        self.git("add", "README")
+
+    def test_b(self):
+        self.assertEqual((self.repo / "README").read_text(), "base")
+        self.assertFalse((self.repo / ".git/hooks/private").exists())
+        self.assertNotIn("twiggle.enabled", self.git("config", "--local", "--list"))
+        self.assertEqual(self.git("branch", "--list"), "* main")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(self.git("remote"), "")
+''')
+        result = self.check(repo)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Ran 2 tests", result.stdout + result.stderr)
+
     def test_shard_assignments_are_complete_stable_and_balance_slow_cases(self):
         ids = list(shard.SECONDS) + [f"new.test_{i}" for i in range(100)]
 
