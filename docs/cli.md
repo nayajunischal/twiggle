@@ -406,7 +406,20 @@ Settings use the existing `twiggle.poolLimit` and `twiggle.liveLimit`
 keys in local Git config, shared by the clone's worktrees. Raising the
 workspace limit creates nothing immediately. Lowering it leaves existing
 workspaces and reservations in place. Twiggle can reuse idle workspaces
-but won't create more while at or over the limit.
+and only creates a new workspace when it fits under the limit.
+
+If the pool is full and no suitable workspace is available, Twiggle
+automatically frees just enough slots for the new task. Only **previously
+released** workspaces with a verified missing directory and a commit still
+on a local branch qualify. Twiggle replaces the registry entries and uses
+a new directory. It leaves Git worktree metadata, branches and commits alone.
+Reservations, interrupted operations and uncertain cases stay protected.
+
+`twiggle status` labels eligible entries `reclaimable`. They still count
+toward the pool until a request needs the space.
+`twiggle preflight --json` previews the IDs in `workspace.reclaim` without
+changing the pool. `twiggle work ... --explain` reports the IDs actually
+replaced in `selection.reclaim`. Neither field appears when no recovery is needed.
 
 `settings --json` and `status --json` report `pool_limit` and `live_limit`.
 Piping `twiggle settings` prints the limits without prompting. Invalid

@@ -29,6 +29,10 @@ resource issues before launch. The report does not verify application routing,
 reserve the predicted slot or authorize an install. Never infer a dependency hit
 from workspace reuse alone.
 
+`workspace.reclaim` lists missing, released workspaces Twiggle can replace
+automatically at reservation time. No manual cleanup is needed. Follow the
+same resource and isolation checks.
+
 1. Run `twiggle inspect`. Read the relevant project instructions, code and test setup.
    For investigation or review, stop at read-only work. No allocation, installs or services.
 2. If the host already created a dedicated checkout for this task, use it within the

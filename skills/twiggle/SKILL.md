@@ -105,6 +105,9 @@ request like “Fix checkout validation and add a test”:
    uncommitted files stay in the original checkout. Use `--cold` for plain
    source edits or `--needs PARTS` for known dependency roots. It already reserves the
    workspace, so skip `acquire` and `start`. Do not repeat the reservation.
+   If the pool is full, let `work` handle `reclaimable` slots automatically.
+   Never ask for cleanup first, edit the registry, prune Git worktrees or
+   raise limits to bypass a refusal.
    For a reuse investigation add `--explain` to that same `work` command.
    Read `selection.reason`, `selection.candidates` and `selection.unmatched_components`.
    These describe pre-switch ranking, not a verified install.

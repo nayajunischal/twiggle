@@ -323,6 +323,8 @@ class Dashboard(Frame):
                     actions = "g Go  o Open  c Copy path  v VS Code"
                 if idle:
                     actions = "Idle slot · no active task to open"
+                elif self.selected_row()["state"] == "reclaimable":
+                    actions = "Missing folder · slot freed automatically when needed"
                 elif self.selected_row()["state"] == "review":
                     actions = "Review required · navigation unavailable"
                 actions = self.notice or actions

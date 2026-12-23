@@ -10,7 +10,7 @@ import provisioning
 import selection
 from discovery import Refused, changes, kind_of
 from orchestration import budget, classify
-from policy import LIVE_MAX, pool_limit
+from policy import LIVE_MAX
 from runtime import queue
 
 
@@ -84,8 +84,9 @@ def predict(reg, summary, cold, fresh, needs, reusable, env):
                 skipped[key] = "listener scan failed"
             elif scan and processes.blocked(path, *scan):
                 skipped[key] = "active listener"
-    choice = selection.pick(reg.slots, summary, skipped, env=env, cold=cold, fresh=fresh, needs=needs,
-                            capacity=pool_limit(reg.root))
+    choice = selection.pick(reg, summary, skipped, env=env, cold=cold, fresh=fresh, needs=needs)
+    for key in choice.get("reclaim", ()):
+        skipped.pop(key, None)
     choice["skipped"] = skipped
     return choice, scan is False
 

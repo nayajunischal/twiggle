@@ -2,13 +2,11 @@
 """Twiggle: reusable Git workspaces for parallel coding agents."""
 
 import fcntl
-import hashlib
 import json
 import os
 import re
 import secrets
 import shutil
-import stat
 import subprocess
 import sys
 import time
@@ -159,7 +157,10 @@ def inventory(reg, cleanup=False):
                 row["state"] = "removable" if cleanup else "available"
                 row["prepared_for"] = slot.get("prepared")
         except (Refused, OSError) as error:
-            row.update(state="review", reason=str(error))
+            if reg.reclaimable(key, slot):
+                row.update(state="reclaimable", reason="Missing directory; Twiggle can free this slot when needed")
+            else:
+                row.update(state="review", reason=str(error))
         return row
 
     # All readers see the same locked journal and worktree listing.
@@ -203,24 +204,17 @@ def choose(reg, summary, skipped, *, env, handoff=False, cold=False, fresh=False
         return key, {"path": path, "borrowed": True}, "handoff", {
             "id": key, "action": "handoff", "reason": "explicit handoff", "candidates": {}}
 
-    choice = selection.pick(reg.slots, summary, skipped, env=env, cold=cold, fresh=fresh, needs=needs,
-                            npm=npm, explain=explain, capacity=pool_limit(reg.root))
+    choice = selection.pick(reg, summary, skipped, env=env, cold=cold, fresh=fresh, needs=needs,
+                            npm=npm, explain=explain)
     if choice["action"] == "reuse":
         key = choice["id"]
         return key, reg.slots[key], "reused", choice
     if choice["action"] == "blocked":
         raise Refused("pool full; inspect reservations and review blocked slots")
     key = secrets.token_hex(8)
-    repo_id = hashlib.sha256(os.fsencode(reg.home)).hexdigest()[:12]
-    parent = reg.primary.parent / f".{reg.home.name}-{repo_id}"
-    parent.mkdir(mode=0o700, exist_ok=True)
-    path = parent / key
-    # The name is predictable, so in a shared parent folder someone else could
-    # have made it first: only a real folder of ours that others cannot write.
-    info = parent.lstat()
-    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022
-            or os.path.lexists(path)):
-        raise Refused(f"pool folder {str(parent)!a} is occupied, linked, not yours or writable by others")
+    path = reg.pool_folder(create=True) / key
+    if key in reg.slots or os.path.lexists(path):
+        raise Refused(f"pool path {str(path)!a} is occupied")
     return key, {"path": str(path)}, "created", dict(choice, id=key)
 
 
@@ -298,7 +292,7 @@ def acquire(reg, args):
                 slot["chat"] = binding(slot["lease"], args.chat_identity)
             if args.action == "start":
                 slot["agent"] = args.agent
-            pending = reg.begin(key, slot, "acquire")
+            pending = reg.begin(key, slot, "acquire", reclaim=choice.get("reclaim", ()))
         path = Path(slot["path"])
         try:
             before = None
@@ -549,12 +543,12 @@ def prewarm(reg, args):
                 raise Refused("low disk space; stopping prewarm")
             with reg.locked():
                 _, env = alignment.snapshot(reg)
-                key, candidate, action, _ = choose(reg, summary, seen, env=env, npm=True)
+                key, candidate, action, choice = choose(reg, summary, seen, env=env, npm=True)
                 seen.add(key)
                 previous = reg.slots.get(key)
                 slot = dict(candidate, branch=None, owner=None, lease=None,
                             base=base, head=base, updated=int(time.time()))
-                pending = reg.begin(key, slot, "prewarm")
+                pending = reg.begin(key, slot, "prewarm", reclaim=choice.get("reclaim", ()))
             path = Path(slot["path"])
             before = None
             digest = None
@@ -697,7 +691,8 @@ def doctor(reg, report):
         issues.append("interrupted live command; check status before release")
     if any(row["state"] == "review" for row in report["worktrees"]):
         issues.append("inspect blocked worktrees before recovery")
-    if not report["available"] and report["pool"] >= report["pool_limit"]:
+    reclaimable = sum(row["state"] == "reclaimable" for row in report["worktrees"])
+    if not report["available"] and report["pool"] - reclaimable >= report["pool_limit"]:
         issues.append("pool at capacity; check active leases")
     if any(row.get("agent", {}).get("state") == "interrupted" for row in report["worktrees"]):
         issues.append("interrupted agent; verify the host is closed before pause --closed")
