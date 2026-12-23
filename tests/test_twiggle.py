@@ -1,7 +1,9 @@
 """Exercise the public CLI against disposable local repos, including real process locks."""
 
+import atexit
 import base64
 import concurrent.futures
+import functools
 import hashlib
 import io
 import json
@@ -14,8 +16,9 @@ import tarfile
 import tempfile
 import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from socketserver import TCPServer
 
 CLI = Path(__file__).resolve().parents[1] / "twiggle"
 
@@ -39,25 +42,49 @@ for _name in local_git_variables():
     os.environ.pop(_name, None)  # Before any test copies the environment.
 
 
+def git_env():
+    return dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                GIT_TERMINAL_PROMPT="0", GIT_AUTHOR_EMAIL="test@example.org",
+                GIT_AUTHOR_NAME="Tester", GIT_COMMITTER_NAME="Tester",
+                GIT_COMMITTER_EMAIL="test@example.org")
+
+
+@functools.cache
+def seed_repository():
+    """Build the common initial commit once per test process. Only use copies."""
+    folder = tempfile.TemporaryDirectory()
+    atexit.register(folder.cleanup)
+    seed = Path(folder.name).resolve() / "seed"
+    seed.mkdir()
+    env = git_env()
+
+    def git(*args):
+        subprocess.run(["git", *args], env=env, cwd=seed, check=True)
+
+    # Omit the sample hooks, but keep the directory for tests that install hooks.
+    git("init", "-q", "-b", "main", "--template=")
+    (seed / ".git/hooks").mkdir(exist_ok=True)
+    (seed / "README").write_text("base")
+    (seed / ".gitignore").write_text("node_modules/\n.env\n")
+    (seed / "package.json").write_text('{"scripts":{"test":"false"}}')
+    (seed / "package-lock.json").write_text("{}")
+    git("add", ".")
+    git("commit", "-qm", "base")
+    return seed
+
+
 class RepoCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.repo = Path(tmp.name).resolve() / "test project"
-        self.env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
-                        GIT_TERMINAL_PROMPT="0", GIT_AUTHOR_EMAIL="test@example.org",
-                        GIT_AUTHOR_NAME="Tester", GIT_COMMITTER_NAME="Tester",
-                        GIT_COMMITTER_EMAIL="test@example.org",
-                        # Private per-clone state (npm snapshots) stays inside the test folder.
-                        XDG_STATE_HOME=str(self.repo.parent / "state"))
-        self.repo.mkdir()
-        self.git("init", "-q", "-b", "main")
-        (self.repo / "README").write_text("base")
-        (self.repo / ".gitignore").write_text("node_modules/\n.env\n")
-        (self.repo / "package.json").write_text('{"scripts":{"test":"false"}}')
-        (self.repo / "package-lock.json").write_text("{}")
-        self.git("add", ".")
-        self.git("commit", "-qm", "base")
+        self.seed = seed_repository()
+        self.env = git_env()
+        self.env["XDG_STATE_HOME"] = str(self.repo.parent / "state")
+        # Keep bytecode warm even for tests with a disposable HOME.
+        self.env["XDG_CACHE_HOME"] = str(self.seed.parent / "cache")
+        # A local clone would add a remote and could hard-link objects.
+        shutil.copytree(self.seed, self.repo)
 
     def git(self, *args, cwd=None):
         return subprocess.check_output(["git", *args], env=self.env, cwd=cwd or self.repo,
@@ -401,6 +428,7 @@ exec "$REAL_GIT" "$@"
         self.env = {key: value for key, value in self.env.items()
                     if not key.lower().startswith(("npm_", "node_"))}
         self.env.update(npm_config_userconfig=os.devnull, npm_config_cache=str(self.repo.parent / "cache"),
+                        NODE_COMPILE_CACHE=str(self.seed.parent / "node-bytecode"),
                         npm_config_update_notifier="false", NO_PROXY="127.0.0.1")
         package = {"name": "tiny-test", "version": "1.0.0", "bin": {"tiny": "index.js"}}
         archive = io.BytesIO()
@@ -419,13 +447,15 @@ exec "$REAL_GIT" "$@"
                 self.end_headers()
                 self.wfile.write(data)
 
-        server = HTTPServer(("127.0.0.1", 0), Handler)
+        # The tarball handler needs neither HTTPServer's reverse DNS lookup
+        # nor a half-second wait for serve_forever to notice shutdown.
+        server = TCPServer(("127.0.0.1", 0), Handler)
         self.addCleanup(server.server_close)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
         thread.start()
         self.addCleanup(thread.join)
         self.addCleanup(server.shutdown)
-        url = f"http://127.0.0.1:{server.server_port}"
+        url = f"http://127.0.0.1:{server.server_address[1]}"
         self.env["npm_config_registry"] = url
         manifest = {"name": "example", "version": "1.0.0", "dependencies": {"tiny-test": "1.0.0"}}
         package.update(resolved=url + "/tiny-test.tgz",

@@ -68,7 +68,8 @@ class Lifecycle(RepoCase):
             self.assertNotIn(outside, [p["pid"] for p in status["processes"]])
             self.assertNotIn("secret-flag", json.dumps(report))
             self.assertNotIn("private-value", json.dumps(report))
-            self.assertTrue(any("unmanaged" in s for s in self.cli("doctor", "--json")["issues"]))
+            issues = self.cli("doctor", "--json")["issues"]
+            self.assertTrue(any("unmanaged" in s for s in issues), issues)
             self.assertFalse((self.repo / ".git/twiggle").exists())
             self.cli("acquire", "loan", "--owner", "test", "--handoff", error="TCP listener")
             self.assertEqual(self.git("branch", "--show-current"), "main")

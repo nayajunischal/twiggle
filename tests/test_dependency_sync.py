@@ -38,6 +38,8 @@ class DependencySync(RepoCase):
         super().setUp()
         self.env = fixture.offline(self.env)
         self.env.pop("VIRTUAL_ENV", None)
+        self.env["POETRY_KEYRING_ENABLED"] = "false"
+        self.env["NODE_COMPILE_CACHE"] = str(self.seed.parent / "node-bytecode")
 
     def commit(self, message="test setup"):
         self.git("add", ".")
@@ -54,7 +56,7 @@ class DependencySync(RepoCase):
                                     capture_output=True, text=True, timeout=10, check=False)
             if version[name] not in result.stdout and not (name == "uv" and sync_managers.OFFLINE_UV in result.stdout):
                 self.skipTest(f"{name} version unavailable offline")
-        fixture.project(self.repo, name, fixture.INITIAL, self.env)
+        fixture.project(self.repo, name, fixture.INITIAL, self.env, version=version.get(name))
         self.commit()
         return self.acquire("initial", "--needs", self.part)
 
@@ -99,7 +101,7 @@ class DependencySync(RepoCase):
         repeat = self.acquire("repeat", "--needs", self.part)
         self.assertEqual(self.sync(repeat)["action"], "reused")
         self.cli("release", repeat["lease"])
-        fixture.project(self.repo, name, fixture.UPDATED, self.env)
+        fixture.project(self.repo, name, fixture.UPDATED, self.env, version=sync_managers.VERSIONS.get(name))
         self.commit()
         update = self.acquire("updated", "--needs", self.part)
         self.assertEqual(task["id"], update["id"])
