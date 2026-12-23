@@ -133,20 +133,33 @@ class Navigation(RepoCase):
                 output += os.read(master, 8192)
             return output
 
-        return process, expect
+        def finish(needle, keys):
+            expect(needle, keys)
+            # macOS can block terminal restoration until the parent reads
+            # the reset sequences following the alternate-screen exit.
+            end = time.monotonic() + 5
+            while process.poll() is None:
+                self.assertLess(time.monotonic(), end, "terminal did not exit")
+                if select.select([master], [], [], 0.05)[0]:
+                    os.read(master, 8192)
+            self.assertEqual(process.returncode, 0)
+
+        return expect, finish
 
     @unittest.skipUnless(importlib.util.find_spec("curses"), "requires curses")
     def test_picker_resize_and_clear_empty_search(self):
         for name in ("LINES", "COLUMNS"):
             self.env.pop(name, None)
-        process, expect = self.terminal([CLI, "cd"], size=(6, 28))
+        expect, finish = self.terminal([CLI, "cd"], size=(6, 28))
         self.assertNotRegex(expect(b"Esc Back").decode(), r"[\u2801-\u28ff]")
-        expect(b"No matches", b"~")
+        # "No matches" can arrive in an earlier PTY read while curses is still
+        # drawing the compact view. Wait for its last line before SIGWINCH.
+        compact = expect(b"Ctrl+U clears the search", b"~")
+        self.assertIn(b"No matches", compact)
         output = expect(b"Ctrl+U Clear", resize=(24, 84))
         self.assertRegex(output.decode(errors="replace"), r"[\u2801-\u28ff]")
         expect(b"main", b"\x15")
-        expect(b"\x1b[?1049l", b"\x1b")
-        self.assertEqual(process.wait(timeout=5), 0)
+        finish(b"\x1b[?1049l", b"\x1b")
 
     @unittest.skipUnless(importlib.util.find_spec("curses"), "requires curses")
     def test_picker_dashboard_and_cancel_in_shell(self):
@@ -159,10 +172,9 @@ class Navigation(RepoCase):
                                         ("ui", b"\rg", task["path"])):
                 with self.subTest(shell=shell, command=command, keys=keys):
                     script = f'source "$HOME/.{shell}rc"; twiggle {command} && echo "RESULT:$PWD"'
-                    process, expect = self.terminal([shell, "-c", script])
+                    expect, finish = self.terminal([shell, "-c", script])
                     self.assertNotIn(task["lease"].encode(), expect(b"Esc "))
-                    expect(os.fsencode(f"RESULT:{path}"), keys)
-                    self.assertEqual(process.wait(timeout=5), 0)
+                    finish(os.fsencode(f"RESULT:{path}"), keys)
 
     @unittest.skipUnless(importlib.util.find_spec("curses"), "requires curses")
     def test_dashboard_shortcuts_and_stale_selection(self):
@@ -171,7 +183,7 @@ class Navigation(RepoCase):
             stub = self.home / tool
             stub.write_text('#!/bin/sh\nif [ "$#" = 0 ]; then cat; else printf %s "$1"; fi > "$HOME/target"\n')
             stub.chmod(0o700)
-        process, expect = self.terminal([CLI, "ui"])
+        expect, finish = self.terminal([CLI, "ui"])
         expect(b"g Go")
         for key, message in ((b"c", b"Path copied"), (b"o", b"file manager"), (b"v", b"VS Code")):
             expect(message, key)
@@ -180,5 +192,4 @@ class Navigation(RepoCase):
         self.cli("release", task["lease"])
         self.acquire("task/new")
         expect(b"released or changed", b"g")
-        expect(b"\x1b[?1049l", b"q")
-        self.assertEqual(process.wait(timeout=5), 0)
+        finish(b"\x1b[?1049l", b"q")
