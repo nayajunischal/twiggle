@@ -339,11 +339,10 @@ class Registry:
             raise Refused(f"pool folder {str(parent)!a} is occupied, linked, not yours or writable by others")
         return parent
 
-    def missing_registration(self, key, path, head):
-        """Git either pruned the registration or still identifies this detached tree."""
+    def missing_registration(self, key, path, slot, info):
+        """Git either pruned the registration or still identifies this missing tree."""
         import safepath
 
-        info = self.trees.get(str(path))
         if info is None:
             # A surviving admin directory could mean the tree moved or was repaired.
             with safepath.directory(self.home.parent) as common:
@@ -351,11 +350,17 @@ class Registry:
                     return True
                 with safepath.directory(self.home.parent, "worktrees") as folder:
                     return absent(folder, key)
-        if (not info.get("prunable") or not info.get("detached") or info.get("HEAD") != head
-                or "locked" in info or "branch" in info or "bare" in info):
+        if not info.get("prunable") or "locked" in info or "bare" in info:
+            return False
+        if "branch" in info:
+            if "detached" in info or info["branch"] != "refs/heads/" + slot["branch"]:
+                return False
+        elif not info.get("detached") or info.get("HEAD") != slot["head"]:
             return False
         with safepath.directory(self.home.parent, "worktrees/" + key) as folder:
             if set(os.listdir(folder)).intersection((*OPERATIONS, "locked", "HEAD.lock")):
+                return False
+            if "branch" in info and HoldFile(folder, "HEAD").read_bytes() != os.fsencode("ref: " + info["branch"] + "\n"):
                 return False
             return (HoldFile(folder, f"{self.home.name}-id").read_text() == key
                     and HoldFile(folder, "gitdir").read_bytes() == os.fsencode(path / ".git") + b"\n")
@@ -389,10 +394,16 @@ class Registry:
                         return False
             except FileNotFoundError:
                 pass
-            if not self.missing_registration(key, path, slot["head"]):
+            info = self.trees.get(str(path))
+            if not self.missing_registration(key, path, slot, info):
                 return False
+            # A user may have switched back after release and committed more work.
+            # Require that exact branch and tip to preserve the released commit.
+            branch = info.get("branch") if info else None
             ref = git(self.root, "--no-replace-objects", "for-each-ref", "--count=1",
-                      "--contains=" + slot["head"], "--format=%(refname)", "refs/heads/")
+                      "--contains=" + slot["head"], "--format=%(refname) %(objectname)", branch or "refs/heads/")
+            if branch and ref != f"{branch} {info.get('HEAD')}":
+                return False
             with safepath.directory(self.pool_folder()) as folder:
                 return ref.startswith("refs/heads/") and absent(folder, key)
         except (OSError, Refused, ValueError):

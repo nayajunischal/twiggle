@@ -350,7 +350,10 @@ dangling link, an owner, a lease, a transition, a held command or host lock,
 or remaining MCP task files all prevent recovery. The saved commit must
 still be reachable from a local branch with Git replacements disabled.
 Git must have already pruned the registration or report a prunable,
-unlocked, detached checkout with the expected commit, marker and backlink.
+unlocked checkout with the expected marker and backlink. A detached
+checkout must still point to the released commit. If someone switched
+back to the recorded task branch, its current tip must match the worktree
+report and contain the released commit.
 
 Twiggle swaps only the entries needed for one allocation into the pending
 record in the same journal write. If too few qualify, nothing changes.

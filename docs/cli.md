@@ -411,7 +411,9 @@ and only creates a new workspace when it fits under the limit.
 If the pool is full and no suitable workspace is available, Twiggle
 automatically frees just enough slots for the new task. Only **previously
 released** workspaces with a verified missing directory and a commit still
-on a local branch qualify. Twiggle replaces the registry entries and uses
+on a local branch qualify. If you switched back to the task branch after
+release, it can have newer commits as long as it still contains the released
+commit. Twiggle replaces the registry entries and uses
 a new directory. It leaves Git worktree metadata, branches and commits alone.
 Reservations, interrupted operations and uncertain cases stay protected.
 
