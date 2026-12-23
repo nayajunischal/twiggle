@@ -4,11 +4,14 @@ import os
 import shutil
 import subprocess
 import sys
+from contextlib import suppress
 from pathlib import Path
 
+import mascots
 import welcome
 from discovery import Refused, shown
 from registry import Registry
+from terminal_ui import Frame
 
 
 def branch(row):
@@ -72,7 +75,7 @@ def resolve(reg, target, *, pick=False):
         except ImportError:
             raise Refused("picker requires curses; use twiggle cd BRANCH") from None
         try:
-            row = curses.wrapper(lambda screen: picker(screen, curses, rows))
+            row = curses.wrapper(picker, curses, rows, reg.primary.name)
         except curses.error:
             raise Refused("picker unavailable; use twiggle cd BRANCH") from None
         return verified(reg, row) if row else None
@@ -91,32 +94,50 @@ def resolve(reg, target, *, pick=False):
     return verified(reg, matches[0])
 
 
-def picker(screen, curses, rows):
+def picker(screen, curses, rows, project):
     """Search by branch, owner or directory. Keep terminal controls out of labels."""
-    if hasattr(curses, "set_escdelay"):
-        curses.set_escdelay(35)
+    frame = Frame(screen, curses, cursor=True)
     query, index = "", 0
     while True:
-        height, width = screen.getmaxyx()
-        if height < 6 or width < 28:
-            raise Refused("enlarge the terminal to 28 × 6 or use twiggle cd BRANCH")
-        screen.erase()
+        frame.begin(max(22, len(rows) + 16))
+        if frame.height < 6 or frame.width < 27:
+            frame.put(0, 0, "Enlarge to 28 × 6 or Esc")
+            screen.refresh()
+            if screen.get_wch() in ("\x1b", "\x04"):
+                return None
+            continue
         matches = [r for r in rows if query.casefold() in
                    f"{branch(r)} {r.get('owner') or r['kind']} {r['path']}".casefold()]
-        count = height - 5
+        small = frame.height < 13 or frame.width < 40
+        if small:
+            frame.put(0, 0, "Go to workspace", frame.bold)
+            search, first = 1, 2
+            frame.put(frame.height - 1, 0, "↑↓ Move  Enter Go  Esc Back", frame.bold)
+        else:
+            frame.header(mascots.DASH, "Go to workspace", project, f"{len(matches)} of {len(rows)} workspaces")
+            search = frame.body
+            first = search + (3 if frame.height >= 15 else 2)
+            frame.workspace(first - 1)
+            frame.footer("↑↓ Select   Enter Go   Ctrl+U Clear   Esc Cancel", "↑↓ Select   Enter Go   Esc Cancel")
+        # Keep the end of a long query and its insertion point in view.
+        visible = query[-frame.width:]
+        while welcome.cells(visible) > frame.width - 11:
+            visible = visible[1:]
+        frame.put(search, 2, "Search: " + visible)
+        detail = frame.height - (2 if small else 3)
+        count = detail - first
         start = max(0, index - count + 1)
-        screen.addstr(0, 0, "Go to workspace", curses.A_BOLD)
-        screen.addstr(1, 0, welcome.fit(f"Search: {query}", width - 1))
         for i, row in enumerate(matches[start:start + count], start):
-            active = i == index
-            label = row["state"] if row.get("id") else row["kind"]
-            name = branch(row) + ("  " + row["owner"] if row.get("owner") else "")
-            line = f"{'›' if active else ' '} {label:<9} {name}"
-            screen.addstr(3 + i - start, 0, welcome.fit(line, width - 1), curses.A_REVERSE if active else 0)
-        detail = matches[index]["path"] if matches else "No matches. Backspace to edit."
-        screen.addstr(height - 2, 0, welcome.fit(detail, width - 1))
-        screen.addstr(height - 1, 0, welcome.fit("↑↓ Move  Enter Go  Esc Back", width - 1))
-        screen.move(1, min(width - 1, 8 + welcome.cells(query)))
+            frame.workspace(first + i - start, branch(row), row.get("owner") or row["kind"],
+                            row["state"], active=i == index)
+        if matches:
+            frame.put(detail, 0, matches[index]["path"])
+        else:
+            frame.put(first, 2, "No matches" if rows else "No active worktrees", frame.bold)
+            frame.put(detail, 0, "Ctrl+U clears the search" if query else "Esc to return")
+        with suppress(curses.error):
+            screen.move(frame.top + search, frame.left + 10 + welcome.cells(visible))
+        screen.refresh()
         key = screen.get_wch()
         if key in ("\x1b", "\x04"):
             return None
@@ -127,6 +148,8 @@ def picker(screen, curses, rows):
             index = (index + (-1 if key == curses.KEY_UP else 1)) % max(1, len(matches))
         elif key in ("\b", "\x7f", curses.KEY_BACKSPACE):
             query, index = query[:-1], 0
+        elif key == "\x15":
+            query, index = "", 0
         elif isinstance(key, str) and key.isprintable():
             query, index = query + key, 0
 

@@ -1,14 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 256 256" role="img" aria-label="Weasel bounding forward with its tail flying behind">
-  <title>Weasel bounding forward with its tail flying behind</title>
-  <defs>
-    <path id="dash0" d="M137 105C127 91 142 75 155 83C162 78 168 75 174 73C178 56 198 57 202 71C212 72 220 79 230 77C244 74 240 93 231 102C216 117 201 120 185 127C198 131 207 133 204 142C202 151 185 151 160 144C141 154 126 165 102 165C96 182 84 197 70 192C61 189 65 181 70 170Q75 158 73 151C39 150 13 130 19 105C21 98 27 98 33 105C50 124 67 124 88 114C107 104 119 103 137 105Z"/>
-  </defs>
-  <g stroke-linecap="round" stroke-linejoin="round">
-    <use xlink:href="#dash0" fill="white" stroke="white" stroke-width="22"/>
-    <use xlink:href="#dash0" fill="white" stroke="black" stroke-width="11"/>
-    <clipPath id="tip"><use xlink:href="#dash0"/></clipPath>
-    <path d="M11 82L64 114Q42 124 39 146L12 148Z" clip-path="url(#tip)"/>
-    <path d="M213 79C215 73 233 69 239 74C243 80 235 93 230 93C223 93 211 84 213 79Z"/>
-    <path d="M170 101Q176 90 187 93M200 102Q214 107 226 89" stroke="black" stroke-width="8" fill="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="608" viewBox="0 0 320 190" role="img" aria-label="Sprig running to the right, paws outstretched and tail flying">
+  <title>Sprig on the move</title>
+  <g stroke="black" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="white">
+    <path d="M45 34H122M80 60H104M16 147H44"/>
+    <path d="M104 97Q144 71 172 73C156 48 180 29 201 43Q215 33 230 32C238 2 270 9 271 34Q283 43 303 41C325 43 301 85 250 100L283 109C308 118 296 145 272 140L212 129Q177 151 131 142L87 177C67 191 48 170 67 151L90 128Q33 131 11 85C2 65 19 53 37 69Q64 96 104 97Z"/>
+    <path d="M211 75Q219 59 234 65M253 74Q268 84 291 58" fill="none" stroke-width="9"/>
   </g>
+  <path d="M281 42Q316 30 311 50Q306 65 296 65Q279 56 281 42M63 88Q41 91 37 114C-12 77 12 42 36 66Z"/>
 </svg>

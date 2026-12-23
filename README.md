@@ -198,7 +198,7 @@ Run `twiggle` in your project to open the command picker.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/welcome-dark.png">
-  <img src="docs/welcome.png" width="660" alt="Twiggle command picker showing the current branch, workspace counts and six actions">
+  <img src="docs/welcome.png" width="660" alt="Twiggle command picker showing the current branch, workspace counts and eight actions">
 </picture>
 
 | I want to… | Run |
