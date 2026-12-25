@@ -110,7 +110,7 @@ class Dashboard(RepoCase):
         self.assertLessEqual(max(map(len, text.splitlines())), 36)
         self.assertIn("twiggle demo", self.brief(cwd=self.repo.parent))
 
-    def picker(self, *args, keys, color=True, width=80, height=26, fullscreen=False):
+    def picker(self, *args, keys, color=True, width=80, height=26, fullscreen=False, seconds=10):
         env = dict(self.env, TERM="xterm-256color", COLUMNS=str(width), LINES=str(height))
         for name in ("CI", "TWIGGLE_PLAIN", "NO_COLOR"):
             env.pop(name, None)
@@ -132,7 +132,7 @@ class Dashboard(RepoCase):
             process.send_signal(signal.SIGINT)
         else:
             os.write(master, keys)
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             if select.select([master], [], [], 0.1)[0]:
                 output += os.read(master, 8192)
@@ -166,7 +166,8 @@ class Dashboard(RepoCase):
     def test_only_successful_dashboard_demo_celebrates(self):
         done = mascots.ALL_DONE[0][4].strip()
         self.assertNotIn(done, self.picker("ui", keys=b"\x1bkq", fullscreen=True))
-        text = self.picker("ui", keys=b"\x1b5q", fullscreen=True, color=False)
+        # This runs the whole demo, which can take over 10 seconds on a busy macOS runner.
+        text = self.picker("ui", keys=b"\x1b5q", fullscreen=True, color=False, seconds=60)
         self.assertIn("Demo completed successfully", text)
         self.assertIn(done, text)
         self.assertIn("Done: two tasks, one workspace", text)

@@ -85,31 +85,37 @@ class DependencySync(RepoCase):
                 patch.object(dependency_sync, "budget", return_value=resources()):
             dependency_sync.execute(Registry(self.repo), args, {})
 
-    def exercise(self, name):
+    def exercise(self, name, *, shared=False):
+        """Install, reuse, refresh and compare with a clean install. Previews, refusals
+        and later releases don't depend on the manager, so only one test needs them."""
         task = self.prepare(name)
         root = Path(task["path"])
-        preview = self.sync(task, "--dry-run")
-        self.assertEqual(preview["predicted_action"], "clean")
-        self.assertTrue(preview["deferred_checks"])
-        self.assertFalse((root / "node_modules").exists() or (root / ".venv").exists())
+        if shared:
+            preview = self.sync(task, "--dry-run")
+            self.assertEqual(preview["predicted_action"], "clean")
+            self.assertTrue(preview["deferred_checks"])
+            self.assertFalse((root / ".venv").exists())
         self.assertEqual(self.sync(task)["action"], "installed")
         stable = (root / "node_modules/twstable/package.json" if self.part == "node" else
                   next(root.glob(".venv/lib/python*/site-packages/twstable/__init__.py")))
-        self.cli("release", task["lease"])
-        (self.repo / "README").write_text("source change")
-        self.commit()
-        repeat = self.acquire("repeat", "--needs", self.part)
+        repeat = task
+        if shared:
+            self.cli("release", task["lease"])
+            (self.repo / "README").write_text("source change")
+            self.commit()
+            repeat = self.acquire("repeat", "--needs", self.part)
         self.assertEqual(self.sync(repeat)["action"], "reused")
         self.cli("release", repeat["lease"])
         fixture.project(self.repo, name, fixture.UPDATED, self.env, version=sync_managers.VERSIONS.get(name))
         self.commit()
         update = self.acquire("updated", "--needs", self.part)
         self.assertEqual(task["id"], update["id"])
-        self.assertEqual(self.sync(update, "--dry-run")["predicted_action"], "clean")
-        self.assertEqual(self.sync(update, "--dry-run", "--incremental")["predicted_action"], "refresh")
         self.assertEqual(update["components"][self.part], "stale")
-        self.cli("run", "--level", "test", "--needs", self.part, update["lease"], "--", "true",
-                 error="verify required components")
+        if shared:
+            self.assertEqual(self.sync(update, "--dry-run")["predicted_action"], "clean")
+            self.assertEqual(self.sync(update, "--dry-run", "--incremental")["predicted_action"], "refresh")
+            self.cli("run", "--level", "test", "--needs", self.part, update["lease"], "--", "true",
+                     error="verify required components")
         # Exercise an actual rollback copy with each manager's layout, before
         # measuring the identity of an unchanged file across a successful retry.
         saved = stable.read_bytes()
@@ -122,7 +128,8 @@ class DependencySync(RepoCase):
             with self.assertRaisesRegex(sync_managers.Failed, "cache miss"):
                 self.execute(update, incremental=True)
         self.assertEqual(stable.read_bytes(), saved)
-        self.assertNotIn(self.part, self.cli("check", update["lease"])["matching_components"])
+        if shared:
+            self.assertNotIn(self.part, self.cli("check", update["lease"])["matching_components"])
         with stable.open("rb") as stream:
             result = self.sync(update, "--incremental")
             self.assertEqual(result["action"], "refreshed")
@@ -143,10 +150,11 @@ class DependencySync(RepoCase):
                 self.assertEqual((root / path).read_bytes(), (clean / path).read_bytes())
         else:
             self.assertEqual(sync_verify.python_packages(root), sync_verify.python_packages(clean))
-        self.cli("release", reference["lease"])
         self.assertEqual(self.git("status", "--porcelain", cwd=root), "")
         self.cli("run", "--level", "test", "--needs", self.part, update["lease"], "--", "true")
-        self.cli("release", update["lease"])
+        if shared:
+            self.cli("release", reference["lease"])
+            self.cli("release", update["lease"])
 
     def test_pnpm(self):
         self.exercise("pnpm")
@@ -158,7 +166,7 @@ class DependencySync(RepoCase):
         self.exercise("poetry")
 
     def test_uv(self):
-        self.exercise("uv")
+        self.exercise("uv", shared=True)
 
     @unittest.skipUnless(shutil.which("npm") and shutil.which("node"), "requires npm")
     def test_npm_snapshot_and_reuse(self):
