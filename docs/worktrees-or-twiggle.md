@@ -46,11 +46,11 @@ npm download cache was warm for both. Giving the folder back takes Twiggle
 about another 0.1 s, which isn't included. This is a small project, so time your
 own before you decide.
 
-One caution about reuse: when an install was recorded with
-`twiggle run --prepare`, Twiggle knows the setup command worked, but doesn't
-check whether a later task edited `node_modules`. Installs made with
-`twiggle deps` are checked. Projects whose packages run install scripts can't
-use `deps`, so for them, reinstall if something looks off.
+Before Twiggle reports an install as ready for the next task, it checks that
+nothing in `node_modules` or `.venv` changed since setup. If a task edited or
+added a package after `twiggle run --prepare` set up `node_modules`, the next
+one is told to run setup again. A changed `.venv` or `twiggle deps` install
+keeps the folder out of the pool until you've looked at it.
 
 ## Other tools to consider
 

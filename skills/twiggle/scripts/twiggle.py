@@ -147,6 +147,9 @@ def reusable(reg, key, slot, cold):
 
             if python_env.tree_stamp(venv) != mark["tree"]:
                 raise Refused("managed Python environment changed since Twiggle set it up")
+    changed = components.altered(slot)
+    if changed:
+        raise components.Altered(changed)
     return path
 
 
@@ -352,6 +355,10 @@ def acquire(reg, args):
                 reg.finish(key, pending, updated)
                 pending = updated
             break
+        except components.Altered as error:
+            # A task that adds a package is ordinary, so this doesn't block the
+            # slot. Forget the setup and choose again: another may still match.
+            reg.finish(key, pending, components.without(previous, error.parts))
         except (Refused, OSError) as error:
             reg.finish(key, pending, previous)
             if action != "reused":
@@ -890,7 +897,7 @@ def main():
             import shell_navigation
 
             return shell_navigation.setup(args)
-        from integration import setup
+        from integration import has_codex, setup
 
         paths = setup(check=args.check, remove=args.remove, allow=args.permissions)
         for path, installed in paths.items():
@@ -898,6 +905,8 @@ def main():
             print(f"{state:<8} {path}")
         if None in paths.values():
             print("Run twiggle setup to update the existing personal rules, then open a fresh chat.")
+        if not args.remove and not has_codex(Path.home() / ".codex"):
+            print("Codex not found, so its instructions were left out. Run twiggle setup again if you install it.")
         if all(paths.values()):
             print("Open a new chat after running twiggle enable in a chosen clone.")
         return int(args.check and not all(paths.values()))
@@ -1067,6 +1076,12 @@ def main():
             if cleared:
                 output["removed_leftovers"] = cleared
             output["skipped"].extend(kept)
+    if hasattr(args, "json") and args.action in ("enable", "disable", "work", "release", "recover"):
+        import receipts
+
+        if receipts.readable(args):
+            receipts.show(args.action, output)
+            return 0
     print(json.dumps(output, indent=2))
     return 0
 

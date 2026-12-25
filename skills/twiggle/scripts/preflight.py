@@ -71,6 +71,10 @@ def predict(reg, summary, cold, fresh, needs, reusable, env):
                 continue
             try:
                 path = reusable(reg, key, slot, cold)
+            except components.Altered as error:
+                # As `work` would record it, but only in this snapshot.
+                reg.slots[key] = components.without(slot, error.parts)
+                path = Path(slot["path"])
             except (Refused, OSError):
                 skipped[key] = "checkout needs review"
                 continue

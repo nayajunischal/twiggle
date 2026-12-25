@@ -52,21 +52,18 @@ Twiggle prints a receipt. IDs are different each time, and paths are shortened
 here:
 
 ```text
-{
-  "lease": "b57ad0c6dc686da26a4cb784f9472ac8",
-  "id": "ad716157c6b4723d",
-  "branch": "task/login",
-  "path": "…/.twiggle-77218be4597e/ad716157c6b4723d",
-  "base": "6051ff1ede578f22bf4ae512d829ad72689e1bb5",
-  "base_ref": "main",
-  "action": "created"
-}
+Reserved task/login in a new workspace
+  Folder   …/.twiggle-9f115f545cb3/af1fd8bf331ae3e6
+  Base     main (2e6d139281)
+  Lease    4c0fcb24b45c1a06e805ea29ed1a659c (keep it private)
+When you're done: twiggle release 4c0fcb24b45c1a06e805ea29ed1a659c
 ```
 
-The `lease` is the key to that folder: you need it to run commands through
-Twiggle or give the folder back.
+The lease is the key to that folder: you need it to run commands through
+Twiggle or give the folder back. Scripts and agent chats get the same receipt as
+JSON.
 
-`base_ref` shows that the task starts from `main`, even though you're on
+The `Base` line shows that the task starts from `main`, even though you're on
 `feature/checkout`. Your unfinished commits won't end up in the bug fix's pull
 request. To build on the branch you're on instead, add `--base HEAD`.
 
@@ -76,7 +73,7 @@ Put the values from your receipt in these two variables, then make the change:
 
 ```sh
 LEASE=paste-the-lease-here
-WORKSPACE=paste-the-path-here
+WORKSPACE=paste-the-folder-here
 
 echo 'def login(email): return bool(email.strip())' > "$WORKSPACE/login.py"
 twiggle run "$LEASE" -- python3 -c "import login; print(login.login(''))"

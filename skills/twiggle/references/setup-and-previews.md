@@ -34,6 +34,9 @@ for this task.
    `matching_components` with `requested_components`. Revalidate even on a hit.
   Use the project's locked install and package cache; never link writable dependency
   directories between agents. A changed lockfile or toolchain requires revalidation.
+- **Changed dependencies:** `stale` with `dependencies changed since setup` means
+  an earlier task edited or added packages. Run the approved setup again before
+  testing; don't trust what is there.
 - **Python reuse:** After `run --prepare-part`, note the component key, slot
   ID and exact test command. Release before testing sequential reuse. Request
   the same key with `--needs` and verify it in `matching_components` even if

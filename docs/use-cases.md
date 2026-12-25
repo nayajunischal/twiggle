@@ -339,8 +339,9 @@ with a committed `uv.lock` and ignored `.venv/`:
 ./twiggle -C "$repo" run "$session" -- .venv/bin/python -m pytest tests/test_orders.py
 ```
 
-Use actual project test paths. `--prepare` records a setup hint for reuse
-in place. It does not clone virtual environments or promise compatibility
+Use actual project test paths. `--prepare` records the setup for reuse
+in place, and Twiggle checks that its contents are unchanged before the next
+task relies on it. It does not clone virtual environments or promise compatibility
 after a toolchain change. Use the same pattern with project-approved pnpm,
 Yarn or Poetry commands. Do not copy mutable dependencies between writers.
 

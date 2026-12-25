@@ -4,6 +4,8 @@ Kept apart from twiggle.py, which runs the commands, so the two can change
 and be reviewed separately."""
 
 import argparse
+import difflib
+import re
 
 import agents
 import components
@@ -38,9 +40,28 @@ def allocation_options(group):
     group.add_argument("--fresh", action="store_true", help="require a new slot without reusing files")
 
 
+class Parser(argparse.ArgumentParser):
+    """Answers a mistyped command with the closest ones, not with all of them."""
+
+    names = ()
+
+    def error(self, message):
+        # Subparsers share this class, but only these two take a command name.
+        found = re.match(r"argument (?:action|COMMAND): invalid choice: (['\"].*?['\"]) \(choose from", message)
+        if not found or self.prog not in ("twiggle", "twiggle help"):
+            super().error(message)
+        close = difflib.get_close_matches(found[1][1:-1], Parser.names, n=2, cutoff=0.7)
+        hint = f" Did you mean {' or '.join(close)}?" if close else ""
+        self.exit(2, f"twiggle: unknown command {found[1]}.{hint}\nSee all commands: twiggle --help\n")
+
+
+def receipt_options(parser):
+    parser.add_argument("--json", action="store_true", help="print JSON in a terminal too")
+
+
 def build_parser(description):
     """Returns the parser and its subcommands, for `twiggle help TOPIC`."""
-    parser = argparse.ArgumentParser(prog="twiggle", description=description,
+    parser = Parser(prog="twiggle", description=description,
                                      epilog="Blocked release or ignored files? Run twiggle release --help.")
     # Python 3.14 otherwise chooses fixed foreground colors for command names in help.
     if hasattr(parser, "color"):
@@ -81,8 +102,8 @@ def build_parser(description):
                        help="manage only shell navigation (default: $SHELL); supports --check and --remove")
     setup.add_argument("--permissions", action="store_true",
                        help="also allow Twiggle's read-only and lease commands in Claude Code without prompts")
-    commands.add_parser("enable", help="use Twiggle for coding chats in this clone")
-    commands.add_parser("disable", help="turn off automatic chat routing in this clone")
+    receipt_options(commands.add_parser("enable", help="use Twiggle for coding chats in this clone"))
+    receipt_options(commands.add_parser("disable", help="turn off automatic chat routing in this clone"))
     sensitive_parser = commands.add_parser(
         "sensitive", help="manage private backups of individually ignored files",
         description="Release suggests common credentials such as .env and client_secret.json. "
@@ -131,6 +152,7 @@ def build_parser(description):
     lookup.add_argument("--all", action="store_true", help="list this chat's private receipts")
     recovery = commands.add_parser("recover", help="interactively free an abandoned or interrupted workspace")
     recovery.add_argument("branch", nargs="?", help="exact task branch or workspace ID; required if there are several")
+    receipt_options(recovery)
     work = commands.add_parser("work", help="reserve a workspace for an existing chat in an enabled clone")
     work.add_argument("host", choices=(*agents.HOSTS, "mcp"))
     work.add_argument("branch", help="new task branch")
@@ -141,6 +163,7 @@ def build_parser(description):
                       help="reserve an independent task in the same identified chat; implies --compact")
     work.add_argument("--explain", action="store_true", help="include candidate rankings in the receipt")
     allocation_options(work.add_mutually_exclusive_group())
+    receipt_options(work)
     work.set_defaults(handoff=False)
     commands.add_parser("inspect", help="read-only inventory and environment discovery")
     planner = commands.add_parser("plan", help="preview a task allocation without reserving or installing")
@@ -228,6 +251,7 @@ def build_parser(description):
         description="Return a clean checkout while preserving the task branch.",
         formatter_class=argparse.RawDescriptionHelpFormatter, epilog=release_guide())
     release_parser.add_argument("lease", metavar="LEASE", help="private handle for this reservation")
+    receipt_options(release_parser)
     commands.add_parser("stop", help="ask this lease's guardian to stop its live command").add_argument("lease")
     routes = commands.add_parser("routes", help="manage clone-local application variable mappings",
                                  description="Store names only. Apply with --routes NAME --route-check FILE.")
@@ -249,4 +273,5 @@ def build_parser(description):
     cleanup.add_argument("--apply", action="store_true", help="retire eligible idle slots")
     commands.add_parser("help", help="show command help, e.g. twiggle help release").add_argument(
         "topic", nargs="?", choices=commands.choices, metavar="COMMAND")
+    Parser.names = tuple(commands.choices)
     return parser, commands

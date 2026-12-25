@@ -490,7 +490,9 @@ invalid until another verified sync. An ambiguous recovery stays pending.
 Discovery hashes the names, modes and Git object IDs of committed setup
 inputs. Working edits to those inputs invalidate preparation hints.
 `run --prepare` clears prior success first and records only successful setup
-with unchanged recognized inputs. It does not snapshot arbitrary environments.
+with unchanged recognized inputs, plus a digest of the names, link targets and
+file identities in each `node_modules` and `.venv`. It does not copy arbitrary
+environments.
 
 The registry keeps one `inputs.json` entry indexed by format version and
 full commit ID. Acquisition and prewarming can publish it atomically.

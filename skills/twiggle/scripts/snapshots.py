@@ -136,6 +136,44 @@ def directory_stamps(root):
     return full.hexdigest(), reuse.hexdigest()
 
 
+# Written into node_modules by ordinary test, build and dev-server runs.
+PREPARED_CACHES = TOOL_CACHES | {".tmp", ".vite-temp"}
+
+
+def contents_stamp(root):
+    """Every name, link target and file identity in a node_modules folder that
+    the project's own setup command filled, to compare before reuse. Unlike
+    directory_stamps it accepts any layout, such as workspace links that leave
+    the folder. Folder times are left out: only the caches above change them
+    once every entry is counted.
+
+    pnpm and Bun hard-link files from a shared store, and installing the same
+    package elsewhere moves the change time of every such file. Those are held
+    to their size and modification time, which an ordinary edit still moves."""
+    stamp = hashlib.sha256()
+
+    def walk(directory, skip=frozenset()):
+        with os.scandir(directory) as entries:
+            for entry in sorted(entries, key=lambda item: item.name):
+                if entry.name in skip:
+                    continue
+                info = entry.stat(follow_symlinks=False)
+                stamp.update(os.fsencode(entry.name) + b"\0")
+                if entry.is_dir(follow_symlinks=False):
+                    stamp.update(repr((info.st_dev, info.st_ino, info.st_mode)).encode() + b"\0")
+                    walk(entry.path)
+                    stamp.update(b"\0")
+                    continue
+                changed = None if info.st_nlink > 1 else info.st_ctime_ns
+                stamp.update(repr((info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns,
+                                   changed)).encode() + b"\0")
+                if entry.is_symlink():
+                    stamp.update(os.fsencode(os.readlink(entry.path)) + b"\0")
+
+    walk(str(root), PREPARED_CACHES)
+    return stamp.hexdigest()
+
+
 def copy_modules(source, destination, *, venv_backup=False):
     """Copy into a private staging area. Only internal relative links can relocate.
 
