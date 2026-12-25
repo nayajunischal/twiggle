@@ -134,7 +134,9 @@ an existing task, stop. Never guess from a slot ID, repeat `work`, read
 the private registry, set host identity variables, or use `gc` to recover.
 For an abandoned task only, tell the user to close its writers and run
 `twiggle recover BRANCH` themselves in a separate terminal at the primary
-checkout. Never answer that confirmation for them.
+checkout. Do the same when an error says `run twiggle recover`: a command was
+interrupted and only the user can free that workspace. Never answer that
+confirmation for them.
 
 If the user asks about setup, `twiggle setup --check` verifies the personal
 skill links and rules. `twiggle setup` installs them; `twiggle enable` and

@@ -6,11 +6,14 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
 from contextlib import ExitStack
+from functools import partial
 from pathlib import Path
 
 import _bytecode
@@ -23,6 +26,7 @@ import provisioning
 import selection
 import services
 from discovery import (
+    STOPS,
     Refused,
     changes,
     default_branch,
@@ -32,6 +36,7 @@ from discovery import (
     preserved,
     profile,
     say,
+    uninterrupted,
     validate_checkout,
     verify_switch,
 )
@@ -51,9 +56,12 @@ from releasing import (
     automatic_release,
     collect,
     idle,
+    in_transition,
+    recover_interrupted,
     release,
     remove,
     resolve,
+    undo,
 )
 from runtime import (
     admit,
@@ -172,6 +180,8 @@ def inventory(reg, cleanup=False):
                 row.update(state="reclaimable", reason="Missing directory; Twiggle can free this slot when needed")
             else:
                 row.update(state="review", reason=str(error))
+                if reg.recoverable(key, slot):
+                    row["recover"] = slot.get("branch") or key
         return row
 
     # All readers see the same locked journal and worktree listing.
@@ -221,7 +231,9 @@ def choose(reg, summary, skipped, *, env, handoff=False, cold=False, fresh=False
         key = choice["id"]
         return key, reg.slots[key], "reused", choice
     if choice["action"] == "blocked":
-        raise Refused("pool full; inspect reservations and review blocked slots")
+        stuck = sum(reg.recoverable(key, slot) for key, slot in reg.slots.items())
+        raise Refused("pool full; inspect reservations and review blocked slots" + (
+            f"; {stuck} can be freed with twiggle recover in a separate terminal (see twiggle status)" if stuck else ""))
     key = secrets.token_hex(8)
     path = reg.pool_folder(create=True) / key
     if key in reg.slots or os.path.lexists(path):
@@ -238,7 +250,7 @@ def create_worktree(reg, key, slot, base, branch=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         for attempt in range(3):
             try:
-                git(reg.root, "worktree", "add", "--no-checkout", *flags, str(path), base)
+                git(reg.root, "worktree", "add", "--quiet", "--no-checkout", *flags, str(path), base)
                 break
             except Refused as error:
                 # A non-Twiggle peer may be registering a checkout too. Never
@@ -249,17 +261,32 @@ def create_worktree(reg, key, slot, base, branch=None):
                         or (branch and git(reg.root, "branch", "--list", branch))):
                     raise
                 time.sleep(0.025 * (attempt + 1))
-    git(path, "checkout", "--no-overwrite-ignore")
+    git(path, "checkout", "--quiet", "--no-overwrite-ignore")
     gitdir = Path(git(path, "rev-parse", "--absolute-git-dir"))
     (gitdir / f"{reg.home.name}-id").write_text(key)
     slot["gitdir"] = str(gitdir)
+
+
+def not_undone(reg, key, slot):
+    return (f"Twiggle could not safely undo this, so nothing else can use {slot['path']!a}. "
+            f"Check what is in it, then {reg.recovery_hint(key, slot)}.")
+
+
+def explain(error, outcome):
+    """Say what is left after a failed or interrupted command."""
+    if isinstance(error, KeyboardInterrupt):
+        raise KeyboardInterrupt(outcome) from error
+    raise Refused(f"{error}\n{outcome}") from error
 
 
 def acquire(reg, args):
     branch = args.branch
     if git(reg.root, "check-ref-format", "--branch", branch) != branch:
         raise Refused("use a literal new branch name")
-    # switch -c and worktree add -b atomically reject existing branches.
+    # switch -c and worktree add -b atomically reject existing branches. Check
+    # first as well, so undoing a failed acquire can't meet an older branch.
+    ref = "refs/heads/" + branch
+    exists = ref in git(reg.root, "for-each-ref", "--format=%(refname)", ref).split("\n")
     base = reg.resolved or default_base(reg)
     summary = reg.committed(base, for_publication=True)
     fingerprint = summary["fingerprint"]
@@ -287,8 +314,12 @@ def acquire(reg, args):
                 if not args.parallel and bound_slots(reg, args.chat_identity):
                     raise Refused("this chat already has a reservation; run twiggle current --all. "
                                   "Only for a new independent task, use work HOST BRANCH --parallel")
-            if any(s.get("lease") and s["branch"] == branch for s in reg.slots.values()):
-                raise Refused("task branch is already reserved")
+            taken = next(((k, s) for k, s in reg.slots.items() if s.get("lease") and s["branch"] == branch), None)
+            if taken:
+                hint = f"; {reg.recovery_hint(*taken)}" if reg.recoverable(*taken) else ""
+                raise Refused("task branch is already reserved" + hint)
+            if exists:
+                raise Refused(f"a branch named {branch!a} already exists")
             if any(s.get("lease") and lease_matches(s["lease"], token) for s in reg.slots.values()):
                 raise Refused("preset lease is already in use")
             unset, child_env = alignment.snapshot(reg)
@@ -317,7 +348,7 @@ def acquire(reg, args):
                     validate_checkout(path, before, pooled=False)
                 slot.update(original_branch=before.get("branch"), original_head=before["HEAD"])
                 # Persist restoration details before touching a borrowed checkout.
-                updated = dict(slot, pending="acquire")
+                updated = dict(slot, pending="acquire", previous=None)
                 reg.finish(key, pending, updated)
                 pending = updated
             break
@@ -328,27 +359,44 @@ def acquire(reg, args):
             # Never copy a Git diagnostic, path, process ID or port into a receipt.
             skipped[key] = ("active listener" if str(error).startswith("TCP listener in this checkout")
                             else "checkout needs review")
+        except KeyboardInterrupt:
+            with uninterrupted():
+                reg.finish(key, pending, previous)  # Nothing but checks has run.
+            raise
 
-    with reg.switching(key, pending, previous, before):
-        if action == "created":
-            create_worktree(reg, key, slot, base, branch)
-        else:
-            git(path, "switch", "--no-overwrite-ignore", "--no-track", "-c", branch, base)
-            if action == "handoff":
-                slot["gitdir"] = git(path, "rev-parse", "--absolute-git-dir")
-        verify_switch(path, base, branch)
-    reg.refresh_trees()
-    reg.confirm_branch(key, slot)
-    reg.publish_inputs()
-    env = environment(reg, path, clean_base=summary)
-    if slot.get("prepared") != fingerprint:
-        slot.pop("prepared", None)
-    report = components.report(slot, env, child_env)
-    if args.explain:
-        report["selection"] = choice
-    counts = {action: 1, "requested": len(needs),
-              "matched": len(set(needs).intersection(report["matching_components"]))}
-    reg.finish(key, pending, slot, counts=counts)
+    put_back = None if action == "handoff" else lambda: undo(reg, key, pending, previous)
+    try:
+        with reg.switching(key, pending, previous, before, put_back):
+            if action == "created":
+                create_worktree(reg, key, slot, base, branch)
+            else:
+                git(path, "switch", "--quiet", "--no-overwrite-ignore", "--no-track", "-c", branch, base)
+                if action == "handoff":
+                    slot["gitdir"] = git(path, "rev-parse", "--absolute-git-dir")
+            verify_switch(path, base, branch)
+            reg.refresh_trees()
+            reg.confirm_branch(key, slot)
+            reg.publish_inputs()
+            env = environment(reg, path, clean_base=summary)
+            if slot.get("prepared") != fingerprint:
+                slot.pop("prepared", None)
+            report = components.report(slot, env, child_env)
+            if args.explain:
+                report["selection"] = choice
+            counts = {action: 1, "requested": len(needs),
+                      "matched": len(set(needs).intersection(report["matching_components"]))}
+            if args.action in MOVES:
+                # Too late to stop: once this is saved, the caller must get its lease.
+                for name in STOPS:
+                    signal.signal(name, signal.SIG_IGN)
+            reg.finish(key, pending, slot, counts=counts)
+    except (Refused, OSError, ValueError, KeyError, KeyboardInterrupt) as error:
+        if in_transition(reg, key, pending):
+            explain(error, not_undone(reg, key, slot))
+        with reg.locked(read_only=True):
+            saved = reg.slots.get(key) == slot
+        if not saved:
+            explain(error, "Nothing was reserved.")
     return {"action": action, "id": key, "path": str(path), "lease": token,
             "branch": branch, "base": base, "profile": env, "plan": plan, "python_alignment": unset, **report}
 
@@ -579,11 +627,16 @@ def prewarm(reg, args):
                 except (Refused, OSError):
                     reg.finish(key, pending, previous)
                     continue
-            with reg.switching(key, pending, previous, before):
+                except KeyboardInterrupt:
+                    with uninterrupted():
+                        reg.finish(key, pending, previous)
+                    raise
+            put_back = partial(undo, reg, key, pending, previous)
+            with reg.switching(key, pending, previous, before, put_back):
                 if action == "created":
                     create_worktree(reg, key, slot, base)
                 elif before["HEAD"] != base:
-                    git(path, "switch", "--no-overwrite-ignore", "--detach", base)
+                    git(path, "switch", "--quiet", "--no-overwrite-ignore", "--detach", base)
                     digest = None
                 verify_switch(path, base)
             # The pending entry excludes other Twiggle agents while npm runs.
@@ -601,8 +654,10 @@ def prewarm(reg, args):
                                        lambda path=path: verify_switch(path, base))
                 reg.refresh_trees()
                 idle(reg, key, slot)
-            except (Refused, OSError, ValueError):
-                if not os.path.lexists(path / "node_modules"):
+            except (Refused, OSError, ValueError, KeyboardInterrupt) as error:
+                with uninterrupted():
+                    if os.path.lexists(path / "node_modules"):
+                        explain(error, not_undone(reg, key, slot))
                     verify_switch(path, base)
                     reg.finish(key, pending, slot)
                 raise
@@ -703,7 +758,11 @@ def doctor(reg, report):
         issues.append("unmanaged TCP listeners in checkout; inspect status before switching")
     if any(r.get("live", {}).get("state") in ("orphaned", "stopping", "unattended") for r in report["worktrees"]):
         issues.append("interrupted live command; check status before release")
-    if any(row["state"] == "review" for row in report["worktrees"]):
+    stuck = [shlex.quote(row["recover"]) for row in report["worktrees"] if "recover" in row]
+    if stuck:
+        issues.append(f"{len(stuck)} workspace{'s' if len(stuck) > 1 else ''} stuck after an interruption; in a "
+                      f"separate terminal run twiggle recover {' or '.join(stuck[:3])}{' ...' if stuck[3:] else ''}")
+    if any(row["state"] == "review" and "recover" not in row for row in report["worktrees"]):
         issues.append("inspect blocked worktrees before recovery")
     reclaimable = sum(row["state"] == "reclaimable" for row in report["worktrees"])
     if not report["available"] and report["pool"] - reclaimable >= report["pool_limit"]:
@@ -748,6 +807,16 @@ def print_doctor(result, resources):
         say("Needs attention:")
         for issue in issues:
             say(f"  - {issue}")
+
+
+MOVES = ("work", "acquire", "release", "recover", "gc", "prewarm")  # Commands that move workspaces.
+exit_signal = signal.SIGINT
+
+
+def stop_early(number, frame):
+    global exit_signal
+    exit_signal = number
+    raise KeyboardInterrupt
 
 
 def main():
@@ -838,6 +907,11 @@ def main():
         os.environ["GIT_NO_LAZY_FETCH"] = "1"
         if args.lease is not None and args.fresh:
             parser.error("--fresh cannot select a different workspace with --lease")
+    if args.action in MOVES:
+        # A harness that times out or a closed terminal gets the same rollback as Ctrl-C.
+        for name in STOPS[1:]:
+            if signal.getsignal(name) != signal.SIG_IGN:
+                signal.signal(name, stop_early)
     base = "HEAD" if args.action == "inspect" else getattr(args, "base", None)
     reg = Registry(args.directory, base)
     if args.action in ("plan", "preflight") and reg.resolved is None and getattr(args, "lease", None) is None:
@@ -936,7 +1010,7 @@ def main():
     elif args.action == "recover":
         from integration import recover
 
-        output = recover(reg, args.branch, release)
+        output = recover(reg, args.branch, release, recover_interrupted)
     elif args.action == "stop":
         output = stop_live(reg, args.lease)
     elif args.action == "acquire":
@@ -1003,3 +1077,6 @@ if __name__ == "__main__":
     except (Refused, OSError, ValueError, KeyError) as error:
         print(f"twiggle: {error}", file=sys.stderr)
         sys.exit(1)
+    except KeyboardInterrupt as error:
+        print(f"twiggle: interrupted{f'. {error}' if str(error) else ''}", file=sys.stderr)
+        sys.exit(128 + exit_signal)

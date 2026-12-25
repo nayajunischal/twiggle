@@ -447,8 +447,9 @@ If the original chat is no longer usable:
    confirm the task is closed, or press Enter to cancel.
 5. Verify `twiggle status` shows the clean workspace as `available`.
 
-Recovery only returns a safe directory to the pool. It never discards
-edits, stops a process or attaches a new writer. If a check fails, review
+Recovery never discards edits, stops a process or attaches a new writer. It
+also frees a workspace whose `work` or `release` was
+[interrupted](cli.md#interrupted-commands). If a check fails, review
 the original reservation. `gc` is for idle slots; it cannot release one.
 For a task created with `start`, use the [launcher guide](agent-launchers.md#recovery-and-troubleshooting).
 

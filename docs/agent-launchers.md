@@ -343,7 +343,7 @@ succeeds. Desktop and interactive sessions still need explicit release.
 | Setup fails after reservation | Keep the printed handle. Inspect `check` and the setup inputs. Fix setup in the same lease before `resume`. |
 | `attached` just after a client exits | A helper may still hold the inherited launcher lock. Wait for it to exit and check again. |
 | No verified conversation | Check `agent.events` and host trust. Reopen the workspace with `resume HANDLE --hooks` to establish a new association. |
-| Wrong branch, missing marker or `review` | Stop editing. Verify Git registration and preserve the files before manual recovery. `pause --closed` cannot repair Git state. |
+| Wrong branch, missing marker or `review` | Stop editing. If `twiggle doctor` names the workspace, a command was interrupted: [recover it](cli.md#interrupted-commands). Otherwise verify Git registration and preserve the files before manual recovery. `pause --closed` cannot repair Git state. |
 | Lost terminal | `status` shows the owner and path, not the ticket. The local owner can match `agent.ticket` in private `registry.json` to the known branch after confirming session ownership. Never paste the registry into chat. |
 | `orphaned`, `stopping` or `unattended` live command | Check the [preview recovery steps](use-cases.md#who-is-listening-on-port-4310). The guardian monitors the live CLI, independently of the host launcher. |
 | Release blocked by a TCP listener | Check `status --json` for the directory, port and control status. Never infer process ownership from the lease alone. |

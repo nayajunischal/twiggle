@@ -13,6 +13,7 @@ from pathlib import Path
 
 from agents import HOSTS
 from discovery import Refused, default_branch, git, left_out
+from outcome import Partial
 from registry import Sealed, seal
 
 SKILL = Path(__file__).resolve().parents[1]
@@ -278,8 +279,10 @@ def work(reg, args, acquire):
     return receipt
 
 
-def recover(reg, branch, release):
-    """Human fallback for an abandoned work reservation, including pre-binding versions."""
+def recover(reg, branch, release, recover_interrupted):
+    """Human fallback for an abandoned work reservation, including pre-binding
+    versions, and for a slot nobody can use because a change to it was cut
+    short or its folder is gone."""
     if (not sys.stdin.isatty() or not sys.stderr.isatty() or session_value("TWIGGLE_SESSION")
             or any(session_value(name) for name in SESSION_VARS.values())):
         raise Refused("recovery requires a separate interactive terminal outside the agent")
@@ -288,46 +291,75 @@ def recover(reg, branch, release):
     with reg.locked(read_only=True):
         if reg.root != reg.primary:
             raise Refused("run recovery from the primary checkout")
-        candidates = [(key, slot) for key, slot in reg.slots.items()
-                      if slot.get("lease") and (branch is None or slot.get("branch") == branch)]
+        candidates = [(key, slot) for key, slot in reg.slots.items() if (slot.get("lease") or slot.get("pending"))
+                      and (branch is None or branch in (slot.get("branch"), key))]
         if len(candidates) != 1:
             raise Refused("expected one reservation; inspect status and specify twiggle recover BRANCH")
         key, slot = candidates[0]
-        owner = slot.get("owner") or ""
-        host, _, suffix = owner.partition(":")
-        # Older work entries have no chat field. Only admit the original work
-        # owner format; a matching label alone is never release authorization.
-        if (slot.get("source", "work") != "work" or slot.get("agent") or slot.get("borrowed")
-                or host not in WORK_HOSTS or not re.fullmatch(r"[0-9a-f]{8}", suffix)):
+        stuck = reg.recoverable(key, slot)
+        if slot.get("pending") and not stuck:
+            raise Refused(reg.unfinished(key, slot))
+        if not (stuck or releasable(slot)):
             raise Refused("recovery is only for chat reservations created by work")
-        token = Sealed(slot["lease"])
         holds = reg.holds(key)
         unresolved = [stem for stem, state in holds.items() if state == "unresolved"]
-        if (reg.find_lease(token)[0] != key or reg.host_busy(key) or reg.held(reg.command_lock(key))
-                or len(unresolved) != len(holds)):
+        if ((not stuck and reg.find_lease(Sealed(slot["lease"]))[0] != key) or reg.host_busy(key)
+                or reg.held(reg.command_lock(key)) or len(unresolved) != len(holds)):
             raise Refused("reservation mismatch or workspace still busy")
-        print(f"Checkout: {slot['path']!a}\nBranch:   {slot['branch']!a}\nOwner:    {owner}",
+        label, answer = ("owner", slot["owner"]) if slot.get("owner") else ("ID", key)
+        print(f"Checkout: {slot['path']!a}\nBranch:   {(slot.get('branch') or '-')!a}\n{label.capitalize() + ':':<9} {answer}",
               file=sys.stderr)
+        if stuck:
+            print("State:    " + (f"interrupted {slot['pending']}" if slot.get("pending") else "folder is missing"),
+                  file=sys.stderr)
         if unresolved:
             print("Warning:  the output relay of an earlier MCP command stopped unexpectedly, so Twiggle "
                   "cannot tell whether a process it started still runs here. Check before confirming.",
                   file=sys.stderr)
     # Do not hold the registry lock across human input. Reuse only the exact
-    # token just validated, even if someone reassigns the slot while we wait.
-    print("After closing the chat and all writers, type the owner above to release (Enter cancels): ",
-          end="", file=sys.stderr, flush=True)
+    # entry just validated, even if someone reassigns the slot while we wait.
+    print(f"After closing the chat and all writers, type the {label} above to {'recover' if stuck else 'release'} "
+          "(Enter cancels): ", end="", file=sys.stderr, flush=True)
     try:
         confirmed = sys.stdin.readline().rstrip("\r\n")
     except KeyboardInterrupt:
         confirmed = ""
-    if confirmed != owner:
+    if confirmed != answer:
         raise Refused("recovery cancelled")
     if unresolved:
         with reg.locked(read_only=True):
-            if reg.find_lease(token)[0] != key:
+            if reg.slots.get(key) != slot:
                 raise Refused("reservation changed during recovery")
             reg.clear_unresolved(key)
-    return release(reg, token)
+    if not stuck:
+        return release(reg, Sealed(slot["lease"]))
+    state = recover_interrupted(reg, key, slot)
+    if state == "reserved" and releasable(slot):
+        try:
+            return release(reg, Sealed(slot["lease"]))
+        except Refused as error:
+            raise Partial(error, "the interrupted release was undone, and the reservation works again") from error
+    result = {"action": "recovered", "id": key, "branch": slot.get("branch"), "workspace": state}
+    if state == "reserved":
+        result["next"] = "The reservation works again. Its holder can continue or release it."
+    elif slot.get("borrowed"):
+        was = slot.get("original_branch") or slot.get("original_head")
+        result.update(path=slot["path"], next="Twiggle no longer manages this checkout and left it as it is."
+                                              + (f" It was at {was} before." if was else ""))
+    elif state == "kept":
+        result.update(path=slot["path"], next="Twiggle no longer manages this folder and left it as it is. Save what "
+                                              "you need from it, then remove it with git worktree remove.")
+    elif not slot.get("pending"):
+        result["next"] = "The branch is unchanged. Run git worktree prune to make Git forget the missing folder."
+    return result
+
+
+def releasable(slot):
+    """Older work entries have no chat field. Only admit the original work
+    owner format; a matching label alone is never release authorization."""
+    host, _, suffix = (slot.get("owner") or "").partition(":")
+    return bool(slot.get("source", "work") == "work" and not slot.get("agent") and not slot.get("borrowed")
+                and host in WORK_HOSTS and re.fullmatch(r"[0-9a-f]{8}", suffix))
 
 
 def locations():

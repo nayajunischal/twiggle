@@ -1,14 +1,16 @@
 """A single writer for each Git common directory; long-running tests use separate locks."""
 
+import copy
 import fcntl
 import hashlib
 import hmac
 import json
 import os
 import re
+import shlex
 import stat
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from functools import cached_property
 from pathlib import Path
 
@@ -20,6 +22,7 @@ from discovery import (
     overlaps,
     preserved,
     profile,
+    uninterrupted,
     worktrees,
 )
 
@@ -258,6 +261,7 @@ class Registry:
         if self.home.is_symlink():
             raise Refused("registry cannot be a symlink")
         self.file = self.home / "registry.json"
+        self._turns = {}  # Locks on the slots this process is moving, by ID.
 
     @cached_property
     def cacheable(self):
@@ -446,55 +450,127 @@ class Registry:
         """Caller holds the writer lock. Pending slots are exclusive, even after a crash."""
         if "displaced" in slot:
             raise Refused("unfinished workspace recovery; inspect the registry")
+        self.take_turn(key)
         pending = {**slot, "pending": operation}
+        if operation != "sync":  # Which keeps its own journal.
+            # What recovery puts back. A copy: callers go on to edit the slot itself.
+            pending["previous"] = copy.deepcopy(self.slots.get(key))
         if reclaim:
             # One journal write swaps the missing records for the new reservation.
             # Keep the originals until Git has actually created the checkout.
             pending["displaced"] = {old: self.slots.pop(old) for old in reclaim}
         self.slots[key] = pending
-        self.save()
+        try:
+            self.save()
+        except BaseException:
+            self.end_turn(key)
+            raise
         return pending
 
     def finish(self, key, pending, replacement, *, counts=None):
         """Compare and replace just our entry, preserving concurrent reservations."""
-        with self.locked():
-            if self.slots.get(key) != pending:
-                raise Refused("reservation changed during transition; inspect the checkout")
-            if replacement is None:
-                displaced = pending.get("displaced", {})
-                if displaced.keys() & self.slots.keys():
-                    raise Refused("workspace ID reused during transition")
-                self.slots.update(displaced)
-                del self.slots[key]
-            else:
-                self.slots[key] = replacement
-            for name, count in (counts or {}).items():
-                self.activity[name] = self.activity.get(name, 0) + count
-            self.save()
+        try:
+            with self.locked():
+                if self.slots.get(key) != pending:
+                    raise Refused("reservation changed during transition; inspect the checkout")
+                if replacement is None:
+                    displaced = pending.get("displaced", {})
+                    if displaced.keys() & self.slots.keys():
+                        raise Refused("workspace ID reused during transition")
+                    self.slots.update(displaced)
+                    del self.slots[key]
+                else:
+                    self.slots[key] = replacement
+                for name, count in (counts or {}).items():
+                    self.activity[name] = self.activity.get(name, 0) + count
+                self.save()
+                if not (replacement or {}).get("pending"):
+                    self.end_turn(key, unlink=True)
+        except (Refused, OSError):
+            self.end_turn(key)  # Nobody is moving this slot any more; it may need recovery.
+            raise
+
+    def turn_lock(self, key):
+        """Held by the process moving a slot. A pending slot without it was interrupted."""
+        return self.home / f"{key}.turn"
+
+    def take_turn(self, key):
+        """Caller holds the writer lock. The turn ends in `finish`, when a
+        rollback gives up, or when this process ends."""
+        turn = reserve(self.turn_lock(key))
+        if turn is None:
+            raise Refused("another Twiggle command is still changing this workspace")
+        self._turns[key] = turn
+
+    def end_turn(self, key, *, unlink=False):
+        """`unlink` needs the writer lock: then nobody can be about to take the file."""
+        turn = self._turns.pop(key, None)
+        if turn:
+            with turn, suppress(OSError):
+                if unlink:
+                    self.turn_lock(key).unlink(missing_ok=True)
+
+    def unfinished(self, key, slot):
+        """Why nobody can use a pending slot now, and the way out if there is one."""
+        if self.held(self.turn_lock(key)):
+            return "another Twiggle command is still changing this workspace"
+        if slot["pending"] == "sync":
+            return "interrupted transition; run the same twiggle sync again to recover"
+        return f"interrupted transition; {self.recovery_hint(key, slot)}"
+
+    def recoverable(self, key, slot):
+        """True if only `twiggle recover` can free this slot: its transition was
+        interrupted, or it is reserved and its folder is gone."""
+        if slot.get("pending"):
+            return slot["pending"] != "sync" and not self.held(self.turn_lock(key))
+        path = Path(slot["path"])
+        return bool(slot.get("lease") and not slot.get("borrowed")
+                    and path.parent.is_dir() and not os.path.lexists(path))
+
+    @staticmethod
+    def recovery_hint(key, slot):
+        return f"run twiggle recover {shlex.quote(slot.get('branch') or key)} in a separate terminal"
 
     @contextmanager
-    def switching(self, key, pending, previous, before):
-        """Git runs outside the writer lock. Only undo a journal if Git didn't move."""
+    def switching(self, key, pending, previous, before, undo=None):
+        """Git runs outside the writer lock. On failure, clear the journal only
+        if Git didn't move or `undo()` returns True: it put everything back."""
         try:
             yield
-        except (Refused, OSError) as error:
-            path = pending["path"]
-            after = worktrees(self.root).get(path)
-            if before == after and (before or not os.path.lexists(path)):
-                try:
-                    self.finish(key, pending, previous)
-                except (Refused, OSError) as rollback:
-                    # The journal stays pending; report both failures, not just the rollback.
-                    reason = getattr(rollback, "strerror", None) or rollback
-                    raise Refused(f"{error}; then Twiggle could not clear the transition record "
-                                  f"({reason})") from error
+        except (Refused, OSError, ValueError, KeyError, KeyboardInterrupt) as error:
+            with uninterrupted():
+                self.roll_back(key, pending, previous, before, undo, error)
             raise
+
+    def roll_back(self, key, pending, previous, before, undo, error):
+        with self.locked(read_only=True):
+            if self.slots.get(key) != pending:
+                return  # The change was saved before the failure: it stands.
+        path = pending["path"]
+        try:
+            if getattr(error, "git_running", False):
+                raise Refused("Git is still changing this workspace")
+            after = worktrees(self.root).get(path)
+            unmoved = before == after and (before or not os.path.lexists(path))
+            restored = undo() if undo else unmoved
+        except (Refused, OSError):
+            restored = False  # The first failure is the one to report.
+        if not restored:
+            self.end_turn(key)  # The journal stays pending until someone recovers it.
+            return
+        try:
+            self.finish(key, pending, previous)
+        except (Refused, OSError) as rollback:
+            # The journal stays pending; report both failures, not just the rollback.
+            reason = getattr(rollback, "strerror", None) or rollback
+            raise Refused(f"{error or 'interrupted'}; then Twiggle could not clear the transition record "
+                          f"({reason})") from error
 
     def lookup(self, token):
         for key, slot in self.slots.items():
             if token and slot.get("lease") and lease_matches(slot["lease"], token):
                 if slot.get("pending") and not self.resuming_sync(slot):
-                    raise Refused("interrupted transition; inspect the checkout manually")
+                    raise Refused(self.unfinished(key, slot))
                 return key, slot
         raise Refused("unknown or expired lease; do not use the old workspace path")
 
@@ -518,8 +594,11 @@ class Registry:
         """A directory name alone is insufficient: another tool could replace the tree."""
         path = Path(slot["path"])
         info = self.trees.get(str(path))
-        if (slot.get("pending") and not self.resuming_sync(slot)) or not info or not path.is_dir():
-            raise Refused("interrupted transition or missing worktree")
+        if slot.get("pending") and not self.resuming_sync(slot):
+            raise Refused(self.unfinished(key, slot))
+        if not info or not path.is_dir():
+            hint = f"; {self.recovery_hint(key, slot)}" if slot.get("lease") and not slot.get("borrowed") else ""
+            raise Refused(f"missing worktree{hint}")
         if info.get("locked") or info.get("prunable") or path.resolve() != path:
             raise Refused("worktree locked, prunable or moved")
         gitdir = Path(slot["gitdir"])

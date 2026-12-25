@@ -6,10 +6,13 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
+import threading
 import unicodedata
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -49,16 +52,54 @@ def git_program():
 SAFE_GIT = ("--no-optional-locks", "-c", "core.fsmonitor=false")
 
 
-def git(root, *args):
-    return os.fsdecode(git_bytes(root, *args)).removesuffix("\n")
+STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
-def git_bytes(root, *args):
+@contextmanager
+def uninterrupted():
+    """Let a rollback finish even if Ctrl-C is pressed again. Git inherits this."""
+    if threading.current_thread() is not threading.main_thread():
+        yield  # Only the main thread receives signals, or may change their handlers.
+        return
+    before = {name: signal.signal(name, signal.SIG_IGN) for name in STOPS}
+    try:
+        yield
+    finally:
+        for name, handler in before.items():
+            signal.signal(name, signal.SIG_DFL if handler is None else handler)
+
+
+def git(root, *args, index=None):
+    """`index` names a private index file, so a check can leave the checkout's own alone."""
+    return os.fsdecode(git_bytes(root, *args, index=index)).removesuffix("\n")
+
+
+def git_bytes(root, *args, index=None):
     command = [git_program(), *SAFE_GIT, "-C", str(root), *args]
-    result = subprocess.run(command, capture_output=True, check=False)
-    if result.returncode:
-        raise Refused(os.fsdecode(result.stderr).strip() or f"git {args[0]} failed")
-    return result.stdout
+    env = dict(os.environ, GIT_INDEX_FILE=index) if index else None
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) as process:
+        try:
+            stdout, stderr = process.communicate()
+        except KeyboardInterrupt as error:
+            # subprocess.run would kill Git here, but not the checkout or hook Git
+            # started, which would go on writing while the caller undoes this step.
+            with uninterrupted():
+                try:
+                    process.communicate(timeout=GIT_GRACE)
+                except subprocess.TimeoutExpired:
+                    error.git_running = True
+            raise
+        except BaseException:
+            process.kill()
+            raise
+    if process.returncode:
+        # A hook's exit status becomes Git's own, often with nothing on stderr.
+        hint = "; the repository's post-checkout hook may have failed" if args[0] in ("switch", "checkout") else ""
+        raise Refused(os.fsdecode(stderr).strip() or f"git {args[0]} exited {process.returncode}{hint}")
+    return stdout
+
+
+GIT_GRACE = 10  # Seconds an interrupted Git command gets to finish.
 
 
 MIN_GIT = (2, 36)  # The first with `git worktree list -z`.

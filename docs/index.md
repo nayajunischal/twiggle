@@ -118,11 +118,12 @@ one should build on the branch you're on, say so.
 
 ## What can go wrong today
 
-- **An interrupted reservation can use up a folder for good.** If `work` or
-  `release` is killed partway through, or a `post-checkout` hook fails, Twiggle
-  marks that folder for inspection. No command clears the mark yet. Your
-  commits are safe in Git, but the pool has one less folder; the default is
-  eight.
+- **An interrupted command can leave a folder for you to check.** Twiggle
+  undoes a `work` or `release` that fails or that you stop with Ctrl-C. If it
+  was killed outright, or a Git hook left files behind, the folder stays out of
+  the pool until you run
+  [`twiggle recover`](cli.md#interrupted-commands) in a terminal. It never
+  deletes a file it can't trace to a commit.
 - **Your `.env` isn't copied in.** A new folder has only the files Git tracks.
   If the project needs a local `.env` to run, add one yourself.
 - **It isn't a sandbox.** The agent still has your account, network access and

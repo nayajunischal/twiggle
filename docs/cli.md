@@ -271,7 +271,7 @@ cannot be tracked this way.
 | `align show` / `align set NAME...` / `align remove` | Inspect, replace or remove the clone's [Python alignment](#python-alignment). Independent of chat routing. |
 | `work HOST BRANCH [--parallel] [--compact] [--explain] [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, at the [default branch](#starting-commit) unless you pass `--base`. `--parallel` permits independent tasks in one identified chat and implies `--compact`. No host launch, fetch or dependency install. |
 | `current [BRANCH \| --all]` | Read-only lookup in the original chat. Returns a private chat handle in `lease`, plus `id`, `path`, `branch`, `base` and `running`. `--all` returns `session_available` and a `reservations` list. |
-| `recover [BRANCH]` | Operator-only fallback to release a clean, abandoned chat workspace. Requires a separate interactive terminal, `lsof` and confirmation of the displayed owner. Specify the exact branch if several reservations exist. |
+| `recover [BRANCH \| ID]` | Operator-only fallback to release a clean, abandoned chat workspace, or to free one left behind by an [interrupted command](#interrupted-commands). Requires a separate interactive terminal, `lsof` and confirmation of the displayed owner. Specify the exact branch or ID if several reservations exist. |
 
 `work` is for an already open conversation. It generates an owner label
 and refuses linked worktrees and inherited `TWIGGLE_SESSION` values. A
@@ -322,8 +322,8 @@ an existing reservation to be checked or released.
 `recover` releases through the normal checks and **never prints the lease**.
 It only works from the primary checkout, outside agent sessions, with
 interactive input and stderr. Enter cancels. It refuses borrowed checkouts,
-launcher sessions, busy commands, pending operations and newly recorded
-manual acquisitions. Legacy reservations have no command marker; only the
+launcher sessions, busy commands and newly recorded manual acquisitions,
+unless the workspace was [interrupted](#interrupted-commands). Legacy reservations have no command marker; only the
 old `HOST:xxxxxxxx` owner format is eligible. Verify ownership yourself.
 See [lost chat receipt](use-cases.md#lost-chat-receipt).
 
@@ -347,6 +347,36 @@ these branches exists, `work` refuses and asks for `--base`.
 
 `plan` and `preflight` use the same commit. `acquire`, `start` and `prewarm`
 [fetch first](#workspace-lifecycle).
+
+### Interrupted commands
+
+If a `post-checkout` hook fails, or you stop a command with Ctrl-C, `work`,
+`acquire`, `release`, `prewarm` and `gc` put things back as they were. `SIGTERM`
+and `SIGHUP` do the same. A new folder and its unused branch are deleted, a
+reused folder returns to its previous commit, and a reservation being released
+stays valid, so you can try again. Twiggle deletes only files that Git wrote
+from a commit. If a hook created or changed a file, the folder stays as it is.
+
+That folder can't be used until you free it. The same applies if the command
+was killed with `SIGKILL`, which it can't react to. `twiggle status` shows the
+workspace as `review`, and `twiggle doctor` names the command to run in a
+separate terminal at the primary checkout:
+
+```sh
+twiggle recover task/example
+```
+
+It first refuses if a process still uses the folder. Then `workspace` in its
+result says what happened:
+
+| `workspace` | Meaning |
+| --- | --- |
+| `available` | The folder is back in the pool. |
+| `removed` | The folder is gone, and so is its unused branch. If you deleted the folder of a reserved task yourself, its branch is kept. |
+| `reserved` | An interrupted release was undone. The holder can continue, or release it again. A reservation made by `work` is released right away. |
+| `kept` | The folder holds something Twiggle can't account for. It stays where it is, with its branch, as an ordinary Git worktree outside the pool. Save what you need, then use `git worktree remove`. |
+
+An interrupted `sync` has its own recovery: run the same `twiggle sync` again.
 
 ## Identifiers and output
 
@@ -947,7 +977,7 @@ then cannot clear the release in progress (for example, the disk stays
 full), the error names that failure too. If Git may already have switched
 the checkout, or the release record could not be cleared, the error says not
 to retry yet: the workspace stays marked as in transition until a person
-inspects it.
+inspects it and runs [`twiggle recover`](#interrupted-commands).
 
 Only individually Git-ignored regular files at approved paths are
 eligible. Links, foreign-owned files and cross-filesystem moves are
