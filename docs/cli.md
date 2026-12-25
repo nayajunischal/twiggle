@@ -5,7 +5,7 @@ repository, or run the bundled [Python entry point](../skills/twiggle/scripts/tw
 directly. `-C` precedes the command and defaults to the current directory.
 Use `twiggle --help` for all commands and `twiggle COMMAND --help` for
 individual options. The guide, `demo` and `setup` work outside a Git checkout.
-Use Git 2.35+, Python 3.9+, macOS or Linux.
+Use Git 2.36+, Python 3.9+, macOS or Linux.
 
 ## Child environment
 
@@ -173,7 +173,7 @@ codex mcp add twiggle -- twiggle --restricted-env mcp
 
 | Tool | Behavior |
 | --- | --- |
-| `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`) through the same path as `work`. Starts from local `HEAD` by default. Returns a `receipt`, plus `branch`, `path`, `id` and `base`. |
+| `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`) through the same path as `work`, with the same [starting commit](#starting-commit). Returns a `receipt`, plus `branch`, `path`, `id`, `base` and `base_ref`. |
 | `twiggle_check` | Verify a reservation by `receipt`. |
 | `twiggle_run` | Run arbitrary code in the workspace. The command is an argv array and can itself invoke a shell. The server sets the [child environment](#child-environment). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. If a process it started is still running afterwards, for example one that left the group, the result has `output_incomplete` and a `warning`, and the workspace stays busy until that process exits (see below). |
 | `twiggle_release` | Return a clean, idle workspace by `receipt`. Refusals leave it reserved. |
@@ -269,9 +269,9 @@ cannot be tracked this way.
 | `setup --permissions` | Opt in to [Claude Code allow rules](agent-launchers.md#claude-code-permissions) for the read-only check and lease commands, so a chat doesn't stop at each prompt. Other settings are kept, and the rules it added are recorded under `~/.local/state/twiggle`. Never allows `run`, `recover`, `gc`, `setup` or `enable`. |
 | `enable` / `disable` | Set `twiggle.enabled` in local Git config for this clone and its worktrees. Returns `enabled`, `scope` and `root`. Existing reservations survive. |
 | `align show` / `align set NAME...` / `align remove` | Inspect, replace or remove the clone's [Python alignment](#python-alignment). Independent of chat routing. |
-| `work HOST BRANCH [--parallel] [--compact] [--explain] [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, starting at **local HEAD** by default. `--parallel` permits independent tasks in one identified chat and implies `--compact`. No host launch, fetch or dependency install. |
+| `work HOST BRANCH [--parallel] [--compact] [--explain] [--base REF] [--task TEXT] [--cold \| --needs PARTS \| --fresh]` | Reserve from an enabled, unleased primary checkout, at the [default branch](#starting-commit) unless you pass `--base`. `--parallel` permits independent tasks in one identified chat and implies `--compact`. No host launch, fetch or dependency install. |
 | `current [BRANCH \| --all]` | Read-only lookup in the original chat. Returns a private chat handle in `lease`, plus `id`, `path`, `branch`, `base` and `running`. `--all` returns `session_available` and a `reservations` list. |
-| `recover [BRANCH]` | Operator-only fallback to release a clean, abandoned chat workspace. Requires a separate interactive terminal, `lsof` and confirmation of the displayed owner. Specify the exact branch if several reservations exist. |
+| `recover [BRANCH \| ID]` | Operator-only fallback to release a clean, abandoned chat workspace, or to free one left behind by an [interrupted command](#interrupted-commands). Requires a separate interactive terminal, `lsof` and confirmation of the displayed owner. Specify the exact branch or ID if several reservations exist. |
 
 `work` is for an already open conversation. It generates an owner label
 and refuses linked worktrees and inherited `TWIGGLE_SESSION` values. A
@@ -322,10 +322,61 @@ an existing reservation to be checked or released.
 `recover` releases through the normal checks and **never prints the lease**.
 It only works from the primary checkout, outside agent sessions, with
 interactive input and stderr. Enter cancels. It refuses borrowed checkouts,
-launcher sessions, busy commands, pending operations and newly recorded
-manual acquisitions. Legacy reservations have no command marker; only the
+launcher sessions, busy commands and newly recorded manual acquisitions,
+unless the workspace was [interrupted](#interrupted-commands). Legacy reservations have no command marker; only the
 old `HOST:xxxxxxxx` owner format is eligible. Verify ownership yourself.
 See [lost chat receipt](use-cases.md#lost-chat-receipt).
+
+### Starting commit
+
+`work` and the MCP server start a task from the default branch, even if the
+primary checkout is on another branch. That keeps your unfinished commits out
+of an unrelated task. To build on them, pass `--base HEAD`.
+
+They only read local refs and never fetch. The default branch is the one
+`origin/HEAD` names, else `main`, else `master`. If your local copy is behind
+the last fetched `origin` copy, the task starts from the `origin` copy. If your
+local copy has commits of its own, it starts from the local one. If none of
+these branches exists, `work` refuses and asks for `--base`.
+
+| Receipt field | Meaning |
+| --- | --- |
+| `base` | The full commit ID the task starts from. |
+| `base_ref` | Where that commit came from: `main`, `origin/main`, or what you passed to `--base`. |
+| `base_note` | Only when the default was used and your checkout has commits it doesn't include. Says how many, and how to include them. |
+
+`plan` and `preflight` use the same commit. `acquire`, `start` and `prewarm`
+[fetch first](#workspace-lifecycle).
+
+### Interrupted commands
+
+If a `post-checkout` hook fails, or you stop a command with Ctrl-C, `work`,
+`acquire`, `release`, `prewarm` and `gc` put things back as they were. `SIGTERM`
+and `SIGHUP` do the same. A new folder and its unused branch are deleted, a
+reused folder returns to its previous commit, and a reservation being released
+stays valid, so you can try again. Twiggle deletes only files that Git wrote
+from a commit. If a hook created or changed a file, the folder stays as it is.
+
+That folder can't be used until you free it. The same applies if the command
+was killed with `SIGKILL`, which it can't react to. `twiggle status` shows the
+workspace as `review`, and `twiggle doctor` names the command to run in a
+separate terminal at the primary checkout:
+
+```sh
+twiggle recover task/example
+```
+
+It first refuses if a process still uses the folder. Then `workspace` in its
+result says what happened:
+
+| `workspace` | Meaning |
+| --- | --- |
+| `available` | The folder is back in the pool. |
+| `removed` | The folder is gone, and so is its unused branch. If you deleted the folder of a reserved task yourself, its branch is kept. |
+| `reserved` | An interrupted release was undone. The holder can continue, or release it again. A reservation made by `work` is released right away. |
+| `kept` | The folder holds something Twiggle can't account for. It stays where it is, with its branch, as an ordinary Git worktree outside the pool. Save what you need, then use `git worktree remove`. |
+
+An interrupted `sync` has its own recovery: run the same `twiggle sync` again.
 
 ## Identifiers and output
 
@@ -452,7 +503,7 @@ live limit to two, and `prewarm --count` is capped by the pool limit.
 | --- | --- |
 | `demo` | Human-readable, offline tutorial. Creates and disposes of a temporary Git repo and Python environment. |
 | `inspect` | Worktrees, current checkout's setup profile, predicted npm slots and actual `deps` request counts, plus disk pressure. |
-| `plan TEXT [--base REF]` | Preview the `tier`, `cold` preference and `needs` list for a local commit (default `HEAD`). |
+| `plan TEXT [--base REF]` | Preview the `tier`, `cold` preference and `needs` list for a local commit ([default branch](#starting-commit) unless given). |
 | `preflight [TEXT] [--base REF \| --lease LEASE] [--level LEVEL] [--needs PARTS \| --cold \| --fresh] [--live] [--services LIST] [--shared LIST] [--isolated] [--routes NAME] [--explain] [--json]` | Estimate setup, workspace selection and live blockers. See [environment preflight](#environment-preflight). |
 | `status [--json] [--port PORT] [--disk]` | Owners, worktrees, processes, listeners, usage, permits, queue, pressure, service reservations and reuse counters. |
 | `doctor [--json]` | Readable prerequisite summary, detected project types, scoped installs and issues. `--json` returns the full profile, registry and executable paths; missing executables are `null`. `bytecode_cache` is the private folder holding Twiggle's compiled modules, or `null` when it is unusable (writable by others, or not writable and searchable by its owner) and each command compiles afresh. |
@@ -535,8 +586,8 @@ twiggle preflight --needs python:services/api --json
 twiggle preflight --lease "$session" --live
 ```
 
-The first two commands estimate a **new** reservation at a local commit,
-default `HEAD`. Match the task hint or selectors you will use for `work`.
+The first two commands estimate a **new** reservation at the
+[commit `work` would use](#starting-commit). Match the task hint or selectors you will use for `work`.
 The third checks the **actual** reserved branch, including changed setup
 inputs. Use the original chat for a chat-bound receipt. No fetch, install,
 reservation, Docker query or registry update is needed. Other writers may
@@ -926,7 +977,7 @@ then cannot clear the release in progress (for example, the disk stays
 full), the error names that failure too. If Git may already have switched
 the checkout, or the release record could not be cleared, the error says not
 to retry yet: the workspace stays marked as in transition until a person
-inspects it.
+inspects it and runs [`twiggle recover`](#interrupted-commands).
 
 Only individually Git-ignored regular files at approved paths are
 eligible. Links, foreign-owned files and cross-filesystem moves are

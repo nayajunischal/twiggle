@@ -6,10 +6,13 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
+import threading
 import unicodedata
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -49,16 +52,66 @@ def git_program():
 SAFE_GIT = ("--no-optional-locks", "-c", "core.fsmonitor=false")
 
 
-def git(root, *args):
-    return os.fsdecode(git_bytes(root, *args)).removesuffix("\n")
+STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
-def git_bytes(root, *args):
+@contextmanager
+def uninterrupted():
+    """Let a rollback finish even if Ctrl-C is pressed again. Git inherits this."""
+    if threading.current_thread() is not threading.main_thread():
+        yield  # Only the main thread receives signals, or may change their handlers.
+        return
+    before = {name: signal.signal(name, signal.SIG_IGN) for name in STOPS}
+    try:
+        yield
+    finally:
+        for name, handler in before.items():
+            signal.signal(name, signal.SIG_DFL if handler is None else handler)
+
+
+def git(root, *args, index=None):
+    """`index` names a private index file, so a check can leave the checkout's own alone."""
+    return os.fsdecode(git_bytes(root, *args, index=index)).removesuffix("\n")
+
+
+def git_bytes(root, *args, index=None):
     command = [git_program(), *SAFE_GIT, "-C", str(root), *args]
-    result = subprocess.run(command, capture_output=True, check=False)
-    if result.returncode:
-        raise Refused(os.fsdecode(result.stderr).strip() or f"git {args[0]} failed")
-    return result.stdout
+    env = dict(os.environ, GIT_INDEX_FILE=index) if index else None
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env) as process:
+        try:
+            stdout, stderr = process.communicate()
+        except KeyboardInterrupt as error:
+            # subprocess.run would kill Git here, but not the checkout or hook Git
+            # started, which would go on writing while the caller undoes this step.
+            with uninterrupted():
+                try:
+                    process.communicate(timeout=GIT_GRACE)
+                except subprocess.TimeoutExpired:
+                    error.git_running = True
+            raise
+        except BaseException:
+            process.kill()
+            raise
+    if process.returncode:
+        # A hook's exit status becomes Git's own, often with nothing on stderr.
+        hint = "; the repository's post-checkout hook may have failed" if args[0] in ("switch", "checkout") else ""
+        raise Refused(os.fsdecode(stderr).strip() or f"git {args[0]} exited {process.returncode}{hint}")
+    return stdout
+
+
+GIT_GRACE = 10  # Seconds an interrupted Git command gets to finish.
+
+
+MIN_GIT = (2, 36)  # The first with `git worktree list -z`.
+
+
+def outdated_git(root):
+    """The installed version if it is too old for Twiggle, else None."""
+    try:
+        found = re.match(r"git version ((\d+)\.(\d+)\S*)", git(root, "--version"))
+    except Refused:
+        return None  # The caller has a better error to report.
+    return found[1] if found and (int(found[2]), int(found[3])) < MIN_GIT else None
 
 
 def worktrees(root):
@@ -71,6 +124,10 @@ def worktrees(root):
             break
         except Refused as error:
             if attempt == 2 or not re.search(r"/worktrees/[^/]+/locked'?: No such file or directory$", str(error)):
+                # Every command lists worktrees, so this is where an old Git shows up.
+                if version := outdated_git(root):
+                    raise Refused(f"Twiggle needs Git {'.'.join(map(str, MIN_GIT))} or newer, but found {version}. "
+                                  "Update Git, then try again.") from error
                 raise
     result = {}
     for block in listing.split("\0\0"):
@@ -82,6 +139,47 @@ def worktrees(root):
             info[key] = value or True
         result[info["worktree"]] = info
     return result
+
+
+def default_branch(root):
+    """(commit, name) of the default branch, read from local refs without a fetch.
+
+    Takes the newer of the local branch and origin's copy as of the last
+    fetch. If they diverged, keeps the local one, whose commits may exist
+    nowhere else."""
+    def read(names):
+        rows = git(root, "for-each-ref", "--format=%(refname) %(objectname) %(symref)", "refs/remotes/origin/HEAD",
+                   *(f"refs/{where}/{name}" for name in names for where in ("heads", "remotes/origin")))
+        return {ref: (commit, target) for ref, commit, target in (row.split(" ") for row in rows.split("\n") if row)}
+
+    names = ("main", "master")
+    refs = read(names)
+    target = refs.get("refs/remotes/origin/HEAD", ("", ""))[1]
+    if target.startswith("refs/remotes/origin/"):
+        names = (target.removeprefix("refs/remotes/origin/"),)
+        refs = read(names)
+    for name in names:
+        local, remote = (refs.get(f"refs/{where}/{name}", (None,))[0] for where in ("heads", "remotes/origin"))
+        behind = local and remote and local != remote and not git(root, "rev-list", "--max-count=1", f"{remote}..{local}")
+        if local and not behind:
+            return local, name
+        if remote:
+            return remote, "origin/" + name
+    raise Refused("cannot tell which branch is the default; choose one with --base, "
+                  "for example --base HEAD to start from the current branch")
+
+
+def left_out(root, base):
+    """A note about commits on the current checkout that `base` lacks, or None."""
+    try:
+        count = int(git(root, "rev-list", "--count", f"{base}..HEAD"))
+    except Refused:
+        return None  # HEAD has no commit yet.
+    if not count:
+        return None
+    name = git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    return (f"{count} commit{'s' if count > 1 else ''} on {'the current checkout' if name == 'HEAD' else name} "
+            f"{'are' if count > 1 else 'is'} not included; use --base HEAD to start from there")
 
 
 def preserved(path, head, prewarmed=False):

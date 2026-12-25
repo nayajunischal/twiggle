@@ -3,18 +3,32 @@
 Release keeps the order that protects a task's work: check the checkout,
 preserve what may be kept (approved sensitive files, build outputs),
 switch back, and only then free the slot. A failure after something was
-preserved raises outcome.Partial, naming it first."""
+preserved raises outcome.Partial, naming it first.
+
+An acquire, prewarm or release that stops halfway is undone here, by the
+process that started it or later by `twiggle recover`. Undoing deletes only
+what Git wrote from a commit; anything else stays where it is."""
 
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 import agents
 import processes
-from discovery import Refused, git, validate_checkout, verify_switch
+from discovery import (
+    OPERATIONS,
+    Refused,
+    git,
+    git_bytes,
+    uninterrupted,
+    validate_checkout,
+    verify_switch,
+    worktrees,
+)
 from outcome import Partial
 from policy import pool_limit, pressure, retirement
 
@@ -74,26 +88,34 @@ def _release(reg, token):
     kept = {"backups": [], "archived": None}
     try:
         info = check_and_preserve(reg, key, slot, kept)
-    except (Refused, OSError) as error:
+    except (Refused, OSError, KeyboardInterrupt) as error:
         try:
-            reg.finish(key, pending, slot)
+            with uninterrupted():
+                reg.finish(key, pending, slot)
         except (Refused, OSError) as rollback:
             # Keep the first failure and everything already preserved: a
             # failed rollback must never be the only thing reported.
-            raise Partial(error, preserved(kept), STILL_PENDING, retryable=False,
-                          then=f"Twiggle could not clear the release in progress ({reason(rollback)})") from error
+            stopped(error, kept, f"{STILL_PENDING} Then {reg.recovery_hint(key, slot)}.", retryable=False,
+                    then=f"Twiggle could not clear the release in progress ({reason(rollback)})")
         if preserved(kept):
-            raise Partial(error, preserved(kept), "Check twiggle sensitive list before retrying.") from error
+            stopped(error, kept, "Check twiggle sensitive list before retrying.")
         raise
     try:
         switch_back(reg, key, pending, slot, info)
         return finish_release(reg, key, pending, slot, info, kept)
-    except (Refused, OSError) as error:
+    except (Refused, OSError, KeyboardInterrupt) as error:
         if in_transition(reg, key, pending):
-            raise Partial(error, preserved(kept), INSPECT_FIRST, retryable=False) from error
+            stopped(error, kept, f"{INSPECT_FIRST} Then {reg.recovery_hint(key, slot)}.", retryable=False)
         if preserved(kept):
-            raise Partial(error, preserved(kept), "Retry twiggle release LEASE once the cause is fixed.") from error
+            stopped(error, kept, "Retry twiggle release LEASE once the cause is fixed.")
         raise
+
+
+def stopped(error, kept, remedy, **details):
+    """Report a release cut short by a failure or by Ctrl-C."""
+    if isinstance(error, KeyboardInterrupt):
+        raise KeyboardInterrupt(str(Partial("the release did not finish", preserved(kept), remedy, **details))) from error
+    raise Partial(error, preserved(kept), remedy, **details) from error
 
 
 def preserved(kept):
@@ -167,15 +189,189 @@ def switch_back(reg, key, pending, slot, info):
     """Return the checkout to its original branch or commit."""
     path = Path(slot["path"])
     original = slot.get("original_branch")
-    with reg.switching(key, pending, slot, info):
+    with reg.switching(key, pending, slot, info, undo=None if original else lambda: reattach(reg, slot)):
         if original:
-            git(path, "switch", "--no-overwrite-ignore", "--no-guess",
+            git(path, "switch", "--quiet", "--no-overwrite-ignore", "--no-guess",
                 original.removeprefix("refs/heads/"))
         else:
-            git(path, "switch", "--no-overwrite-ignore", "--detach",
+            git(path, "switch", "--quiet", "--no-overwrite-ignore", "--detach",
                 slot.get("original_head", info["HEAD"]))
         verify_switch(path, slot.get("original_head", info["HEAD"]),
                       original.removeprefix("refs/heads/") if original else None)
+
+
+def reattach(reg, slot):
+    """Undo the switch of an unfinished release. Only HEAD moved, from the task
+    branch to its commit, so point it back and leave every file alone."""
+    path, ref = slot["path"], "refs/heads/" + slot["branch"]
+    trees = worktrees(reg.root)
+    info = trees.get(path)
+    if info and info.get("branch") == ref:
+        return True
+    if (not info or not info.get("detached") or any(tree.get("branch") == ref for tree in trees.values())
+            or resolve(reg.root, ref) != info["HEAD"]):
+        return False
+    git(path, "symbolic-ref", "-m", "twiggle: undo release", "HEAD", ref)
+    return True
+
+
+# The hook that made a switch fail must not make undoing it fail too.
+NO_HOOKS = ("-c", "core.hooksPath=/dev/null")
+
+
+def undo(reg, key, pending, previous):
+    """Put back what an unfinished acquire or prewarm changed. True once the
+    folder and branch are as they were; False if that can't be done without
+    touching something Git didn't write from a commit."""
+    path, base = Path(pending["path"]), pending["base"]
+    ref = "refs/heads/" + pending["branch"] if pending.get("branch") else None
+    info = worktrees(reg.root).get(str(path))
+    if pending.get("borrowed") or (info and info.get("branch") not in (None, ref)):
+        return False
+    if not (restore_slot(reg, key, previous, info, base) if previous else discard(reg, key, path, info, base)):
+        return False
+    if ref:
+        drop_unused(reg, ref, base)
+    return True
+
+
+def restore_slot(reg, key, previous, info, base):
+    """Return a reused slot to the commit it was released at. It was clean and
+    idle when the switch began."""
+    path, head = Path(previous["path"]), previous["head"]
+    if not info or info["HEAD"] not in (head, base):
+        return False
+    reg.refresh_trees()
+    reg.identify(key, previous)
+    if any((Path(previous["gitdir"]) / name).exists() for name in OPERATIONS):
+        return False
+    unmoved = info.get("detached") and info["HEAD"] == head
+    if unmoved and base != head:
+        # Git moves HEAD last, so the files may be a mix of both commits.
+        found = mismatches(path, head)
+        if not from_checkout(path, base, found):
+            return False
+        for name in (name for name, state in found.items() if state == "?"):
+            (path / name).unlink()
+            for folder in list(Path(name).parents)[:-1]:
+                if any((path / folder).iterdir()):
+                    break
+                (path / folder).rmdir()
+        git(path, *NO_HOOKS, "switch", "--quiet", "--discard-changes", "--detach", head)
+    elif not unmoved:
+        validate_checkout(path, info, pooled=True)
+        git(path, *NO_HOOKS, "switch", "--quiet", "--no-overwrite-ignore", "--detach", head)
+    verify_switch(path, head)
+    return True
+
+
+def discard(reg, key, path, info, base):
+    """Remove a worktree this transition created, unless it holds anything else."""
+    if path != reg.pool_folder() / key or path.is_symlink():
+        return False
+    if os.path.lexists(path):
+        if not info or not os.path.lexists(path / ".git"):
+            path.rmdir()  # Git stopped before it wrote anything here. Fails unless empty.
+        elif not only_from_git(reg, key, path, info, base):
+            return False
+    if info:
+        # A half-made worktree can still carry Git's own lock, hence twice.
+        git(reg.root, "worktree", "remove", "--force", "--force", str(path))
+    return not os.path.lexists(path)
+
+
+def only_from_git(reg, key, path, info, base):
+    """True if Git wrote every file here from `base`.
+
+    Nobody was given this path, so other files come from a checkout hook. Git
+    saves the index before it runs one: without an index the checkout was cut
+    short, no hook ran, and missing or half-written files are Git's own."""
+    gitdir = Path(git(path, "rev-parse", "--absolute-git-dir"))
+    if os.listdir(path) == [".git"] and not info["HEAD"].strip("0"):
+        return True  # Git was still registering this folder.
+    cut_short = not (gitdir / "index").exists()
+    if (info["HEAD"] != base or gitdir != reg.home.parent / "worktrees" / key
+            or any((gitdir / name).exists() for name in OPERATIONS)):
+        return False
+    found = mismatches(path, base, "--ignored=matching")
+    return from_checkout(path, base, found) if cut_short else not found
+
+
+def mismatches(path, commit, *flags):
+    """{file: "M", "D", "?" and so on} for everything in path that differs from
+    `commit`. Uses a private index, because the checkout's own may be missing or
+    half updated."""
+    with tempfile.TemporaryDirectory(prefix="twiggle-undo-") as folder:
+        index = os.path.join(folder, "index")
+        git(path, "read-tree", commit, index=index)
+        rows = git(path, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all",
+                   "--ignore-submodules=none", *flags, index=index).split("\0")
+    # The first column compares that index with HEAD, which says nothing about the files.
+    return {row[3:]: row[1] for row in rows if row and row[1] != " "}
+
+
+def from_checkout(path, base, found):
+    """True if an unfinished checkout of `base` explains every file in `found`:
+    it is missing, matches `base`, or is the start of what Git was writing."""
+    ours = mismatches(path, base, "--ignored=matching") if found else {}
+    return all(state == "D" or name not in ours or ours[name] == "M" and half_written(path, base, name)
+               for name, state in found.items())
+
+
+def half_written(path, base, name):
+    file = path / name
+    return (file.is_file() and not file.is_symlink()
+            and git_bytes(path, "cat-file", "--filters", f"{base}:{name}").startswith(file.read_bytes()))
+
+
+def drop_unused(reg, ref, base):
+    """Delete a new task branch that never got a commit, so its name can be used
+    again. `acquire` checked that no branch had this name when it started."""
+    if any(tree.get("branch") == ref for tree in worktrees(reg.root).values()):
+        return
+    try:
+        git(reg.root, "update-ref", "-d", ref, base)  # Only while it still points at base.
+    except Refused:
+        pass  # Never created, or it has moved and is no longer ours.
+
+
+def recover_interrupted(reg, key, slot):
+    """Clear a transition whose process is gone, or a reservation whose folder
+    is. The caller has a person's confirmation. Returns what became of it:
+
+    - "reserved": an unfinished release; the reservation is back;
+    - "available": the slot is back in the pool;
+    - "removed": the folder is gone and so is its record;
+    - "kept": files Twiggle can't account for. They stay in place as an
+      ordinary Git worktree, which Twiggle no longer manages."""
+    path, operation = Path(slot["path"]), slot.get("pending")
+    with reg.locked():
+        if reg.slots.get(key) != slot:
+            raise Refused("workspace changed during recovery; check twiggle status")
+        reg.take_turn(key)
+    # Git, or a hook it started, can outlive the Twiggle process that was killed.
+    if operation and path.is_dir() and open_files(path):
+        reg.end_turn(key)
+        raise Refused("a process still uses this workspace, or open files could not be checked; "
+                      "close it, then try again")
+    if operation and not slot.get("borrowed"):
+        # Nothing is running here, so a lock Git left behind can only be stale.
+        (reg.home.parent / "worktrees" / key / "index.lock").unlink(missing_ok=True)
+    # Entries saved by an older version don't carry `previous`. For a release
+    # or removal it is the entry itself; otherwise nothing proves what was there.
+    previous = slot.get("previous", {k: v for k, v in slot.items() if k not in ("pending", "displaced")})
+    state, replacement = None, None
+    try:
+        if operation == "release" and not slot.get("borrowed") and reattach(reg, slot):
+            state, replacement = "reserved", previous
+        elif operation == "remove" and path.is_dir() and untouched(reg, key, previous):
+            state, replacement = "available", previous
+        elif operation in ("acquire", "prewarm") and "previous" in slot and undo(reg, key, slot, previous):
+            state, replacement = "available" if previous else "removed", previous
+    except (Refused, OSError):
+        pass  # Not provable: leave the files to a person.
+    reg.finish(key, slot, replacement)
+    return state or ("kept" if os.path.lexists(path) else "removed")
 
 
 def finish_release(reg, key, pending, slot, info, kept):
@@ -228,12 +424,22 @@ def agent_release(reg, token):
     automatic_release(reg, token, "the agent session ended successfully")
 
 
+def open_files(path):
+    """True if a process uses anything below path, or if that can't be told."""
+    if not shutil.which("lsof"):
+        raise Refused("cannot check for open files: install lsof")
+    probe = subprocess.run(["lsof", "-nP", "-t", "+D", str(path)], capture_output=True, check=False)
+    return bool(probe.returncode != 1 or probe.stdout or probe.stderr)
+
+
 def remove(reg, key, automatic=False):
     with reg.locked():
         if key not in reg.slots:
             raise Refused("unknown pool ID")
         slot = reg.slots[key]
-        if slot.get("lease") or slot.get("borrowed") or slot.get("pending"):
+        if slot.get("pending"):
+            raise Refused(reg.unfinished(key, slot))
+        if slot.get("lease") or slot.get("borrowed"):
             raise Refused("reserved or borrowed checkout")
         if automatic and key not in retirement(reg.slots, pressure(reg.root), pool_limit(reg.root)):
             raise Refused("retention changed")
@@ -242,23 +448,28 @@ def remove(reg, key, automatic=False):
         path = idle(reg, key, slot, removing=True)
         if Path.cwd().is_relative_to(path) or reg.root == path:
             raise Refused("run cleanup from outside the selected workspace")
-        if not shutil.which("lsof"):
-            raise Refused("cannot check for open files: install lsof")
-        probe = subprocess.run(["lsof", "-nP", "-t", "+D", str(path)], capture_output=True, check=False)
-        if probe.returncode != 1 or probe.stdout or probe.stderr:
+        if open_files(path):
             raise Refused("open files or uncertain process ownership; skipping removal")
         # lsof can be slow. Recheck the checkout and dependency stamp after the walk.
         reg.refresh_trees()
         idle(reg, key, slot, removing=True)
-    except (Refused, OSError):
-        reg.finish(key, pending, slot)
+    except (Refused, OSError, KeyboardInterrupt):
+        with uninterrupted():
+            reg.finish(key, pending, slot)
         raise
-    with reg.switching(key, pending, slot, reg.trees[str(path)]):
+    with reg.switching(key, pending, slot, reg.trees[str(path)], undo=lambda: untouched(reg, key, slot)):
         git(reg.root, "worktree", "remove", str(path))
     reg.finish(key, pending, None)
     reg.command_lock(key).unlink(missing_ok=True)
     reg.host_lock(key).unlink(missing_ok=True)
     return {"action": "removed", "id": key, "path": str(path)}
+
+
+def untouched(reg, key, slot):
+    """True if an unfinished removal hadn't deleted anything yet."""
+    reg.refresh_trees()
+    idle(reg, key, slot)
+    return True
 
 
 def collect(reg, plan, limit=None):

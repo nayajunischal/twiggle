@@ -79,7 +79,7 @@ flowchart TD
     current -->|Yes| check
     current -->|No| review["Stop. Operator can recover after writers close"]
     existing -->|Dedicated host checkout| host["Keep the host's lifecycle"]
-    existing -->|New task on primary| work["work: reserve from committed HEAD"]
+    existing -->|New task on primary| work["work: reserve from the default branch"]
     work --> check
     check -->|Valid and accessible| task["Use task path for reads, edits and tests"]
     check -->|Blocked or stale| stop["Stop and report the blocker"]
@@ -121,6 +121,11 @@ lock, drops the lock before prompting, then passes the **original token**
 to normal release. Concurrent reassignment therefore invalidates the
 confirmation. No public report contains the binding or private handle.
 
+A slot being changed has a `KEY.turn` lock, taken under the registry lock
+and held by that process until the change is saved or undone. The kernel
+drops it if the process dies, so a pending slot without a holder was
+interrupted. Only then does `recover` accept it.
+
 ## Resource model
 
 | Resource | Identity and lifetime | What can be reused? |
@@ -156,7 +161,7 @@ flowchart TD
 
 ## Code map
 
-All runtime modules ship inside [the skill's scripts directory](../skills/twiggle/scripts/).
+All runtime modules ship inside [the skill's scripts directory](../skills/twiggle/scripts).
 The root [shell launcher](../twiggle) delegates to Python.
 
 | Module | Responsibility |
@@ -338,10 +343,18 @@ sequenceDiagram
    Dirty or uncertain idle candidates are skipped.
    `--no-overwrite-ignore` protects ignored files during branch switches.
    Reopen the registry and replace only the expected pending entry.
-5. If Git fails before moving the checkout, restore prior bookkeeping when
-   the before/after inventory agrees. A changed checkout or interrupted
-   operation remains blocked for review. Never assume a failed command left
-   an empty directory.
+5. If Git fails or the command is interrupted, wait up to 10 s for Git to exit, then
+   undo the change. The pending entry holds the slot's `previous` record. A
+   new worktree is deleted only if every file in it matches the base commit
+   under a private index. If Git was stopped mid-checkout, missing files and
+   files that are the start of Git's own output also count. A reused slot
+   returns to its previous commit under the same rule. The new branch is
+   deleted only while it still points to the base commit. An unfinished
+   release only needs `HEAD` pointed back at the task branch. Anything else
+   stays blocked. Never assume a failed command left an empty directory.
+   `recover` runs the same steps later, once `lsof` finds no process in the
+   folder. If they can't prove what the files are, it drops the registry
+   entry and leaves the folder and branch alone.
 
 When allocation would otherwise fail at capacity, Twiggle checks for
 missing, released workspaces under the writer lock. The exact child of
@@ -377,7 +390,12 @@ stateDiagram-v2
     Available --> Pending: acquire or prewarm
     Pending --> Available: prewarm succeeds
     Pending --> Reserved: acquisition succeeds
-    Pending --> Review: changed or interrupted
+    Pending --> Available: undone, reused slot
+    Pending --> Removed: undone, new slot
+    Pending --> Review: changed or killed
+    Review --> Available: recover
+    Review --> Reserved: recover a release
+    Review --> Removed: recover, folder deleted or left as a plain worktree
     Reserved --> Attached: launch or resume
     Attached --> Reserved: terminal exits, task paused
     Attached --> External: desktop launcher returns
@@ -385,9 +403,9 @@ stateDiagram-v2
     External --> Reserved: confirm closed
     Interrupted --> Reserved: confirm closed
     Reserved --> Releasing: clean, no running command
-    Releasing --> Reserved: unknown ignored file or other refusal before switch
+    Releasing --> Reserved: refused, failed or interrupted
     Releasing --> Available: detach and invalidate lease
-    Releasing --> Review: unexpected Git state
+    Releasing --> Review: unexpected Git state or killed
     Available --> Removed: verified retirement
     Removed --> [*]
 ```

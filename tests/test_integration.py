@@ -203,10 +203,10 @@ Read-only questions need no workspace. Never enable a clone on the user's behalf
         self.assertEqual(self.cli("check", handoff["lease"])["branch"], "borrowed")
         self.cli("release", handoff["lease"])
 
-    def test_chat_uses_local_head_and_does_not_nest_or_claim_other_worktrees(self):
+    def test_chat_uses_the_default_branch_and_does_not_nest_or_claim_other_worktrees(self):
+        base = self.git("rev-parse", "main")
         self.git("switch", "-qc", "feature")
         self.git("commit", "--allow-empty", "-qm", "feature starting point")
-        base = self.git("rev-parse", "HEAD")
         (self.repo / "README").write_text("unfinished developer notes")
         self.cli("work", "claude", "task/one", error="off for this clone")
         self.assertTrue(self.cli("enable")["enabled"])

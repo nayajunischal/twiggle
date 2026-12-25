@@ -290,9 +290,9 @@ class DependencySync(RepoCase):
                 self.assertEqual(child.stdout.readline(), b"verifying\n")
                 self.assertEqual(sync_verify.python_packages(root), fixture.UPDATED)
                 self.assertIn("another command", self.sync(task, failure=True)["reason"])
-                self.cli("release", token, error="interrupted transition")
+                self.cli("release", token, error="still changing this workspace")
                 self.cli("run", "--level", "test", "--needs", "python", token, "--", "true",
-                         error="interrupted transition")
+                         error="still changing this workspace")
             finally:
                 child.kill()
                 child.wait(timeout=10)

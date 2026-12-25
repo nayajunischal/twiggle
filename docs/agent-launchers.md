@@ -18,8 +18,9 @@ for ordinary requests.
 For an independent edit from the primary checkout, the **agent** checks
 `twiggle current` first. If no reservation exists for the new task it calls
 `twiggle work HOST task/receipt-total --compact`, checks the private lease and
-works at the returned path. `work` uses the current **committed** `HEAD`
-unless a different local base is requested. Shell `cd` doesn't move the
+works at the returned path. `work` starts from the default branch, not from
+the branch you're on. If the task builds on your current branch, say so, and
+the agent passes `--base HEAD`. Only committed work is included. Shell `cd` doesn't move the
 editor or the next tool. The agent must use the new directory for each
 read, edit and test. Watch the owner, branch and path in `twiggle ui`.
 
@@ -91,10 +92,11 @@ own lifecycle.
 
 The coordinating chat owns all three reservations. It can start with
 `twiggle current --all` and use the following commands from the primary
-checkout, replacing `SHA` with one pinned commit and `claude` with its host:
+checkout, replacing `claude` with its host and `SHA` with the `base` from the
+first receipt, so all three start from the same commit:
 
 ```sh
-twiggle work claude task/one --parallel --base SHA
+twiggle work claude task/one --parallel
 twiggle work claude task/two --parallel --base SHA
 twiggle work claude task/three --parallel --base SHA
 ```
@@ -123,7 +125,7 @@ work in progress. `setup` honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
 source folder available.
 
 For manual discovery without installing a personal rule, copy or link
-the whole [skill directory](../skills/twiggle/) into your client's skill
+the whole [skill directory](../skills/twiggle) into your client's skill
 search path, including `scripts/`. From Twiggle's root, choose the
 destination appropriate to your client:
 
@@ -162,7 +164,7 @@ use `start` instead. The following steps apply to these launcher sessions.
 
 ## 1. Check the project
 
-Install Git 2.35+, Python 3.9+ and the host you intend to use. Run the
+Install Git 2.36+, Python 3.9+ and the host you intend to use. Run the
 examples from Twiggle's repository. Replace `repo` with a trusted local
 checkout containing a commit on `main`. Try the [Finch tutorial](use-cases.md)
 if you want an isolated checkout first.
@@ -341,7 +343,7 @@ succeeds. Desktop and interactive sessions still need explicit release.
 | Setup fails after reservation | Keep the printed handle. Inspect `check` and the setup inputs. Fix setup in the same lease before `resume`. |
 | `attached` just after a client exits | A helper may still hold the inherited launcher lock. Wait for it to exit and check again. |
 | No verified conversation | Check `agent.events` and host trust. Reopen the workspace with `resume HANDLE --hooks` to establish a new association. |
-| Wrong branch, missing marker or `review` | Stop editing. Verify Git registration and preserve the files before manual recovery. `pause --closed` cannot repair Git state. |
+| Wrong branch, missing marker or `review` | Stop editing. If `twiggle doctor` names the workspace, a command was interrupted: [recover it](cli.md#interrupted-commands). Otherwise verify Git registration and preserve the files before manual recovery. `pause --closed` cannot repair Git state. |
 | Lost terminal | `status` shows the owner and path, not the ticket. The local owner can match `agent.ticket` in private `registry.json` to the known branch after confirming session ownership. Never paste the registry into chat. |
 | `orphaned`, `stopping` or `unattended` live command | Check the [preview recovery steps](use-cases.md#who-is-listening-on-port-4310). The guardian monitors the live CLI, independently of the host launcher. |
 | Release blocked by a TCP listener | Check `status --json` for the directory, port and control status. Never infer process ownership from the lease alone. |

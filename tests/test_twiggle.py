@@ -173,7 +173,7 @@ class Workspaces(RepoCase):
         blocked = next(row for row in self.cli("inspect")["worktrees"] if row["kind"] == "pool")
         self.assertEqual(blocked["state"], "review")
         self.assertNotEqual(self.acquire("next")["path"], blocked["path"])
-        self.cli("gc", "--remove", blocked["id"], error="reserved")
+        self.cli("gc", "--remove", blocked["id"], error="twiggle recover interrupted")
         self.assertEqual((Path(blocked["path"]) / "unexpected.txt").read_text(), "keep\n")
 
     def test_source_only_task_leaves_the_warm_slot_available(self):
@@ -231,7 +231,7 @@ class Workspaces(RepoCase):
             with patch.object(discovery, "git", side_effect=error) as call:
                 with self.assertRaises(discovery.Refused):
                     discovery.worktrees(self.repo)
-                self.assertEqual(call.call_count, attempts)
+                self.assertEqual(sum("worktree" in entry.args for entry in call.call_args_list), attempts)
 
     def test_empty_peer_commondir_retries_only_before_local_writes(self):
         shim = self.repo.parent / "git"
@@ -262,7 +262,11 @@ exec "$REAL_GIT" "$@"
             branch = "preserved" if partial == "branch" else "path-created"
             self.cli("acquire", branch, "--owner", "test", error="commondir")
             self.assertEqual(attempts.read_text().splitlines(), ["add"])
-        self.assertEqual(self.git("rev-parse", "preserved"), self.git("rev-parse", "main"))
+        # Not replayed, but undone: neither the branch nor the slot is lost.
+        self.assertEqual(self.git("branch", "--list", "preserved", "path-created"), "")
+        del self.env["PARTIAL"]
+        self.acquire("preserved")
+        self.assertEqual(self.cli("status", "--json")["pool"], 2)
 
     def checkout_gate(self):
         hook = self.repo / ".git/hooks/post-checkout"
@@ -697,7 +701,8 @@ exec "$REAL_GIT" "$@"
                 self.assertTrue(select.select([ready], [], [], 10)[0])
                 self.cli("prewarm", error="another prewarm")
                 waiting = next(s for s in self.cli("inspect")["worktrees"] if s["state"] == "review")
-                self.cli("gc", "--remove", waiting["id"], error="reserved")
+                self.assertIn("still changing", waiting["reason"])
+                self.cli("gc", "--remove", waiting["id"], error="still changing")
                 new = self.acquire("concurrent")
                 self.assertNotIn(new["id"], {waiting["id"], current["id"]})
             finally:
