@@ -153,6 +153,26 @@ class PythonReuse(RepoCase):
         self.assertEqual(task["id"], first["id"])
         self.assertEqual(self.cli("check", task["lease"])["matching_components"], [])
 
+    def test_another_project_using_the_same_uv_cache_is_not_a_change(self):
+        cached = self.repo.parent / "cached.py"
+        cached.write_text("shared = 1\n")
+        (self.repo / "setup_env.py").write_text(
+            "import glob, os, sys, venv\n"
+            "venv.EnvBuilder(symlinks=True).create('.venv')\n"
+            "os.link(sys.argv[1], glob.glob('.venv/lib/python*/site-packages')[0] + '/shared.py')\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "setup script")
+        first = self.cli("work", "claude", "prepare", "--needs", "python", "--compact")
+        self.cli("run", "--prepare-part", "python", first["lease"], "--", sys.executable, "setup_env.py", str(cached))
+        self.cli("release", first["lease"])
+        os.link(cached, self.repo.parent / "installed elsewhere.py")  # Moves the shared file's change time.
+        task = self.cli("work", "claude", "next", "--needs", "python", "--compact")
+        self.assertEqual(task["id"], first["id"])
+        self.assertEqual(self.cli("check", task["lease"])["matching_components"], ["python"])
+        self.cli("release", task["lease"])
+        cached.write_text("shared = 2\n")  # A real edit still counts, whichever link it came through.
+        self.assertNotEqual(self.cli("work", "claude", "edited", "--needs", "python", "--compact")["id"], first["id"])
+
     def test_an_intact_mark_from_before_contents_stamps_never_counts_until_adopted(self):
         first = self.prepare()
         data = json.loads(self.registry.read_bytes())

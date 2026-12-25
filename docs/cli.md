@@ -1159,7 +1159,8 @@ change. A workspace whose dependencies changed during a lease is skipped as
 A `.venv` recorded by `run --prepare-part python` is checked the same way
 before reuse: every name, link target, inode, size and change time in it.
 Only Python's own bytecode caches (`__pycache__`) may change, since any run
-writes them. A workspace whose environment changed is skipped as
+writes them. Files hard-linked from uv's shared cache are compared by size and
+modification time, because another project's install can move their change time. A workspace whose environment changed is skipped as
 `checkout needs review`; delete its `.venv` to make it reusable, then set it
 up again. An environment recorded by an older version has no such record:
 it never counts as prepared until it is set up again or verified with

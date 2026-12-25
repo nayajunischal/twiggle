@@ -93,7 +93,11 @@ def tree_stamp(directory):
     reused one can be compared with what setup left. Change times cannot be
     set back. Python's own bytecode caches (`__pycache__`), which any run may
     write, are left out, and so are folder times, which only such caches
-    change once every entry is counted."""
+    change once every entry is counted.
+
+    uv can hard-link files from a shared cache, and installing the same package
+    in another project moves the change time of every such file. Those are held
+    to their size and modification time, which an ordinary edit still moves."""
     if directory.is_symlink() or not directory.is_dir():
         raise Refused("expected a real Python environment folder")
     stamp = hashlib.sha256()
@@ -110,7 +114,8 @@ def tree_stamp(directory):
                     walk(entry.path)
                     stamp.update(b"\0")
                     continue
-                identity = (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+                changed = None if info.st_nlink > 1 else info.st_ctime_ns
+                identity = (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, changed)
                 stamp.update(repr(identity).encode() + b"\0")
                 if entry.is_symlink():
                     stamp.update(os.fsencode(os.readlink(entry.path)) + b"\0")
