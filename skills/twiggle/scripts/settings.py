@@ -68,7 +68,7 @@ def edit(screen, keys, reg):
         if too_small:
             frame.put(0, 0, "Enlarge to 42 × 16 or Esc to cancel")
         else:
-            frame.header(mascots.REPAIR, "Workspace settings", reg.primary.name,
+            frame.header(mascots.SPRIG, "Workspace settings", reg.primary.name,
                          f"{reserved}/{len(pool)} slots reserved")
             y = frame.body
             value_x, range_x = frame.width // 2, frame.width - 9

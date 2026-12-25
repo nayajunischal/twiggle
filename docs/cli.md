@@ -57,8 +57,9 @@ you can try the demo or check your agent setup.
 
 ![Inline keyboard picker with worktree counts on a light background](welcome.png)
 
-The picker uses the terminal's own foreground color for text and the weasel.
-It hides the weasel when the terminal is short or the project name or counts need the space.
+Sprig the sloth sleeps in a pocket beside the project name. The picker uses
+the terminal's foreground color for text and artwork. It hides Sprig when
+the terminal is short or the project name or counts need the space.
 The `›` marks the selection even with `NO_COLOR=1`. [Dark terminal example](welcome-dark.png).
 
 `twiggle --brief` prints the overview and exits immediately. In a project,
@@ -116,12 +117,15 @@ new shell. Agent setup is independent.
 Worktrees. Outside Git it opens the menu. Use a UTF-8 terminal at least 46
 columns by 17 rows with Python's standard `curses` module.
 
-![Worktrees showing branches, owners, live capacity and the selected protected primary checkout](worktrees.png)
+![Worktrees showing two running commands, their branches and owners, and the sloth crew](worktrees.png)
 
-[Sprig](../skills/twiggle/assets/twiggle.svg) [curls up](mascots/snooze.svg)
-when you select an `available` workspace, [runs](mascots/dash.svg) in
-`twiggle cd`, wears a [hard hat](mascots/repair.svg) in Settings and Doctor,
-and [peeks over the edge](mascots/peek.svg) in Agents. The artwork uses
+In Worktrees and Activity, Sprig works at a laptop when a command is
+running. The crew appears when commands run in multiple workspaces.
+Selecting an `available` workspace shows Pocket Sprig. Press **Enter** to
+see the workspace details and [Sprig peeking out of a box](mascots/sloth-peek.png).
+Sprig celebrates only after the dashboard demo succeeds.
+
+Read the **State** column for each workspace's status. The artwork uses
 Unicode Braille characters and needs no terminal graphics support.
 
 | Key | Action |
@@ -380,7 +384,7 @@ commands**. Open `twiggle settings` or press **s** in `twiggle ui`. Use
 **↑ / ↓** to choose a limit and **← / →** to adjust it. **Enter** saves
 and **Esc** cancels.
 
-![Workspace settings with Sprig in a tilted hard hat beside a wrench](settings.png)
+![Workspace settings with Sprig the sloth beside the workspace and live command limits](settings.png)
 
 You can also start from a preset and fine-tune it:
 

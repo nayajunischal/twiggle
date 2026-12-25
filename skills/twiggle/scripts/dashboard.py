@@ -18,10 +18,10 @@ from welcome import cells, clean
 
 MENU = (
     ("Worktrees", "Branches, agents and previews", mascots.SPRIG),
-    ("Activity", "CPU, memory, ports and queues", mascots.DASH),
-    ("Doctor", "Check this project's setup", mascots.REPAIR),
-    ("Agents", "Connect your everyday chats", mascots.PEEK),
-    ("Demo", "Try two tasks in a temporary repo", mascots.DASH),
+    ("Activity", "CPU, memory, ports and queues", mascots.POCKET),
+    ("Doctor", "Check this project's setup", mascots.SPRIG),
+    ("Agents", "Connect your everyday chats", mascots.POCKET),
+    ("Demo", "Try two tasks in a temporary repo", mascots.SPRIG),
 )
 HOSTS = {"claude": "Claude Code", "codex": "Codex CLI", "codex-app": "Codex App", "opencode": "OpenCode"}
 ERRORS = (Refused, OSError, ValueError, KeyError)
@@ -59,6 +59,17 @@ def state(row, report):
         if any(item["id"] == row["id"] for item in report["queue"]):
             return "queued"
     return row.get("agent", {}).get("state", row["state"])
+
+
+def overview_pose(report):
+    """Use the current sample, excluding queued commands and idle reservations."""
+    active = 0
+    for row in report["worktrees"]:
+        if row["state"] == "running" and state(row, report) in ("running", "live", "attached"):
+            active += 1
+            if active == 2:
+                return mascots.CREW
+    return mascots.ON_IT if active else mascots.SPRIG
 
 
 def details(row, report):
@@ -273,15 +284,19 @@ class Dashboard(Frame):
         else:
             idle = self.page == 1 and self.report and self.selected_row()["state"] == "available"
             title, subtitle, pose = (MENU[self.page - 1] if self.page <= len(MENU)
-                                     else ("Commands", "Twiggle command guide", mascots.PEEK))
+                                     else ("Commands", "Twiggle command guide", mascots.SPRIG))
+            if self.page in (1, 2) and self.report:
+                pose = overview_pose(self.report)
+            elif self.page == 5 and self.lines and not self.error:
+                # Only a completed demonstrate() publishes its output to this page.
+                pose, subtitle = mascots.ALL_DONE, "Demo completed successfully"
             if self.page == 1 and self.report:
                 r = self.report
                 title = "Workspace details" if self.detail else "Worktrees"
-                if idle:
-                    pose = mascots.SNOOZE
-                    title = "Idle workspace"
-                elif self.selected_row()["state"] == "running":
-                    pose = mascots.DASH
+                if self.detail:
+                    pose = mascots.PEEK
+                elif idle:
+                    pose, title = mascots.POCKET, "Idle workspace"
                 subtitle = f"Pool {r['pool']}/{r['pool_limit']}  Live {r['live']}/{r['live_limit']}"
                 if self.width >= 76:
                     subtitle += f"  ·  {r['available']} idle  {len(r['queue'])} queued"
