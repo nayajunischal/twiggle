@@ -75,7 +75,7 @@ This is the historical baseline before [dependency matching](#dependency-matchin
 
 ## Reproduce
 
-Use Git 2.35+, Python 3.13, uv, Node 22.12+, npm and a local Docker engine
+Use Git 2.36+, Python 3.13, uv, Node 22.12+, npm and a local Docker engine
 with Compose. `--resources` also requires Linux cgroup v2 inside Docker.
 From the Twiggle root:
 

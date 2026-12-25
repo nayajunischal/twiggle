@@ -162,7 +162,7 @@ use `start` instead. The following steps apply to these launcher sessions.
 
 ## 1. Check the project
 
-Install Git 2.35+, Python 3.9+ and the host you intend to use. Run the
+Install Git 2.36+, Python 3.9+ and the host you intend to use. Run the
 examples from Twiggle's repository. Replace `repo` with a trusted local
 checkout containing a commit on `main`. Try the [Finch tutorial](use-cases.md)
 if you want an isolated checkout first.

@@ -6,7 +6,7 @@ stays open.
 
 ## 1. Install and try the demo
 
-On macOS or Linux, you'll need Git 2.35+, `python3` 3.9+ with `venv`, and
+On macOS or Linux, you'll need Git 2.36+, `python3` 3.9+ with `venv`, and
 `lsof`. For a fresh source install, run these commands in a terminal.
 If you already have Twiggle, skip to `twiggle --version`.
 

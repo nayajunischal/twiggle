@@ -68,7 +68,7 @@ also checks automatic cleanup of PostgreSQL and Redis data.
 
 ## Reproduce
 
-Use Git 2.35+, Python 3.9+, Node 22.13+, npm, `lsof`, `ps` and `du`.
+Use Git 2.36+, Python 3.9+, Node 22.13+, npm, `lsof`, `ps` and `du`.
 From the Twiggle root:
 
 ```sh

@@ -61,6 +61,18 @@ def git_bytes(root, *args):
     return result.stdout
 
 
+MIN_GIT = (2, 36)  # The first with `git worktree list -z`.
+
+
+def outdated_git(root):
+    """The installed version if it is too old for Twiggle, else None."""
+    try:
+        found = re.match(r"git version ((\d+)\.(\d+)\S*)", git(root, "--version"))
+    except Refused:
+        return None  # The caller has a better error to report.
+    return found[1] if found and (int(found[2]), int(found[3])) < MIN_GIT else None
+
+
 def worktrees(root):
     """Use -z throughout: Git paths can contain spaces, quotes and newlines."""
     # Git 2.39 can see a registering peer's temporary 'locked' marker and
@@ -71,6 +83,10 @@ def worktrees(root):
             break
         except Refused as error:
             if attempt == 2 or not re.search(r"/worktrees/[^/]+/locked'?: No such file or directory$", str(error)):
+                # Every command lists worktrees, so this is where an old Git shows up.
+                if version := outdated_git(root):
+                    raise Refused(f"Twiggle needs Git {'.'.join(map(str, MIN_GIT))} or newer, but found {version}. "
+                                  "Update Git, then try again.") from error
                 raise
     result = {}
     for block in listing.split("\0\0"):

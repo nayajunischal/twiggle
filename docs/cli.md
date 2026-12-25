@@ -5,7 +5,7 @@ repository, or run the bundled [Python entry point](../skills/twiggle/scripts/tw
 directly. `-C` precedes the command and defaults to the current directory.
 Use `twiggle --help` for all commands and `twiggle COMMAND --help` for
 individual options. The guide, `demo` and `setup` work outside a Git checkout.
-Use Git 2.35+, Python 3.9+, macOS or Linux.
+Use Git 2.36+, Python 3.9+, macOS or Linux.
 
 ## Child environment
 

@@ -15,7 +15,7 @@ for approved variables. Keep this consistent across setup, tests and previews.
 Never pass secrets in arguments, print the environment or assume this limits
 filesystem, credential helper, network or Docker access.
 
-Requires macOS or Linux, Git 2.35+ and Python 3.9+. Listener checks and
+Requires macOS or Linux, Git 2.36+ and Python 3.9+. Listener checks and
 slot removal use `lsof`; resource samples use `ps` and `du`. Shared
 services require a local Docker engine.
 

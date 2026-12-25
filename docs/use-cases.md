@@ -27,7 +27,7 @@ and release the clean workspace. Review or merge the saved branch as usual.
 
 ## Tutorial: two tasks, one prepared workspace
 
-Use a clone of Twiggle with Git 2.35+, Python 3.9+, Node.js 22.13+ and npm.
+Use a clone of Twiggle with Git 2.36+, Python 3.9+, Node.js 22.13+ and npm.
 Run the shell blocks in this section in order from the Twiggle root. The
 first npm install may download packages. No agent account is needed.
 For a fully offline Python example, run `./twiggle demo` instead.

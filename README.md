@@ -39,7 +39,7 @@ Once setup passes, open a **new chat** in the same project and
 
 ## Install it yourself
 
-You'll need macOS or Linux, Git 2.35+ and Python 3.9+ available as
+You'll need macOS or Linux, Git 2.36+ and Python 3.9+ available as
 `python3`. Install `lsof` for listener checks and worktree removal. The demo
 uses Python's `venv` module. Twiggle has no third-party Python runtime
 dependencies and needs no background service.

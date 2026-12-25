@@ -791,7 +791,7 @@ an unprepared slot is available.
 
 ## Reproduce
 
-From the repository root, with Git 2.35+, Python 3.9+, Node.js 22.13+ and npm:
+From the repository root, with Git 2.36+, Python 3.9+, Node.js 22.13+ and npm:
 
 ```sh
 python3 benchmarks/fullstack.py --resources --prewarm --json finch-results.json

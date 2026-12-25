@@ -231,7 +231,7 @@ class Workspaces(RepoCase):
             with patch.object(discovery, "git", side_effect=error) as call:
                 with self.assertRaises(discovery.Refused):
                     discovery.worktrees(self.repo)
-                self.assertEqual(call.call_count, attempts)
+                self.assertEqual(sum("worktree" in entry.args for entry in call.call_args_list), attempts)
 
     def test_empty_peer_commondir_retries_only_before_local_writes(self):
         shim = self.repo.parent / "git"
