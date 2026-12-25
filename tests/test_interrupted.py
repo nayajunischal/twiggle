@@ -107,7 +107,8 @@ class Interrupted(RepoCase):
 
     def test_a_failing_hook_costs_no_slot_or_branch(self):
         self.hook(FAIL)
-        for number in range(8):  # More than the whole pool.
+        self.git("config", "twiggle.poolLimit", "2")
+        for number in range(3):  # More than the whole pool.
             self.cli("work", "claude", f"task/{number}", "--cold", error="Nothing was reserved.")
         self.assertEqual(self.slots(), {})
         self.assertEqual(self.git("branch", "--format=%(refname:short)"), "main")

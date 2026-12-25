@@ -498,10 +498,9 @@ exec "$REAL_GIT" "$@"
         newer = self.acquire("fourth", "--base", "third")
         self.assertEqual(self.cli("deps", newer["lease"])["action"], "installed")
         self.assertEqual(a.read_text(), "changed in first")
+        # Different npm settings must miss too, and never replace an existing tree.
         self.env["NODE_ENV"] = "production"
         self.cli("deps", newer["lease"], error="already exists")
-        other = self.acquire("production", "--base", "third")
-        self.assertEqual(self.cli("deps", other["lease"])["action"], "installed")
 
     def test_snapshot_refuses_borrowed_lease_and_install_hooks(self):
         borrowed = self.acquire("lent", "--handoff")

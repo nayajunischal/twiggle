@@ -114,7 +114,8 @@ class Alignment(RepoCase):
         for name in ("PYENV_VERSION", "PYTHONUNKNOWN", "UV_PYTHON", "VIRTUAL_ENV"):
             previous = self.env.copy()
             self.env[name] = "private-difference"
-            self.assertEqual(self.preview("--lease", lease)["decision"], "review")
+            if name == "PYTHONUNKNOWN":  # test_python_env previews the others.
+                self.assertEqual(self.preview("--lease", lease)["decision"], "review")
             self.cli(*test, error="verify required components")
             self.env = previous
         self.cli("release", lease)
