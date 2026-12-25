@@ -17,7 +17,7 @@ Allocating those resources separately is the main design decision.
 | --- | --- |
 | How do I install Twiggle and try my first task? | [Keep an unfinished edit while an agent works](quickstart.md) |
 | What's new in the beta? | [Twiggle 0.1.0b1 release notes and upgrade steps](releases/0.1.0b1.md) |
-| Can I see two independent tasks reuse a directory? | [Finch Coffee tutorial](use-cases.md#tutorial-two-tasks-one-prepared-workspace) or `./twiggle demo` |
+| Can I see two independent tasks reuse a directory? | [Finch Coffee tutorial](use-cases.md#tutorial-two-tasks-one-prepared-workspace) or `twiggle demo` |
 | How do I use my usual coding chat? | [Enable a project](agent-launchers.md#use-an-existing-chat), [ask two agents](use-cases.md#ask-two-agents-to-build-features) and [watch the terminal](cli.md#interactive-terminal) |
 | What if the chat lost its lease? | [Find the original receipt or recover a closed workspace](use-cases.md#lost-chat-receipt) |
 | Why do two chats disagree about Python reuse? | [Compare the environments](use-cases.md#codex-sees-a-match-but-claude-reports-python-or-pyenv-changes) and [review clone-local alignment](cli.md#python-alignment) |
@@ -97,12 +97,12 @@ every participating writer following the lease protocol.
 | 9.7. Five-writer comparison | Passed on `2d81657` | [Guarded trial and control](pilot.md#guarded-comparison-and-source-only-control): 23.620 s active with fresh Git, 12.146 s with Twiggle. Git won the source-only comparison. [Raw trials](../benchmarks/pilot-guarded-five-macos.json). |
 | 9.8. Development day | Passed on `aac7a5d` | [Eight hours](pilot.md#eight-hour-result): 49 waves, 294/294 branch tips verified, eight slots returned. [Final samples](../benchmarks/pilot-day-macos.json) and [acceptance criteria](pilot.md#repeatable-endurance-check). |
 | Locked dependency refresh | Implemented and tested | [Root sync](dependency-refresh.md) for npm, pnpm, Yarn, uv and Poetry. [Public lockfile replays](../benchmarks/README.md#replay-public-lockfile-updates) cover uv and npm. |
-| 10. Distribution | Beta preparation | [Local release checks](releases/0.1.0b1-audit.md) covered packaging, installation and rollback. [Hosted checks and publication](releasing.md) remain pending. |
+| 10. Distribution | Beta published | [0.1.0b1](https://pypi.org/project/twiggle/0.1.0b1/) went to PyPI on 25 December 2026 through the [release workflow](releasing.md). [Earlier local checks](releases/0.1.0b1-audit.md) covered packaging, installation and rollback. |
 
 ### Remaining validation
 
 - [Resume the private pilot](pilot.md#resume-a-paused-pilot) with read-only
-  ownership and readiness checks before Phase 10 distribution. Verify
+  ownership and readiness checks. Verify
   cross-client reuse and independent shutdown in the approved local workflow.
 - Confirm effective PostgreSQL, Redis and worker routing in a separately
   approved live pilot. A successful settings check alone cannot prove data separation.
