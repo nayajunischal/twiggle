@@ -2,7 +2,9 @@
 
 import fcntl
 import io
+import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -130,7 +132,7 @@ class Fixture(RepoCase):
             suite = unittest.TestSuite(map(case, names))
             return [[t.id() for t in shard.select(suite, i, count)] for i in range(1, count + 1)]
 
-        for count in (3, 4):
+        for count in (3, 4, 6):
             groups = plan(ids, count)
             self.assertCountEqual([name for group in groups for name in group], ids)
             self.assertEqual(list(map(set, groups)), list(map(set, plan(reversed(ids), count))))
@@ -179,9 +181,46 @@ class Fixture(unittest.TestCase):
         self.assertIn("Ran 1 test", result.stdout)
         self.assertIn("deliberate shard failure", result.stdout)
 
+    def test_ranges_run_in_parallel_and_together_cover_each_test_once(self):
+        repo = self.repository("ranges", steps=("tests",))
+        # Tests a and b share a range, as do c and d: each waits for its partner.
+        (repo / "tests/test_fixture.py").write_text('''import time, unittest
+from pathlib import Path
+
+class Fixture(unittest.TestCase):
+    def meet(self, partner):
+        Path(self._testMethodName).open("x").close()
+        deadline = time.monotonic() + 5
+        while not Path(partner).exists():
+            self.assertLess(time.monotonic(), deadline, "shards did not overlap")
+            time.sleep(0.01)
+
+    def test_a(self): self.meet("test_b")
+    def test_b(self): self.meet("test_a")
+    def test_c(self): self.meet("test_d")
+    def test_d(self): self.meet("test_c")
+''')
+        for shards, expected in (("1-2/4", "ab"), ("3-4/4", "abcd")):
+            result = self.check(repo, "--shard", shards)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("running 2 of 4 test shards", result.stdout)
+            # Files are created exclusively, so a test that ran twice would fail.
+            self.assertEqual(sorted(p.name for p in repo.glob("test_?")), [f"test_{c}" for c in expected])
+
+    def test_ci_machines_together_run_every_macos_shard(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        plans = [json.loads(plan) for plan in re.findall(r"'(\[[^']*\])'", workflow)]
+        self.assertEqual(len(plans), 2, "expected one plan for pull requests and one for main")
+        for plan in plans:
+            ranges = [tuple(map(int, re.fullmatch(r"(\d+)-(\d+)/(\d+)", part).groups())) for part in plan]
+            covered = [i for first, last, _ in ranges for i in range(first, last + 1)]
+            self.assertEqual({count for *_, count in ranges}, {len(covered)}, plan)
+            self.assertEqual(covered, list(range(1, len(covered) + 1)), plan)
+
     def test_invalid_empty_and_broken_shards_cannot_pass(self):
         repo = self.repository("invalid", steps=("tests",))
         for args in (("--jobs", "0"), ("--shard", "2/1"), ("--shard", "bad"),
+                     ("--shard", "2-1/4"), ("--shard", "0-2/4"), ("--shard", "3-5/4"), ("--shard", "1-/4"),
                      ("--jobs", "2", "--shard", "1/2")):
             with self.subTest(args=args):
                 self.assertEqual(self.check(repo, *args).returncode, 2)

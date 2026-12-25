@@ -10,6 +10,7 @@ See [release checks](docs/releasing.md) and the [security policy](SECURITY.md).
 ./check                      # whitespace, Ruff, unit tests, offline demo, install rehearsal
 ./check --jobs 4             # split the tests across four processes
 ./check --shard 2/4          # reproduce just the second of four test shards
+./check --shard 1-3/6        # run the first three of six shards in parallel
 ./check --python python3.9   # also run the unit tests under the oldest supported Python
 ./check --skip demo,install  # skip named steps while iterating
 ./check --install-hook       # run ./check before every git push
@@ -23,10 +24,11 @@ every Ruff version checks the same rules. Fix findings rather than adding
 `noqa` comments or per-file ignores. Run the suite on macOS too before merging changes to
 process, lock or file handling.
 
-CI runs four test processes on Linux and three on macOS. Pull requests
-use macOS 26 on Intel. Pushes to `main` and release checks run the same
-suite on Apple Silicon. When updating uv, verify the pinned checksums for
-Linux x86-64 and both macOS architectures.
+CI runs four test processes on Linux and three on each macOS machine. Pull
+requests split the macOS tests across two Intel machines, and the
+`source (macOS)` check passes only if both do. Pushes to `main` and release
+checks run the same suite on one Apple Silicon machine. When updating uv,
+verify the pinned checksums for Linux x86-64 and both macOS architectures.
 
 Each process discovers the same suite and gets a private state
 directory. [The shard planner](tests/shard.py) assigns longer tests first,
