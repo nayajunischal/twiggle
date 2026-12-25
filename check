@@ -5,6 +5,7 @@
     ./check --python python3.9   also run the unit tests under another interpreter (repeatable)
     ./check --jobs 4             run four parallel test shards
     ./check --shard 2/4          reproduce just the second shard
+    ./check --shard 1-3/6        run the first three of six shards in parallel
     ./check --skip tests,demo    skip named steps
     ./check --install-hook       run ./check before every git push
 
@@ -14,6 +15,7 @@ installed, unless --strict is given.
 
 import argparse
 import os
+import re
 import shlex
 import shutil
 import stat
@@ -151,9 +153,9 @@ def tests(pythons, jobs, shard):
                 ok = run([python, "-m", "unittest", "discover", "-s", "tests"],
                          env={**ENV, "XDG_STATE_HOME": state}) and ok
             continue
-        indices, count = ([shard[0]], shard[1]) if shard else (range(1, jobs + 1), jobs)
+        indices, count = shard or (range(1, jobs + 1), jobs)
         print(f"{python}: running {len(indices)} of {count} test shards", flush=True)
-        with tempfile.TemporaryDirectory() as shared, ThreadPoolExecutor(max_workers=jobs) as pool:
+        with tempfile.TemporaryDirectory() as shared, ThreadPoolExecutor(max_workers=len(indices)) as pool:
             gate = [Path(shared) / "listeners"] if sys.platform == "darwin" and len(indices) > 1 else []
             workers = {pool.submit(run_shard, python, i, count, gate): i for i in indices}
             for worker in as_completed(workers):
@@ -236,7 +238,7 @@ def main():
                         help="also run the unit tests with this interpreter")
     parallel = parser.add_mutually_exclusive_group()
     parallel.add_argument("--jobs", type=int, default=1, metavar="N", help="parallel test processes (1–16)")
-    parallel.add_argument("--shard", metavar="I/N", help="run only test shard I of N, numbered from 1")
+    parallel.add_argument("--shard", metavar="I/N", help="run only test shard I of N, numbered from 1, or a range such as 1-3/6")
     parser.add_argument("--skip", default="", metavar="STEPS", help=f"comma-separated, from: {', '.join(STEPS)}")
     parser.add_argument("--strict", action="store_true", help="fail instead of skipping lint without Ruff")
     parser.add_argument("--install-hook", action="store_true", help="run ./check before every git push")
@@ -244,13 +246,13 @@ def main():
     if not 1 <= args.jobs <= 16:
         parser.error("--jobs must be between 1 and 16")
     if args.shard is not None:
-        try:
-            index, count = map(int, args.shard.split("/"))
-        except ValueError:
-            parser.error("use --shard I/N, for example --shard 2/4")
-        if not 1 <= index <= count <= 16:
-            parser.error("--shard requires 1 <= I <= N <= 16")
-        args.shard = index, count
+        match = re.fullmatch(r"([0-9]+)(?:-([0-9]+))?/([0-9]+)", args.shard)
+        if not match:
+            parser.error("use --shard I/N, for example --shard 2/4, or a range such as --shard 1-3/6")
+        first, last, count = int(match[1]), int(match[2] or match[1]), int(match[3])
+        if not 1 <= first <= last <= count <= 16:
+            parser.error("--shard requires 1 <= I <= N <= 16, and a range must go up")
+        args.shard = range(first, last + 1), count
     if args.install_hook:
         return install_hook()
     skip = {name for name in args.skip.split(",") if name}
