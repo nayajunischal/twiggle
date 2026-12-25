@@ -45,7 +45,7 @@ twiggle enable
 ### 1. Reserve a folder for the bug fix
 
 ```sh
-twiggle work claude task/login --base main --compact
+twiggle work claude task/login --compact
 ```
 
 Twiggle prints a receipt. IDs are different each time, and paths are shortened
@@ -58,6 +58,7 @@ here:
   "branch": "task/login",
   "path": "…/.twiggle-77218be4597e/ad716157c6b4723d",
   "base": "6051ff1ede578f22bf4ae512d829ad72689e1bb5",
+  "base_ref": "main",
   "action": "created"
 }
 ```
@@ -65,9 +66,9 @@ here:
 The `lease` is the key to that folder: you need it to run commands through
 Twiggle or give the folder back.
 
-> **Keep `--base main`.** Without it, `twiggle work` starts from the commit
-> you're on. On a feature branch, that puts your unfinished commits in the bug
-> fix's history, and later in its pull request.
+`base_ref` shows that the task starts from `main`, even though you're on
+`feature/checkout`. Your unfinished commits won't end up in the bug fix's pull
+request. To build on the branch you're on instead, add `--base HEAD`.
 
 ### 2. Fix the bug there
 
@@ -112,8 +113,8 @@ can use the same folder.
 Usually you won't type these commands. After `twiggle setup`, Claude Code,
 Codex and OpenCode have instructions to reserve a folder before they edit in a
 clone where you've run `twiggle enable`. The [first-task guide](quickstart.md)
-goes through it with a real chat. If you're on a feature branch, tell the agent
-to start from `main`.
+goes through it with a real chat. New tasks start from your default branch. If
+one should build on the branch you're on, say so.
 
 ## What can go wrong today
 

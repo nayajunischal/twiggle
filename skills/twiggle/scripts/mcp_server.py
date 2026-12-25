@@ -48,7 +48,7 @@ TOOLS = [
     {"name": "twiggle_acquire",
      "description": ("Reserve an isolated Git worktree on a new task branch for one independent coding task. "
                      "Edit, build and test only inside the returned path. Reuses prepared dependencies when "
-                     "compatible. Starts from local HEAD; uncommitted files in the main checkout are not copied. "
+                     "compatible. Starts from the default branch; other local commits and uncommitted files are not included. "
                      "Call once per task. Keep the returned receipt for every later call on this task, "
                      "and keep it out of reports and commits."),
      "inputSchema": {"type": "object", "required": ["branch"], "additionalProperties": False, "properties": {
@@ -56,7 +56,7 @@ TOOLS = [
          "task": {"type": "string", "description": "Short non-sensitive hint used to pick a prepared workspace"},
          "needs": NEEDS,
          "cold": {"type": "boolean", "description": "Plain source edit; prefer a workspace without dependencies"},
-         "base": {"type": "string", "description": "Starting revision (default HEAD)"}}}},
+         "base": {"type": "string", "description": "Starting revision, e.g. HEAD to build on the current branch (default: the default branch)"}}}},
     {"name": "twiggle_check",
      "description": "Verify a reservation by its receipt: branch, path, setup and running state.",
      "inputSchema": {"type": "object", "required": ["receipt"], "additionalProperties": False,
@@ -402,7 +402,9 @@ class Server:
             raise ToolError("branch must be a name that does not start with '-'")
         if sum(bool(arguments.get(k)) for k in ("task", "needs", "cold")) > 1:
             raise ToolError("choose at most one of task, needs and cold")
-        args = ["work", "mcp", "--parallel", "--base", arguments.get("base") or "HEAD"]
+        args = ["work", "mcp", "--parallel"]
+        if arguments.get("base"):
+            args.append(f"--base={arguments['base']}")
         if arguments.get("task"):
             args.append(f"--task={arguments['task']}")
         if arguments.get("needs"):
@@ -424,7 +426,8 @@ class Server:
         if result["lease"] != receipt:
             raise ToolError("unexpected receipt from twiggle")
         return {"receipt": result["lease"], "branch": result["branch"], "path": result["path"],
-                "id": result["id"], "base": result["base"], "action": result["action"],
+                "id": result["id"], "action": result["action"],
+                **{name: result[name] for name in ("base", "base_ref", "base_note") if name in result},
                 "next": "Edit and test only under path. Pass the receipt to twiggle_check, twiggle_run "
                         "and twiggle_release. Keep it out of reports and commits."}
 

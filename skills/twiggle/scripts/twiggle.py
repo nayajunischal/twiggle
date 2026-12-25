@@ -25,6 +25,7 @@ import services
 from discovery import (
     Refused,
     changes,
+    default_branch,
     describe,
     git,
     kind_of,
@@ -835,12 +836,12 @@ def main():
         os.environ.update(GIT_NO_LAZY_FETCH="1", GIT_OPTIONAL_LOCKS="0")
     if args.action == "preflight":
         os.environ["GIT_NO_LAZY_FETCH"] = "1"
-        if args.lease is None and args.base is None:
-            args.base = "HEAD"
         if args.lease is not None and args.fresh:
             parser.error("--fresh cannot select a different workspace with --lease")
     base = "HEAD" if args.action == "inspect" else getattr(args, "base", None)
     reg = Registry(args.directory, base)
+    if args.action in ("plan", "preflight") and reg.resolved is None and getattr(args, "lease", None) is None:
+        reg.resolved, _ = default_branch(reg.root)  # Where `work` would start.
     if args.action == "settings":
         from settings import configure
 

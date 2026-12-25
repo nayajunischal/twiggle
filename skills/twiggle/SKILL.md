@@ -60,10 +60,10 @@ from the enabled primary checkout. A fix and its tests are one task.
 1. Run `twiggle current --all` in the coordinating chat. Require
    `session_available: true`. Match existing jobs by exact branch, verify
    each with `twiggle check LEASE` and keep their drafts. For a resumed
-   batch use the first job's recorded `base`; for a new batch pin
-   `git rev-parse HEAD` once. Never infer ownership from the path.
-2. For each **new** job use `twiggle work HOST task/unique-name --parallel --base SHA`
-   from the primary (or use `twiggle -C PRIMARY ...`). Include the same setup
+   batch use the first job's recorded `base`; for a new batch let the first
+   `work` choose, then use its receipt's `base`. Never infer ownership from the path.
+2. For each **new** job use `twiggle work HOST task/unique-name --parallel`, with
+   `--base SHA` for every job after the first, from the primary (or use `twiggle -C PRIMARY ...`). Include the same setup
    hints and preflight checks as for ordinary work. This works even when
    the first job used plain `work`. Verify distinct paths, branches and
    handles. On partial failure reconcile with `current --all` before retrying.
@@ -101,8 +101,10 @@ request like “Fix checkout validation and add a test”:
    from the primary checkout. Keep the complete short receipt; never pipe
    it through `head`, `grep` or a field filter that drops `lease`.
    Replace `HOST` with `claude`, `codex`, `codex-app` or `opencode`. Choose a
-   unique, short branch and a non-sensitive hint. This uses local `HEAD`;
-   uncommitted files stay in the original checkout. Use `--cold` for plain
+   unique, short branch and a non-sensitive hint. This starts from the default
+   branch. If the user wants to build on the branch they're on, add `--base HEAD`.
+   If the receipt has a `base_note`, tell the user which commits were left out.
+   Uncommitted files stay in the original checkout. Use `--cold` for plain
    source edits or `--needs PARTS` for known dependency roots. It already reserves the
    workspace, so skip `acquire` and `start`. Do not repeat the reservation.
    If the pool is full, let `work` handle `reclaimable` slots automatically.

@@ -18,8 +18,9 @@ for ordinary requests.
 For an independent edit from the primary checkout, the **agent** checks
 `twiggle current` first. If no reservation exists for the new task it calls
 `twiggle work HOST task/receipt-total --compact`, checks the private lease and
-works at the returned path. `work` uses the current **committed** `HEAD`
-unless a different local base is requested. Shell `cd` doesn't move the
+works at the returned path. `work` starts from the default branch, not from
+the branch you're on. If the task builds on your current branch, say so, and
+the agent passes `--base HEAD`. Only committed work is included. Shell `cd` doesn't move the
 editor or the next tool. The agent must use the new directory for each
 read, edit and test. Watch the owner, branch and path in `twiggle ui`.
 
@@ -91,10 +92,11 @@ own lifecycle.
 
 The coordinating chat owns all three reservations. It can start with
 `twiggle current --all` and use the following commands from the primary
-checkout, replacing `SHA` with one pinned commit and `claude` with its host:
+checkout, replacing `claude` with its host and `SHA` with the `base` from the
+first receipt, so all three start from the same commit:
 
 ```sh
-twiggle work claude task/one --parallel --base SHA
+twiggle work claude task/one --parallel
 twiggle work claude task/two --parallel --base SHA
 twiggle work claude task/three --parallel --base SHA
 ```

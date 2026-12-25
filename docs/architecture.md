@@ -79,7 +79,7 @@ flowchart TD
     current -->|Yes| check
     current -->|No| review["Stop. Operator can recover after writers close"]
     existing -->|Dedicated host checkout| host["Keep the host's lifecycle"]
-    existing -->|New task on primary| work["work: reserve from committed HEAD"]
+    existing -->|New task on primary| work["work: reserve from the default branch"]
     work --> check
     check -->|Valid and accessible| task["Use task path for reads, edits and tests"]
     check -->|Blocked or stale| stop["Stop and report the blocker"]

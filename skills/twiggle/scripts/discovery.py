@@ -100,6 +100,47 @@ def worktrees(root):
     return result
 
 
+def default_branch(root):
+    """(commit, name) of the default branch, read from local refs without a fetch.
+
+    Takes the newer of the local branch and origin's copy as of the last
+    fetch. If they diverged, keeps the local one, whose commits may exist
+    nowhere else."""
+    def read(names):
+        rows = git(root, "for-each-ref", "--format=%(refname) %(objectname) %(symref)", "refs/remotes/origin/HEAD",
+                   *(f"refs/{where}/{name}" for name in names for where in ("heads", "remotes/origin")))
+        return {ref: (commit, target) for ref, commit, target in (row.split(" ") for row in rows.split("\n") if row)}
+
+    names = ("main", "master")
+    refs = read(names)
+    target = refs.get("refs/remotes/origin/HEAD", ("", ""))[1]
+    if target.startswith("refs/remotes/origin/"):
+        names = (target.removeprefix("refs/remotes/origin/"),)
+        refs = read(names)
+    for name in names:
+        local, remote = (refs.get(f"refs/{where}/{name}", (None,))[0] for where in ("heads", "remotes/origin"))
+        behind = local and remote and local != remote and not git(root, "rev-list", "--max-count=1", f"{remote}..{local}")
+        if local and not behind:
+            return local, name
+        if remote:
+            return remote, "origin/" + name
+    raise Refused("cannot tell which branch is the default; choose one with --base, "
+                  "for example --base HEAD to start from the current branch")
+
+
+def left_out(root, base):
+    """A note about commits on the current checkout that `base` lacks, or None."""
+    try:
+        count = int(git(root, "rev-list", "--count", f"{base}..HEAD"))
+    except Refused:
+        return None  # HEAD has no commit yet.
+    if not count:
+        return None
+    name = git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    return (f"{count} commit{'s' if count > 1 else ''} on {'the current checkout' if name == 'HEAD' else name} "
+            f"{'are' if count > 1 else 'is'} not included; use --base HEAD to start from there")
+
+
 def preserved(path, head, prewarmed=False):
     refs = ["refs/heads", "refs/remotes"]
     if prewarmed:
