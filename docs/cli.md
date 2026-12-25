@@ -263,7 +263,7 @@ cannot be tracked this way.
 
 | Command | Behavior |
 | --- | --- |
-| `setup` | Link this skill and install a marked, conditional block in [personal instructions](agent-launchers.md#use-an-existing-chat). Updates an intact earlier rule in place. Refuses edited blocks. Safe to repeat. |
+| `setup` | Link this skill and install a marked, conditional block in [personal instructions](agent-launchers.md#use-an-existing-chat). Updates an intact earlier rule in place. Refuses edited blocks. Safe to repeat. Leaves out the Codex instructions, and says so, when it finds no `codex` command, `~/.codex` folder or `CODEX_HOME`. Run it again after installing Codex. |
 | `setup --check` | Read-only. Prints `Ready`, `Update` (older rule) or `Absent` per destination; exits 1 if incomplete, outdated or conflicting. |
 | `setup --remove` | Unlink matching skill symlinks and remove intact rule blocks. Conflicting links or edited blocks require manual review. Also removes the Claude Code allow rules Twiggle added, keeping any you wrote yourself. |
 | `setup --permissions` | Opt in to [Claude Code allow rules](agent-launchers.md#claude-code-permissions) for the read-only check and lease commands, so a chat doesn't stop at each prompt. Other settings are kept, and the rules it added are recorded under `~/.local/state/twiggle`. Never allows `run`, `recover`, `gc`, `setup` or `enable`. |
@@ -389,7 +389,10 @@ An interrupted `sync` has its own recovery: run the same `twiggle sync` again.
 | `HOST` | `claude`, `codex`, `codex-app` or `opencode`. |
 | `OWNER` | A label for `inspect` and `status`, typically `tool:session`: 1–1024 printable characters, no control characters. A label cannot authorize a command. |
 
-Commands produce JSON on stdout unless noted. Keep `lease`, `session` and
+Commands produce JSON on stdout unless noted. `work`, `release`, `recover`,
+`enable` and `disable` print a short summary instead when stdout is a terminal
+and no agent chat is detected; `--json` keeps the JSON there too, and pipes
+always get it. A mistyped command names the closest ones. Keep `lease`, `session` and
 private stderr out of reports. Refusals print `twiggle: ...` to stderr and
 exit 1. Argument errors exit 2. A successful report can still contain
 `issues`, `review` or `skipped` entries. A host or test can exit nonzero
@@ -882,7 +885,8 @@ For ignored artifacts, `release` keeps recognized cache directories,
 regular `.yarn/install-state.gz` and `tsconfig.tsbuildinfo` files,
 and standard setuptools `*.egg-info/` directories in place, including
 in nested projects. A refusal names the
-first blocking ignored path on stderr with special characters escaped.
+first blocking ignored path on stderr with special characters escaped. For
+tracked or untracked changes it names the first three and counts the rest.
 The lease stays valid. Shared inventory reports omit that path. See
 [Python reuse](use-cases.md#reuse-a-python-environment) and
 [Yarn reuse](use-cases.md#reuse-a-yarn-install) or
@@ -1159,9 +1163,19 @@ writes them. A workspace whose environment changed is skipped as
 `checkout needs review`; delete its `.venv` to make it reusable, then set it
 up again. An environment recorded by an older version has no such record:
 it never counts as prepared until it is set up again or verified with
-`adopt` (below), which records one. Other setup recorded by `run --prepare` is whatever
-the previous task left: Twiggle records that the setup command succeeded,
-not what is in the checkout now.
+`adopt` (below), which records one.
+
+A `node_modules` recorded by `run --prepare` or `run --prepare-part node` is
+compared too, but a difference doesn't take the workspace out of use, because
+adding a package is ordinary work. Twiggle picks another matching workspace if
+there is one. Otherwise it hands this one over with the component `stale` and
+the reason `dependencies changed since setup`; the files stay as they were, so
+run setup again before relying on them. `.cache`, `.vite`, `.vite-temp` and
+`.tmp` directly in the folder may change. Files hard-linked from a pnpm or Bun
+store are compared by size and modification time, not change time, which another
+project's install can move. Links that leave the folder, such as npm workspaces,
+are compared by their target path only. Records from older versions have no
+contents to compare and need setup once more.
 
 `prewarm` targets **idle** slots. The default is the last day's peak overlap
 for the setup fingerprint among the last 64 successful `deps` requests,

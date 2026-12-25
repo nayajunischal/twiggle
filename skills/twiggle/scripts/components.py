@@ -55,6 +55,50 @@ def modified(profile, part):
     return any(affects(part, name) for name in edits) if part else bool(edits)
 
 
+class Altered(Refused):
+    """Dependencies in an idle slot are no longer what setup left there."""
+
+    def __init__(self, parts):
+        super().__init__("dependencies changed since setup: " + ", ".join(parts))
+        self.parts = parts
+
+
+def managed(slot, key, mark):
+    """Node setups that `deps` or `sync` stamp and verify themselves."""
+    return bool(mark.get("sync_tree") or (key == "node" and slot.get("npm_key")))
+
+
+def contents(slot, key):
+    from snapshots import contents_stamp  # Only setup and reuse need it.
+
+    return contents_stamp(dependency_path(Path(slot["path"]), key))
+
+
+def altered(slot):
+    """Node setups recorded by `run --prepare` whose contents changed since."""
+    parts = []
+    for key, mark in slot.get("components", {}).items():
+        if key.partition(":")[0] != "node" or managed(slot, key, mark) or mark.get("altered") or not mark.get("tree"):
+            continue
+        directory = identity(Path(slot["path"]), key)
+        if directory != mark["directory"]:
+            continue  # assess() already reports a missing or replaced folder.
+        try:
+            same = contents(slot, key) == mark["tree"]
+        except (OSError, Refused):
+            same = False
+        if not same:
+            parts.append(key)
+    return parts
+
+
+def without(slot, parts):
+    """The slot with these setups marked as changed, so nothing counts them as
+    prepared until setup runs again. The files stay where they are."""
+    marks = {key: {**mark, "altered": True} if key in parts else mark for key, mark in slot["components"].items()}
+    return {**{key: value for key, value in slot.items() if key != "prepared"}, "components": marks}
+
+
 def record(slot, profile, part=None, *, env=os.environ, sync=None):
     """Only called after a successful setup, under the workspace command lock."""
     fingerprints = profile["component_fingerprints"]
@@ -71,6 +115,13 @@ def record(slot, profile, part=None, *, env=os.environ, sync=None):
         }
         if sync:
             mark.update(sync)
+        if kind == "node" and not managed(slot, key, mark):
+            try:
+                mark["tree"] = contents(slot, key)
+            except (OSError, Refused):
+                if part:
+                    raise Refused(f"cannot record node_modules after {key} setup") from None
+                continue
         if kind == "python":
             snapshot = python_env.snapshot(dependency_path(Path(slot["path"]), key))
             if not snapshot:
@@ -107,6 +158,11 @@ def assess(slot, profile, context):
                 # Recorded before contents were stamped: nothing to compare
                 # before reuse, so it never counts until setup or adopt records one.
                 reasons[key] = "Python environment contents unrecorded"
+        elif mark.get("altered"):
+            reasons[key] = "dependencies changed since setup"
+        elif not mark.get("tree") and not managed(slot, key, mark):
+            # Recorded before contents were stamped, as for Python above.
+            reasons[key] = "Node dependency contents unrecorded"
         elif context[kind] != mark["context"]:
             reasons[key] = "tool context changed"
     return reasons, checks

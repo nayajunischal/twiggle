@@ -362,6 +362,11 @@ def releasable(slot):
                 and host in WORK_HOSTS and re.fullmatch(r"[0-9a-f]{8}", suffix))
 
 
+def has_codex(folder):
+    """The CLI and the desktop app share this folder and create it themselves."""
+    return bool(os.getenv("CODEX_HOME") or os.path.lexists(folder) or shutil.which("codex"))
+
+
 def locations():
     home = Path.home()
     claude = Path(os.getenv("CLAUDE_CONFIG_DIR") or home / ".claude")
@@ -369,7 +374,9 @@ def locations():
     opencode = Path(os.getenv("XDG_CONFIG_HOME") or home / ".config") / "opencode"
     links = [claude / "skills/twiggle", home / ".agents/skills/twiggle"]
     override = codex / "AGENTS.override.md"
-    rules = [claude / "CLAUDE.md", override if override.is_file() and override.stat().st_size else codex / "AGENTS.md"]
+    rules = [claude / "CLAUDE.md"]
+    if has_codex(codex):
+        rules.append(override if override.is_file() and override.stat().st_size else codex / "AGENTS.md")
     # OpenCode reads Claude's file by default. Creating a new AGENTS.md
     # would shadow the user's other Claude instructions.
     if (opencode / "AGENTS.md").exists():

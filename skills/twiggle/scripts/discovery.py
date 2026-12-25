@@ -394,6 +394,12 @@ def allowed_ignored(path, relative, *, removing, managed_npm):
     return any(part in CACHES for part in relative.parts)
 
 
+def listed(rows, limit=3):
+    """Name the first few files in `git status --porcelain=v1` rows."""
+    names = [f"{row[3:]!a} ({'untracked' if row.startswith('??') else 'uncommitted'})" for row in rows[:limit]]
+    return ", ".join(names) + (f" and {len(rows) - limit} more" if len(rows) > limit else "")
+
+
 def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=None, managed_npm=False,
                       explain_ignored=False, outputs=None, sensitive_files=None):
     """Check before a branch switch or removal. Ignore only known cache artifacts."""
@@ -410,8 +416,10 @@ def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=Non
     ignored = ["--ignored=matching"] if pooled else []
     records = git(path, "status", "--porcelain=v1", "-z", "--no-renames",
                   "--untracked-files=normal", "--ignore-submodules=none", *ignored).split("\0")
-    if any(row and not row.startswith("!! ") for row in records):
-        raise Refused("tracked or untracked changes; preserve the work before switching")
+    edits = [row for row in records if row and not row.startswith("!! ")]
+    if edits:
+        detail = f": {listed(edits)}" if explain_ignored else ""
+        raise Refused(f"tracked or untracked changes{detail}; preserve the work before switching")
     if any(row and row[0] != "H" for row in git(path, "ls-files", "-v", "-z").split("\0")):
         raise Refused("hidden index changes or sparse checkout; needs review")
     if pooled:

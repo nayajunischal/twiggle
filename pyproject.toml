@@ -84,6 +84,7 @@ bypass-selection = true
 "skills/twiggle/scripts/processes.py" = "share/twiggle/scripts/processes.py"
 "skills/twiggle/scripts/provisioning.py" = "share/twiggle/scripts/provisioning.py"
 "skills/twiggle/scripts/python_env.py" = "share/twiggle/scripts/python_env.py"
+"skills/twiggle/scripts/receipts.py" = "share/twiggle/scripts/receipts.py"
 "skills/twiggle/scripts/registry.py" = "share/twiggle/scripts/registry.py"
 "skills/twiggle/scripts/releasing.py" = "share/twiggle/scripts/releasing.py"
 "skills/twiggle/scripts/routing.py" = "share/twiggle/scripts/routing.py"

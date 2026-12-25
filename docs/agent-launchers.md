@@ -27,7 +27,7 @@ read, edit and test. Watch the owner, branch and path in `twiggle ui`.
 | Client | How it finds Twiggle | What to expect |
 | --- | --- | --- |
 | [Claude Code](https://code.claude.com/docs/en/skills) | `~/.claude/skills/twiggle` and `~/.claude/CLAUDE.md` | Approve the local Git check, reservation and sibling directory access when prompted. A noninteractive `claude -p` can stop on permission requests. |
-| [Codex CLI](https://developers.openai.com/codex/skills/) | `~/.agents/skills/twiggle` and `~/.codex/AGENTS.md` (nonempty `AGENTS.override.md` takes precedence) | The agent needs permission to write Git metadata and the sibling worktree. Review access requests for the selected clone. |
+| [Codex CLI](https://developers.openai.com/codex/skills/) | `~/.agents/skills/twiggle` and `~/.codex/AGENTS.md` (nonempty `AGENTS.override.md` takes precedence), once Codex is installed | The agent needs permission to write Git metadata and the sibling worktree. Review access requests for the selected clone. |
 | [Codex App](https://developers.openai.com/codex/skills/) | Same personal setup as Codex CLI on the same machine | Use a local chat in the existing project. If the app created a dedicated worktree, the app owns it. A remote environment has separate files. Desktop behavior still needs manual validation. |
 | [OpenCode V2](https://opencode.ai/docs/skills) | Shared skill paths; `~/.config/opencode/AGENTS.md` when present, otherwise the [Claude fallback](https://opencode.ai/docs/rules) | Allow the task directory when asked. A server using a different home or disabling Claude compatibility may need its own configuration. |
 
