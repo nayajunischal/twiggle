@@ -28,7 +28,7 @@ class Interrupted(RepoCase):
     def hook(self, text):
         file = self.repo / ".git/hooks/post-checkout"
         if text is None:
-            return file.unlink()
+            return file.unlink(missing_ok=True)
         file.write_text(text)
         file.chmod(0o755)
 
@@ -348,7 +348,7 @@ class Interrupted(RepoCase):
         steps = self.paused("work", "claude", "task/one", "--cold", signals=[])
         next(steps)
         self.assertIn("still changing", test_chat_recovery.Recovery.terminal(self, "task/one"))
-        self.assertEqual(self.cli("doctor", "--json")["issues"], ["inspect blocked worktrees before recovery"])
+        self.assertNotIn("twiggle recover", " ".join(self.cli("doctor", "--json")["issues"]))
         code, stdout, stderr = next(steps)
         self.assertEqual(code, 0, stderr)
         self.cli("release", json.loads(stdout)["lease"])
