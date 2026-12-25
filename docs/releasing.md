@@ -100,8 +100,10 @@ release build. Prefer a maintained Python and the prebuilt wheel.
 2. With explicit authorization set the repository variable
    `TWIGGLE_RELEASE_TAG` to the exact tag. Dispatch **Release** on that tag
    with **publish** checked. Verify the SHA, tag, checks and artifact hashes
-   again before approving TestPyPI. The two OIDC jobs have no source checkout
-   and download the same immutable artifact ID. A separate unprivileged job
+   again before approving TestPyPI. CI hashes and uploads the distributions
+   in the `package` job, and runs twine on a downloaded copy in another. The
+   two OIDC jobs have no source checkout and download the same immutable
+   artifact ID. A separate unprivileged job
    verifies both TestPyPI file hashes, compares the downloaded wheel
    byte-for-byte and runs the demo.
 3. Verify both TestPyPI file hashes and attestations, then approve **pypi**

@@ -6,7 +6,7 @@ on:
   workflow_call:
     outputs:
       artifact:
-        value: ${{ jobs.distribution.outputs.artifact }}
+        value: ${{ jobs.package.outputs.artifact }}
 
 permissions:
   contents: read
@@ -124,7 +124,9 @@ jobs:
           echo "macOS tests: $RESULT"
           test "$RESULT" = success
 
-  distribution:
+  package:
+    # Only the hash-locked build tools and this repository's own code run on the
+    # machine that makes the release files.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -153,7 +155,6 @@ jobs:
         run: |
           uv build --python "$(command -v python)" --build-constraints .github/build.txt --require-hashes
           python -EBS benchmarks/distribution.py dist
-          uvx --from twine==7.0.0 twine check --strict dist/*
           sha256sum dist/* >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
@@ -164,3 +165,30 @@ jobs:
             dist/*.tar.gz
           if-no-files-found: error
           retention-days: 7
+
+  distribution:
+    # The required check. twine's own dependencies aren't pinned, so it only gets
+    # a copy of the files. As for macOS above, this must not be skipped.
+    needs: package
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the package job to pass
+        env:
+          RESULT: ${{ needs.package.result }}
+        run: test "$RESULT" = success
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact }}
+          merge-multiple: true
+          path: dist
+          digest-mismatch: error
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          require-checksums: true
+          enable-cache: false
+      - name: Check the metadata PyPI will show
+        run: uvx --from twine==7.0.0 twine check --strict dist/*
