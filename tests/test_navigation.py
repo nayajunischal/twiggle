@@ -199,7 +199,10 @@ class Navigation(RepoCase):
         # drawing the compact view. Wait for its last line before SIGWINCH.
         compact = expect(b"Ctrl+U clears the search", b"~")
         self.assertIn(b"No matches", compact)
-        output = expect(b"Ctrl+U Clear", resize=(24, 84))
+        # A SIGWINCH delivered between refresh and the blocking input read
+        # can leave ncurses waiting for input on this PTY. Tab wakes it
+        # without changing an empty result set or clearing the query.
+        output = expect(b"Ctrl+U Clear", b"\t", resize=(24, 84))
         self.assertRegex(output.decode(errors="replace"), r"[\u2801-\u28ff]")
         expect(b"main", b"\x15")
         finish(b"\x1b[?1049l", b"\x1b")
