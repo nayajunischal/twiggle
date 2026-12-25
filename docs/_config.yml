@@ -1,4 +1,4 @@
-# GitHub Pages settings. To publish: Settings > Pages > Deploy from a branch > main, /docs.
+# GitHub Pages settings. .github/workflows/pages.yml builds and publishes this folder.
 title: Twiggle
 description: A small pool of Git worktrees that coding agents borrow one task at a time.
 theme: jekyll-theme-primer
