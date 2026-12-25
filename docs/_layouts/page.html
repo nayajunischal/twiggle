@@ -1,0 +1,10 @@
+---
+layout: default
+---
+{%- comment -%}
+  These pages also link to files outside docs/, which aren't on this site.
+  Send those links to GitHub. Links between pages are already converted to .html.
+{%- endcomment -%}
+{%- assign repo = 'href="https://github.com/nayajunischal/twiggle/blob/main/' -%}
+{%- assign docs = repo | append: 'docs/README.md' -%}
+{{ content | replace: 'href="../../', repo | replace: 'href="../', repo | replace: 'href="README.md', docs }}

@@ -1,0 +1,9 @@
+# GitHub Pages settings. To publish: Settings > Pages > Deploy from a branch > main, /docs.
+title: Twiggle
+description: A small pool of Git worktrees that coding agents borrow one task at a time.
+theme: jekyll-theme-primer
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: page

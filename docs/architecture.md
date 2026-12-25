@@ -161,7 +161,7 @@ flowchart TD
 
 ## Code map
 
-All runtime modules ship inside [the skill's scripts directory](../skills/twiggle/scripts/).
+All runtime modules ship inside [the skill's scripts directory](../skills/twiggle/scripts).
 The root [shell launcher](../twiggle) delegates to Python.
 
 | Module | Responsibility |

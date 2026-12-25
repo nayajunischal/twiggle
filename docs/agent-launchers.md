@@ -125,7 +125,7 @@ work in progress. `setup` honors `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
 source folder available.
 
 For manual discovery without installing a personal rule, copy or link
-the whole [skill directory](../skills/twiggle/) into your client's skill
+the whole [skill directory](../skills/twiggle) into your client's skill
 search path, including `scripts/`. From Twiggle's root, choose the
 destination appropriate to your client:
 
