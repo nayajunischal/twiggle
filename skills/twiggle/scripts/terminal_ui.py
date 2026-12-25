@@ -11,6 +11,10 @@ class Frame:
         self.bold, self.muted = keys.A_BOLD, keys.A_NORMAL
         self.selected = keys.A_REVERSE | self.bold
         self.warn = self.bold | keys.A_UNDERLINE
+        # curses.wrapper starts color mode, whose pair zero can be white on black.
+        if hasattr(keys, "use_default_colors"):
+            with suppress(keys.error):
+                keys.use_default_colors()
         with suppress(keys.error):
             keys.curs_set(int(cursor))
         if hasattr(keys, "set_escdelay"):
@@ -41,9 +45,9 @@ class Frame:
 
     def header(self, pose, title, project, subtitle, clock=""):
         art = pose[0 if self.large else 1]
-        start, y = (34, 2) if self.large else (21, 0)
+        start, y = (26, 2) if self.large else (14, 0)
         margin = (start - 2 - max(map(len, art))) // 2
-        for i, line in enumerate(art):
+        for i, line in enumerate(art, (self.body - 1 - len(art)) // 2):
             self.put(i, margin, line, self.bold)
         if self.width - start < 35:
             clock = ""

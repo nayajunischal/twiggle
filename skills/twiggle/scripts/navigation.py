@@ -144,7 +144,7 @@ def picker(screen, curses, rows, project):
             search, first = 1, 2
             frame.put(frame.height - 1, 0, "↑↓ Move  Enter Go  Esc Back", frame.bold)
         else:
-            frame.header(mascots.DASH, "Go to workspace", project, f"{len(matches)} of {len(rows)} workspaces")
+            frame.header(mascots.SPRIG, "Go to workspace", project, f"{len(matches)} of {len(rows)} workspaces")
             search = frame.body
             first = search + (3 if frame.height >= 15 else 2)
             frame.workspace(first - 1)

@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="608" viewBox="0 0 320 190" role="img" aria-label="Sprig running to the right, paws outstretched and tail flying">
-  <title>Sprig on the move</title>
-  <g stroke="black" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="white">
-    <path d="M45 34H122M80 60H104M16 147H44"/>
-    <path d="M104 97Q144 71 172 73C156 48 180 29 201 43Q215 33 230 32C238 2 270 9 271 34Q283 43 303 41C325 43 301 85 250 100L283 109C308 118 296 145 272 140L212 129Q177 151 131 142L87 177C67 191 48 170 67 151L90 128Q33 131 11 85C2 65 19 53 37 69Q64 96 104 97Z"/>
-    <path d="M211 75Q219 59 234 65M253 74Q268 84 291 58" fill="none" stroke-width="9"/>
-  </g>
-  <path d="M281 42Q316 30 311 50Q306 65 296 65Q279 56 281 42M63 88Q41 91 37 114C-12 77 12 42 36 66Z"/>
-</svg>
