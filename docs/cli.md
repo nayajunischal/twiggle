@@ -94,6 +94,18 @@ writer's workspace as read-only. A released directory can be reused at any
 time, so Twiggle excludes idle slots and rechecks the selection before
 opening it. Visiting a directory doesn't keep it reserved.
 
+If someone switches branches in a reserved workspace, the picker and
+dashboard show the checked-out branch and the original reservation.
+Search for either name. `twiggle cd` prefers an exact checkout match;
+if only the reservation matches exactly, it opens that folder and tells
+you which branch is checked out. `twiggle path` and explicit `refs/heads/`
+lookups never follow a reservation to a different branch.
+
+The workspace stays in `review` until the reserved branch is restored.
+`status --json` keeps `branch` as the reserved name and adds
+`checked_out_branch` for this mismatch. Lease checks, managed commands
+and release still require the reserved branch.
+
 Without the shell integration, `twiggle cd` and the dashboard's **g**
 print the chosen path. For scripts or other shells, check that lookup
 succeeded before changing directories:
@@ -411,7 +423,9 @@ and only creates a new workspace when it fits under the limit.
 If the pool is full and no suitable workspace is available, Twiggle
 automatically frees just enough slots for the new task. Only **previously
 released** workspaces with a verified missing directory and a commit still
-on a local branch qualify. Twiggle replaces the registry entries and uses
+on a local branch qualify. If you switched back to the task branch after
+release, it can have newer commits as long as it still contains the released
+commit. Twiggle replaces the registry entries and uses
 a new directory. It leaves Git worktree metadata, branches and commits alone.
 Reservations, interrupted operations and uncertain cases stay protected.
 

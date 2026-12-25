@@ -63,6 +63,8 @@ def state(row, report):
 
 def details(row, report):
     yield "Branch", branch(row)
+    if row.get("checked_out_branch"):
+        yield "Reserved for", row["branch"]
     yield "Owner", row.get("owner") or row["kind"]
     yield "State", state(row, report)
     yield "Directory", row["path"]
@@ -237,6 +239,8 @@ class Dashboard(Frame):
         row = self.selected_row()
         self.put(self.height - 6, 0, f"{self.index + 1}/{len(rows)}  {row['path']}", self.muted)
         note = row.get("reason") or row.get("review") or row.get("live", {}).get("url")
+        if row.get("checked_out_branch"):
+            note = f"Reserved for {row['branch']}  ·  Branch changed"
         if not note and "allocated_kib" in row and row["allocated_kib"] is not None:
             note = f"Disk  {row['allocated_kib'] / 1024:.1f} MiB allocated"
         if not note and not report["pool"]:
@@ -325,7 +329,7 @@ class Dashboard(Frame):
                     actions = "Idle slot · no active task to open"
                 elif self.selected_row()["state"] == "reclaimable":
                     actions = "Missing folder · slot freed automatically when needed"
-                elif self.selected_row()["state"] == "review":
+                elif not navigation.navigable(self.selected_row()):
                     actions = "Review required · navigation unavailable"
                 actions = self.notice or actions
             self.footer(hints, compact, actions=actions)
