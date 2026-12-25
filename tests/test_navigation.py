@@ -64,6 +64,49 @@ class Navigation(RepoCase):
         other.rename(self.home / "moved")
         self.assertIn("missing", self.invoke("cd", "unsafe", fail=True))
 
+    def test_switched_branch_navigation_keeps_the_original_reservation(self):
+        task = self.acquire("fix/dialog")
+        registry = self.repo / ".git/twiggle/registry.json"
+        before = registry.read_bytes()
+        self.git("switch", "-qc", "fix/dialog-new", cwd=task["path"])
+        self.assertEqual(self.invoke("path", "fix/dialog-new"), task["path"])
+        self.assertEqual(self.invoke("cd", "dialog-new"), task["path"])
+        self.assertEqual(self.invoke("path", cwd=task["path"]), task["path"])
+        # The original name is also a substring of the new one. Don't silently
+        # resolve it as a partial match or return the wrong branch to a script.
+        self.assertIn("fix/dialog-new", self.invoke("path", "fix/dialog", fail=True))
+        self.assertIn("fix/dialog-new", self.invoke("cd", "refs/heads/fix/dialog", fail=True))
+        result = subprocess.run([CLI, "cd", "fix/dialog"], cwd=self.repo, env=self.env,
+                                capture_output=True, text=True, check=True, timeout=10)
+        self.assertEqual(result.stdout, task["path"] + "\n")
+        self.assertIn("fix/dialog-new", result.stderr)
+        row = next(r for r in self.cli("status", "--json")["worktrees"] if r.get("id") == task["id"])
+        self.assertEqual((row["branch"], row["checked_out_branch"], row["state"]),
+                         ("fix/dialog", "fix/dialog-new", "review"))
+        self.assertEqual(registry.read_bytes(), before)
+        self.cli("check", task["lease"], error="branch changed")
+        self.cli("run", task["lease"], "--", "true", error="branch changed")
+        self.cli("release", task["lease"], error="branch changed")
+        self.assertEqual(self.git("branch", "--show-current", cwd=task["path"]), "fix/dialog-new")
+        other = self.home / "original"
+        self.git("worktree", "add", "-q", other, "fix/dialog")
+        self.assertEqual(self.invoke("cd", "fix/dialog"), str(other))
+        self.assertEqual(self.invoke("path", "fix/dialog"), str(other))
+
+    def test_switched_branch_still_requires_a_verified_worktree(self):
+        task = self.acquire("fix/old")
+        self.git("switch", "-qc", "fix/current", cwd=task["path"])
+        self.git("worktree", "lock", task["path"])
+        self.invoke("cd", "fix/current", fail=True)
+        self.git("worktree", "unlock", task["path"])
+        self.git("switch", "-q", "--detach", cwd=task["path"])
+        self.invoke("cd", "fix/old", fail=True)
+        self.git("switch", "-q", "fix/current", cwd=task["path"])
+        marker = self.repo / ".git/worktrees" / task["id"] / "twiggle-id"
+        marker.write_text("wrong")
+        self.invoke("cd", "fix/old", fail=True)
+        self.invoke("path", "fix/current", fail=True)
+
     def test_profile_setup_is_isolated_reversible_and_refuses_edits_or_links(self):
         rc = self.home / ".bashrc"
         original = b"# personal settings"
@@ -175,6 +218,23 @@ class Navigation(RepoCase):
                     expect, finish = self.terminal([shell, "-c", script])
                     self.assertNotIn(task["lease"].encode(), expect(b"Esc "))
                     finish(os.fsencode(f"RESULT:{path}"), keys)
+
+    @unittest.skipUnless(importlib.util.find_spec("curses"), "requires curses")
+    def test_switched_branch_picker_and_dashboard_recheck_selection(self):
+        task = self.acquire("fix/old")
+        self.git("switch", "-qc", "fix/current", cwd=task["path"])
+        expect, finish = self.terminal([CLI, "cd"])
+        self.assertIn(b"fix/current", expect(b"Ctrl+U Clear"))
+        expect(b"Reserved for fix/old", b"fix/old")
+        finish(os.fsencode(task["path"]), b"\r")
+        expect, finish = self.terminal([CLI, "ui"])
+        text = expect(b"g Go")
+        self.assertIn(b"fix/current", text)
+        self.assertIn(b"Reserved for fix/old", text)
+        self.git("switch", "-qc", "fix/another", cwd=task["path"])
+        expect(b"changed", b"g")
+        expect(b"another", b"r")
+        finish(os.fsencode(task["path"]), b"\rg")
 
     @unittest.skipUnless(importlib.util.find_spec("curses"), "requires curses")
     def test_dashboard_shortcuts_and_stale_selection(self):

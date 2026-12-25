@@ -36,7 +36,15 @@ from discovery import (
 )
 from orchestration import budget, classify
 from policy import live_limit, pool_limit, predicted, pressure, retirement
-from registry import Registry, Sealed, lease_matches, reserve, seal, write_json
+from registry import (
+    BranchChanged,
+    Registry,
+    Sealed,
+    lease_matches,
+    reserve,
+    seal,
+    write_json,
+)
 from releasing import (
     agent_release,
     automatic_release,
@@ -156,6 +164,8 @@ def inventory(reg, cleanup=False):
                 idle(reg, key, slot, removing=cleanup)
                 row["state"] = "removable" if cleanup else "available"
                 row["prepared_for"] = slot.get("prepared")
+        except BranchChanged as error:
+            row.update(state="review", reason=str(error), checked_out_branch=error.branch)
         except (Refused, OSError) as error:
             if reg.reclaimable(key, slot):
                 row.update(state="reclaimable", reason="Missing directory; Twiggle can free this slot when needed")
@@ -641,6 +651,9 @@ def print_status(report):
             if item := waiting.get(row["id"]):
                 state = f"{item['priority']} {item['wait_s']:.0f}s"
         location = row.get("live", {}).get("url", row["path"])
+        if "checked_out_branch" in row:
+            location += f"  (reserved for {branch})"
+            branch = row["checked_out_branch"]
         if row.get("live", {}).get("state") in ("orphaned", "stopping", "unattended"):
             state = row["live"]["state"]
         if "allocated_kib" in row:

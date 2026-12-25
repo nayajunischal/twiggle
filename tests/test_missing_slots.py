@@ -27,6 +27,41 @@ class MissingSlots(RepoCase):
         shutil.rmtree(task["path"])
         return task["id"]
 
+    def test_released_tree_switched_back_to_its_branch_then_deleted(self):
+        task = self.acquire("fix/approval")
+        self.cli("release", task["lease"])
+        self.git("switch", task["branch"], cwd=task["path"])
+        self.git("commit", "-qm", "later change", "--allow-empty", cwd=task["path"])
+        tip = self.git("rev-parse", task["branch"])
+        shutil.rmtree(task["path"])
+        before = self.registry.read_bytes()
+        trees = self.git("worktree", "list", "--porcelain")
+        plan = self.cli("preflight", "--json")["workspace"]
+        self.assertEqual(plan["action"], "create")
+        self.assertEqual(plan["reclaim"], [task["id"]])
+        self.assertEqual(self.registry.read_bytes(), before)
+        self.assertEqual(self.git("worktree", "list", "--porcelain"), trees)
+        new = self.acquire("next", "--explain")
+        self.assertEqual(new["selection"]["reclaim"], [task["id"]])
+        self.assertNotEqual(new["path"], task["path"])
+        self.assertEqual(self.git("rev-parse", task["branch"]), tip)
+        self.assertIn(task["path"], self.git("worktree", "list", "--porcelain"))
+
+    def test_missing_attached_tree_requires_original_branch_and_ancestry(self):
+        task = self.acquire("saved")
+        self.git("commit", "-qm", "save", "--allow-empty", cwd=task["path"])
+        self.cli("release", task["lease"])
+        self.git("switch", "-c", "other", cwd=task["path"])
+        shutil.rmtree(task["path"])
+        before = self.registry.read_bytes()
+        self.acquire("wrong-branch", error="pool full")
+        self.git("branch", "backup", "saved")
+        self.git("branch", "-f", "saved", "main")
+        admin = Path(self.slots()[task["id"]]["gitdir"])
+        self.git("--git-dir", str(admin), "symbolic-ref", "HEAD", "refs/heads/saved")
+        self.acquire("rewritten", error="pool full")
+        self.assertEqual(self.registry.read_bytes(), before)
+
     def test_nine_slots_eight_missing_three_released(self):
         self.git("config", "twiggle.poolLimit", "9")
         self.cli("enable")
