@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "twiggle"
-version = "0.1.0b1"
+version = "0.1.0b2"
 description = "Coordinate reusable Git worktrees for parallel coding agents"
 readme = "packaging/README.md"
 requires-python = ">=3.9"

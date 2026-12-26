@@ -13,7 +13,7 @@ On macOS or Linux, you'll need Git 2.36+, `python3` 3.9+ with `venv`, and
 first line.
 
 ```sh
-uv tool install 'twiggle==0.1.0b1'
+uv tool install twiggle
 twiggle --version
 twiggle demo
 ```

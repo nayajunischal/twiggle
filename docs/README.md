@@ -16,7 +16,7 @@ Allocating those resources separately is the main design decision.
 | Question | Read |
 | --- | --- |
 | How do I install Twiggle and try my first task? | [Keep an unfinished edit while an agent works](quickstart.md) |
-| What's new in the beta? | [Twiggle 0.1.0b1 release notes and upgrade steps](releases/0.1.0b1.md) |
+| What's new in the beta? | [0.1.0b2 fixes and upgrade steps](releases/0.1.0b2.md), and the [first beta's features](releases/0.1.0b1.md) |
 | Can I see two independent tasks reuse a directory? | [Finch Coffee tutorial](use-cases.md#tutorial-two-tasks-one-prepared-workspace) or `twiggle demo` |
 | How do I use my usual coding chat? | [Enable a project](agent-launchers.md#use-an-existing-chat), [ask two agents](use-cases.md#ask-two-agents-to-build-features) and [watch the terminal](cli.md#interactive-terminal) |
 | What if the chat lost its lease? | [Find the original receipt or recover a closed workspace](use-cases.md#lost-chat-receipt) |
