@@ -71,8 +71,13 @@ jobs:
           if len(files) != 2 or remote != local:
               raise SystemExit("TestPyPI files differ from the reviewed distributions")
           PY
-          bin/python -m pip --isolated download --no-deps --no-cache-dir --only-binary=:all: \
-            --index-url https://test.pypi.org/simple/ "twiggle==${GITHUB_REF_NAME#v}"
+          # The package list pip reads can lag behind the JSON checked above.
+          for attempt in {1..10}; do
+            bin/python -m pip --isolated download --no-deps --no-cache-dir --only-binary=:all: \
+              --index-url https://test.pypi.org/simple/ "twiggle==${GITHUB_REF_NAME#v}" && break
+            [ "$attempt" -lt 10 ] || exit 1
+            sleep 15
+          done
           cmp "$GITHUB_WORKSPACE/dist/$wheel" "$wheel"
           bin/python -m pip --isolated install --no-deps --no-index "$wheel"
           bin/twiggle demo
