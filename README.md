@@ -50,14 +50,15 @@ With [uv](https://docs.astral.sh/uv/getting-started/installation/), install the
 beta from [PyPI](https://pypi.org/project/twiggle/):
 
 ```sh
-uv tool install 'twiggle==0.1.0b1'
+uv tool install twiggle
 twiggle --version
 ```
 
-Check that the command prints `twiggle 0.1.0b1`. If your terminal can't find
-it, run `uv tool update-shell` and open a new one. The
-[release notes](docs/releases/0.1.0b1.md) cover what's new, what we tested and
-how to upgrade.
+Check that the command prints a version. If your terminal can't find it, run
+`uv tool update-shell` and open a new one. To upgrade later, run
+`uv tool install twiggle@latest`, then `twiggle setup --check`. The
+[latest release notes](docs/releases/0.1.0b2.md) cover what changed, and the
+[first beta's notes](docs/releases/0.1.0b1.md) describe the main features.
 
 <details>
 <summary>Install from source instead</summary>
@@ -80,7 +81,7 @@ If `~/.local/bin` wasn't already on your `PATH`, add the `export PATH` line to
 </details>
 
 Use one installation at a time. To move from a source install to PyPI, follow
-[Before you switch](docs/releases/0.1.0b1.md#before-you-switch).
+[Before you switch](docs/releases/0.1.0b2.md#before-you-switch).
 
 **Want to try it first?** Run `twiggle demo`. It uses a temporary Git
 repository to show two tasks sharing one setup, then removes the demo.

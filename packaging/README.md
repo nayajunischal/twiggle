@@ -12,13 +12,14 @@ code, read files and access the network. `--restricted-env` limits inherited
 variables. Use a separate account or VM for untrusted code.
 
 ```sh
-uv tool install 'twiggle==0.1.0b1'
+uv tool install twiggle
 twiggle demo
 ```
 
 The demo uses a temporary repository. To connect Claude Code, Codex or
 OpenCode, run `twiggle setup` to install personal links and instructions,
 then `twiggle enable` in each chosen clone. Start a new chat.
+To upgrade, run `uv tool install twiggle@latest` and `twiggle setup --check`.
 Run `twiggle setup --remove` before uninstalling or changing install paths.
 
 [Guide](https://github.com/nayajunischal/twiggle) ·

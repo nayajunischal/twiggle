@@ -67,7 +67,7 @@ def build_parser(description):
     if hasattr(parser, "color"):
         parser.color = False
     parser.add_argument("-C", dest="directory", default=".", help="target Git checkout")
-    parser.add_argument("--version", action="version", version="%(prog)s 0.1.0b1")
+    parser.add_argument("--version", action="version", version="%(prog)s 0.1.0b2")
     parser.add_argument("--restricted-env", action="store_true",
                         help="inherit only basic system, locale and configuration paths")
     parser.add_argument("--pass-env", action="append", default=[], metavar="NAME",

@@ -13,7 +13,7 @@ body:
     attributes:
       label: Twiggle version
       description: Run `twiggle --version` or give the source commit. For an install failure, say how you tried to install it.
-      placeholder: "0.1.0b1, installed with uv"
+      placeholder: "0.1.0b2, installed with uv"
     validations:
       required: true
   - type: input
