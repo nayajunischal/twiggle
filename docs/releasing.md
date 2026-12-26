@@ -123,6 +123,9 @@ release build. Prefer a maintained Python and the prebuilt wheel.
    clean pinned installation before announcing the beta.
 4. On a failed upload, inspect both indexes before retrying. Never replace
    published files or skip an existing version silently. Re-run only failed
-   jobs while the original artifact is available. For a bad release, yank
+   jobs while the original artifact is available. If only **verify-testpypi**
+   failed because pip couldn't find the new version, TestPyPI's package list
+   was slow to update: use **Re-run failed jobs**. A new run would upload the
+   same files again and fail. For a bad release, yank
    the affected version, notify users, investigate and issue a new version.
    Revoke compromised access and review publisher settings before resuming.
