@@ -129,16 +129,12 @@ new shell. Agent setup is independent.
 Worktrees. Outside Git it opens the menu. Use a UTF-8 terminal at least 46
 columns by 17 rows with Python's standard `curses` module.
 
-![Worktrees showing two running commands, their branches and owners, and the sloth crew](worktrees.png)
+![Worktrees showing two running commands, their branches and owners, with a small Sprig in the header](worktrees.png)
 
-In Worktrees and Activity, Sprig works at a laptop when a command is
-running. The crew appears when commands run in multiple workspaces.
-Selecting an `available` workspace shows Pocket Sprig. Press **Enter** to
-see the workspace details and [Sprig peeking out of a box](mascots/sloth-peek.png).
-Sprig celebrates only after the dashboard demo succeeds.
-
-Read the **State** column for each workspace's status. The artwork uses
-Unicode Braille characters and needs no terminal graphics support.
+Read the **State** column for each workspace's status, and press **Enter**
+to see its details. Sprig stays small in the header and changes only to
+celebrate when the dashboard demo succeeds. The artwork uses Unicode
+Braille characters and needs no terminal graphics support.
 
 | Key | Action |
 | --- | --- |

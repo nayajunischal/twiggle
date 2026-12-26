@@ -17,7 +17,6 @@ import unittest
 from test_twiggle import CLI, RepoCase
 
 sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
-import dashboard
 import mascots
 
 BRAILLE = r"[\u2801-\u28ff]"
@@ -25,27 +24,10 @@ BRAILLE = r"[\u2801-\u28ff]"
 
 class Sprig(unittest.TestCase):
     def test_all_frames_fit_and_use_only_foreground_text(self):
-        for full, compact in (mascots.SPRIG, mascots.PEEK, mascots.ON_IT, mascots.ALL_DONE,
-                              mascots.CREW, mascots.POCKET):
-            for frame, width, height in ((full, 21, 8), (compact, 10, 3)):
-                self.assertEqual(len(frame), height)
-                self.assertRegex("".join(frame), BRAILLE)
-                for line in frame:
-                    self.assertEqual(len(line), width)
-                    self.assertNotRegex(line, r"[^ \u2800-\u28ff]")
-
-    def test_overview_uses_current_commands_instead_of_reservations_or_history(self):
-        rows = [{"state": "protected"}, {"state": "reserved"}, {"state": "available"},
-                {"state": "running", "id": "waiting"}, {"state": "running", "live": {"state": "orphaned"}}]
-        report = {"worktrees": rows, "queue": [{"id": "waiting"}], "activity": {"released": 10}}
-        self.assertIs(dashboard.overview_pose(report), mascots.SPRIG)
-        rows.append({"state": "running", "id": "build"})
-        self.assertIs(dashboard.overview_pose(report), mascots.ON_IT)
-        rows.append({"state": "running", "live": {"state": "running"}})
-        self.assertIs(dashboard.overview_pose(report), mascots.CREW)
-        rows.pop()
-        rows.pop()
-        self.assertIs(dashboard.overview_pose(report), mascots.SPRIG)
+        for frame in (mascots.SPRIG, mascots.ALL_DONE, mascots.POCKET):
+            self.assertEqual([len(line) for line in frame], [10] * 3)
+            self.assertRegex("".join(frame), r"^[ \u2800-\u28ff]+$")
+            self.assertRegex("".join(frame), BRAILLE)
 
 
 class Dashboard(RepoCase):
@@ -149,22 +131,24 @@ class Dashboard(RepoCase):
         return output.decode()
 
     @unittest.skipUnless(importlib.util.find_spec("curses"), "interactive terminal requires curses")
-    def test_idle_workspace_and_details_use_distinct_poses(self):
+    def test_idle_workspace_and_details_keep_the_same_small_sprig(self):
         task = self.acquire("task/finished")
         self.cli("release", task["lease"])
         text = self.picker("ui", keys=b"q", fullscreen=True, width=46, color=False)
         self.assertIn("Idle workspace", text)
         self.assertIn("Idle slot", text)
-        self.assertIn(mascots.POCKET[1][1].strip(), text)
-        text = self.picker("ui", keys=b"\rq", fullscreen=True, width=96, color=False)
+        self.assertIn(mascots.SPRIG[1].strip(), text)
+        # A bigger terminal has more room for rows, not for a bigger Sprig.
+        text = self.picker("ui", keys=b"\rq", fullscreen=True, width=96, height=36, color=False)
         self.assertIn("Workspace details", text)
         self.assertIn("available", text)
-        self.assertIn("⣤⠼⠛⠛⠛⠒⠒⢲", text)
+        self.assertIn(mascots.SPRIG[1].strip(), text)
+        self.assertEqual(set(re.findall(BRAILLE, text)), set("".join(mascots.SPRIG)) - {" "})
         self.assertNotIn("\x1b[38;", text)
 
     @unittest.skipUnless(importlib.util.find_spec("curses"), "interactive terminal requires curses")
     def test_only_successful_dashboard_demo_celebrates(self):
-        done = mascots.ALL_DONE[0][4].strip()
+        done = mascots.ALL_DONE[1].strip()
         self.assertNotIn(done, self.picker("ui", keys=b"\x1bkq", fullscreen=True))
         # This runs the whole demo, which can take over 10 seconds on a busy macOS runner.
         text = self.picker("ui", keys=b"\x1b5q", fullscreen=True, color=False, seconds=60)
@@ -209,7 +193,7 @@ class Dashboard(RepoCase):
 
     def test_picker_mascot_yields_to_long_project_names(self):
         text = self.picker(keys=b"q", color=False)
-        self.assertIn(mascots.POCKET[1][1].strip(), text)
+        self.assertIn(mascots.POCKET[1].strip(), text)
         self.assertIn("1 worktree  ·  0 reserved  ·  0 live", text)
         self.assertNotIn("\x1b[38;", text)
         self.assertNotRegex(self.picker(keys=b"q", height=17), BRAILLE)
@@ -285,9 +269,9 @@ class Dashboard(RepoCase):
         expect(b"Enter Save", b"s")
         expect(b"Saved", b"3\r")
         self.assertEqual(self.cli("settings", "--json"), {"pool_limit": 12, "live_limit": 4})
-        # The menu reuses the Worktrees pose; curses may simply scroll it into place.
         expect(b"Enter Open", b"\x1b")
-        self.assertRegex(expect(b"1  Worktrees", b"j"), BRAILLE)
+        # Every menu item shows the same Sprig, so moving doesn't redraw it.
+        self.assertNotRegex(expect(b"1  Worktrees", b"j"), BRAILLE)
         expect(b"review/my-work", b"1")
         expect(task["id"].encode(), b"\r")
         expect(b"Allocated", b"d")

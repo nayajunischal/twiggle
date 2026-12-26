@@ -2,10 +2,13 @@
 
 from contextlib import suppress
 
+import mascots
 from welcome import cells, fit
 
 
 class Frame:
+    body = 7  # The first row below the header.
+
     def __init__(self, screen, keys, *, cursor=False):
         self.screen, self.keys = screen, keys
         self.bold, self.muted = keys.A_BOLD, keys.A_NORMAL
@@ -27,8 +30,6 @@ class Frame:
         self.width = min(84, width - (4 if width >= 46 else 2 if width >= 42 else 1))
         self.top = (height - self.height) // 2
         self.left = (width - self.width) // 2
-        self.large = self.height >= 22 and self.width >= 56
-        self.body = 10 if self.large else 7
 
     def begin(self, lines=26):
         self.screen.erase()
@@ -43,19 +44,17 @@ class Frame:
             with suppress(self.keys.error):
                 self.screen.addstr(self.top + y, self.left + x, fit(text, remaining), style)
 
-    def header(self, pose, title, project, subtitle, clock=""):
-        art = pose[0 if self.large else 1]
-        start, y = (26, 2) if self.large else (14, 0)
-        margin = (start - 2 - max(map(len, art))) // 2
-        for i, line in enumerate(art, (self.body - 1 - len(art)) // 2):
-            self.put(i, margin, line, self.bold)
+    def header(self, title, project, subtitle, clock="", *, art=mascots.SPRIG):
+        start = 14
+        for y, line in enumerate(art, 1):
+            self.put(y, 1, line, self.bold)
         if self.width - start < 35:
             clock = ""
-        self.put(y, start, f"twiggle / {project}" if project else "twiggle",
+        self.put(0, start, f"twiggle / {project}" if project else "twiggle",
                  width=self.width - start - len(clock) - 1)
-        self.put(y, self.width - len(clock), clock)
-        self.put(y + 2, start, title, self.bold)
-        self.put(y + 4, start, subtitle)
+        self.put(0, self.width - len(clock), clock)
+        self.put(2, start, title, self.bold)
+        self.put(4, start, subtitle)
         self.put(self.body - 1, 0, "─" * self.width)
 
     def row(self, y, active):
