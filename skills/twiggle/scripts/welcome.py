@@ -15,8 +15,7 @@ from policy import LIVE_MAX
 from registry import Registry
 
 TEAL, GREEN = 30, 29
-SMALL_SPRIG = mascots.POCKET[1]
-MARK_WIDTH = max(map(len, SMALL_SPRIG)) + 2
+MARK_WIDTH = max(map(len, mascots.POCKET)) + 2
 COMMANDS = {
     "ui": "Open the dashboard",
     "settings": "Adjust workspace and live limits",
@@ -174,7 +173,7 @@ def show(directory=".", *, prompt=False):
     title = f"{bold}Twiggle{reset}{project}"
     if (prompt and size.lines >= len(commands) + 11 and "\n" not in project
             and max(len("Twiggle") + cells(project), cells(summary)) + MARK_WIDTH <= width):
-        for i, (line, label) in enumerate(zip(SMALL_SPRIG, (title, summary, ""))):
+        for i, (line, label) in enumerate(zip(mascots.POCKET, (title, summary, ""))):
             print(f"{'┌' if i == 0 else rail}  {bold}{line.ljust(MARK_WIDTH)}{reset}{label}")
     else:
         print(f"┌  {title}\n{rail}  {fit(summary, width)}\n{rail}")

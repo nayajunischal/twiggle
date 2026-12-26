@@ -7,7 +7,6 @@ import sys
 from contextlib import suppress
 from pathlib import Path
 
-import mascots
 import welcome
 from discovery import Refused, shown
 from registry import Registry
@@ -127,7 +126,7 @@ def picker(screen, curses, rows, project):
     frame = Frame(screen, curses, cursor=True)
     query, index = "", 0
     while True:
-        frame.begin(max(22, len(rows) + 16))
+        frame.begin(max(19, len(rows) + frame.body + 6))
         if frame.height < 6 or frame.width < 27:
             frame.put(0, 0, "Enlarge to 28 × 6 or Esc")
             screen.refresh()
@@ -144,7 +143,7 @@ def picker(screen, curses, rows, project):
             search, first = 1, 2
             frame.put(frame.height - 1, 0, "↑↓ Move  Enter Go  Esc Back", frame.bold)
         else:
-            frame.header(mascots.SPRIG, "Go to workspace", project, f"{len(matches)} of {len(rows)} workspaces")
+            frame.header("Go to workspace", project, f"{len(matches)} of {len(rows)} workspaces")
             search = frame.body
             first = search + (3 if frame.height >= 15 else 2)
             frame.workspace(first - 1)

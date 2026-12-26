@@ -5,7 +5,6 @@ import os
 import shutil
 from contextlib import suppress
 
-import mascots
 import policy
 import safepath
 import welcome
@@ -63,12 +62,12 @@ def edit(screen, keys, reg):
     row = 0
 
     while True:
-        frame.begin(22)
+        frame.begin(19)
         too_small = frame.height < 16 or frame.width < 40
         if too_small:
             frame.put(0, 0, "Enlarge to 42 × 16 or Esc to cancel")
         else:
-            frame.header(mascots.SPRIG, "Workspace settings", reg.primary.name,
+            frame.header("Workspace settings", reg.primary.name,
                          f"{reserved}/{len(pool)} slots reserved")
             y = frame.body
             value_x, range_x = frame.width // 2, frame.width - 9
