@@ -9,6 +9,10 @@ it and another to update the docs. With Twiggle, you can keep typing without
 stashing your changes, switching branches or setting up two more copies of
 the project by hand.
 
+<a href="media/launch-video/twiggle-launch.mp4"><img src="media/launch-video/poster.png" width="880" alt="Watch the one-minute Twiggle video. Sprig the sloth sits beside three furnished folders under a Twiggle sign."></a>
+
+[Watch the one-minute video](media/launch-video/twiggle-launch.mp4), with sound.
+
 [First task tutorial](docs/quickstart.md) · [Ask an agent to set it up](#ask-an-agent-to-set-it-up) · [Install it yourself](#install-it-yourself) · [Use Twiggle](#use-twiggle) · [How it works](#how-it-works)
 
 **Use Twiggle with trusted projects and agents.** Worktrees separate edits
@@ -150,6 +154,14 @@ Run the relevant checks for each task. Leave the changes for review.
 Report each branch, what changed and which checks passed.
 ```
 
+Here are three real Claude Code chats in one project. The first two work side
+by side. The third gets a folder they've finished with, so it skips the install:
+
+<img src="media/demos/agents.gif" width="880" alt="Two Claude Code chats each add a feature in their own folder, run the tests, commit and release. A third chat reuses one of those folders without installing packages. The developer's unfinished file is unchanged.">
+
+[Watch it with pause and rewind](media/demos/agents.mp4) ·
+[How it was recorded](media/demos/README.md)
+
 Twiggle provides the workspaces. Your agent decides how to run the jobs.
 [Parallel work in one chat](docs/agent-launchers.md#parallel-tasks-in-one-chat)
 requires a client that provides a session ID.
@@ -163,6 +175,25 @@ Leave the other two drafts open.
 
 You should see the login workspace become available again. Its commit
 stays on the task branch. The other two drafts stay in their own folders.
+
+### Use it from the terminal
+
+You can also reserve folders yourself. Task 1 installs the packages. Task 2
+gets the same folder back, ready to test:
+
+<img src="media/demos/cli.gif" width="880" alt="In a terminal, twiggle work reserves a new folder and packages are installed. After twiggle release, a second twiggle work reports a reused workspace with node ready, and the tests pass without an install.">
+
+```sh
+twiggle work claude task/add-cortado          # prints a lease
+cd "$(twiggle path add-cortado)"
+twiggle run --prepare LEASE -- npm ci         # installs and remembers the setup
+# Edit, test and commit. Then, from your project folder:
+twiggle release LEASE
+```
+
+`claude` labels the reservation and doesn't open an agent. To open one in the
+new folder, use [`twiggle start`](docs/agent-launchers.md#launch-a-separate-agent).
+[Watch it with pause and rewind](media/demos/cli.mp4).
 
 ### After pulling dependency changes
 
