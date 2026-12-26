@@ -3,117 +3,59 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=1920, height=1080" />
-<title>Twiggle: every task gets its own folder</title>
+<title>Twiggle: ready</title>
 <script src="assets/gsap.min.js"></script>
 <style>
 @font-face { font-family: "Gabarito"; src: url("assets/fonts/gabarito-latin-wght-normal.woff2") format("woff2"); font-weight: 400 900; }
 @font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2"); font-weight: 500; }
 @font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2"); font-weight: 700; }
-:root { --ink: #111416; --paper: #ffffff; --mint: #7adbbc; --soft: #6d7679; --add: #d3f4e6; --del: #ffdcd6; }
+:root { --ink: #111416; --paper: #ffffff; --mint: #7adbbc; }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--paper); }
 #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; color: var(--ink); font-family: "Gabarito", sans-serif; }
-#paper, #mint { position: absolute; inset: 0; }
-#paper { background: #eceeed; }
+#paper, #mint, #stage { position: absolute; inset: 0; }
+#paper { background: #e6e9e8; }
 #mint { background: var(--mint); }
-/* Titles: one line at a time, always in the same place */
-.title { position: absolute; left: 112px; top: 58px; font-size: 104px; line-height: 1; font-weight: 700; letter-spacing: -0.022em; white-space: nowrap; }
-#strip { position: absolute; left: 0; right: 0; top: 0; height: 226px; background: var(--paper); border-bottom: 7px solid var(--ink); }
-/* The world the camera moves over */
-#stage { position: absolute; inset: 0; }
 #world { position: absolute; left: 0; top: 0; width: 10px; height: 10px; transform-origin: 0 0; }
-.win { position: absolute; background: var(--paper); border: 7px solid var(--ink); border-radius: 26px; overflow: hidden; font-family: "JetBrains Mono", monospace; font-weight: 500; font-variant-ligatures: none; }
-.bar { height: 72px; padding: 0 30px; display: flex; align-items: center; justify-content: space-between; border-bottom: 7px solid var(--ink); font: 700 34px/1 "Gabarito", sans-serif; white-space: nowrap; }
-.bar .who { font-weight: 500; }
-.code { position: relative; padding: 24px 30px; white-space: pre; }
-.ln { height: 52px; line-height: 52px; font-size: 34px; }
-.old { color: var(--soft); }
-#you { left: 0; top: 0; width: 1360px; height: 640px; }
-#caret { position: absolute; left: 30px; top: 30px; width: 5px; height: 42px; background: var(--ink); }
-#term { position: absolute; left: 0; right: 0; bottom: 0; height: 150px; background: var(--ink); color: #fff; padding: 22px 30px; font-size: 29px; line-height: 50px; white-space: pre; }
-#term b { font-weight: 700; }
-#bug { position: absolute; left: 838px; top: -44px; width: 640px; background: #ff6a4d; border: 7px solid var(--ink); border-radius: 30px 30px 30px 6px; padding: 26px 34px 30px; font-size: 42px; line-height: 1.12; font-weight: 600; }
-#sprig { position: absolute; left: 1440px; top: 100px; width: 440px; height: 440px; }
-#sprig img { position: absolute; left: 0; top: 0; width: 440px; height: 440px; }
-#headclip { position: absolute; left: -40px; top: -80px; width: 520px; height: 312px; overflow: hidden; }
-#headin { position: absolute; left: 40px; top: 80px; width: 440px; height: 440px; }
+#world > * { position: absolute; }
+#world svg { position: absolute; left: 0; top: 0; overflow: visible; display: block; }
+svg text { font-family: "Gabarito", sans-serif; font-weight: 700; fill: var(--ink); }
+svg text.m { font-family: "JetBrains Mono", monospace; font-weight: 500; font-variant-ligatures: none; }
+#strip { position: absolute; left: 0; right: 0; top: 0; height: 226px; background: var(--paper); border-bottom: 7px solid var(--ink); }
+.title { position: absolute; left: 112px; top: 58px; height: 104px; line-height: 104px; font-weight: 700; letter-spacing: -0.022em; white-space: nowrap; }
+.chip { background: var(--ink); color: #fff; border-radius: 20px; padding: 0 30px; height: 84px; font: 500 38px/84px "JetBrains Mono", monospace; font-variant-ligatures: none; white-space: pre; }
+.sprig { width: 440px; height: 440px; }
+.sprig img { position: absolute; left: 0; top: 0; width: 440px; height: 440px; }
+.clip-head { position: absolute; left: -40px; top: -80px; width: 520px; height: 312px; overflow: hidden; }
+.head { position: absolute; left: 40px; top: 80px; width: 440px; height: 440px; }
 .pupil { position: absolute; width: 14px; height: 16px; border-radius: 50%; background: var(--ink); }
-#p1 { left: 98px; top: 146px; } #p2 { left: 185px; top: 107px; }
-#fix  { left: 1440px; top: -262px; width: 1010px; height: 306px; }
-#test { left: 1930px; top: 110px;  width: 1010px;  height: 404px; }
-#docs { left: 1440px; top: 594px;  width: 1150px; height: 300px; }
-.agent .code { padding: 20px 0; }
-.agent .ln { padding: 0 30px; height: 50px; line-height: 50px; font-size: 32px; }
-.add { background: var(--add); } .del { background: var(--del); }
-.foot { position: absolute; left: 30px; right: 30px; bottom: 22px; height: 44px; font: 600 36px/44px "Gabarito", sans-serif; white-space: nowrap; }
-.foot svg { width: 38px; height: 38px; vertical-align: -7px; margin-right: 12px; }
-/* End card */
-#end { position: absolute; left: 830px; top: 0; width: 1000px; height: 1080px; }
-#name { position: absolute; left: 0; top: 268px; font-size: 236px; line-height: 1; font-weight: 800; letter-spacing: -0.035em; }
-#line { position: absolute; left: 8px; top: 520px; font-size: 62px; line-height: 1.1; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
-#cmd { position: absolute; left: 8px; top: 634px; height: 104px; padding: 0 36px; background: var(--ink); color: #fff; border-radius: 22px; font: 500 38px/104px "JetBrains Mono", monospace; font-variant-ligatures: none; white-space: pre; }
-#where { position: absolute; left: 8px; top: 776px; font-size: 40px; font-weight: 500; white-space: nowrap; }
+.pupil.a { left: 98px; top: 146px; } .pupil.b { left: 185px; top: 107px; }
+#end { position: absolute; left: 890px; top: 0; width: 1000px; height: 1080px; }
+#name { position: absolute; left: 0; top: 200px; font-size: 236px; line-height: 1; font-weight: 800; letter-spacing: -0.035em; }
+.tag { position: absolute; left: 8px; font-size: 72px; line-height: 1; font-weight: 600; letter-spacing: -0.015em; white-space: nowrap; }
+#cmd { position: absolute; left: 8px; top: 664px; }
+#where { position: absolute; left: 8px; top: 784px; font-size: 42px; font-weight: 500; white-space: nowrap; }
 </style>
 </head>
 <body>
-<div id="root" data-composition-id="main" data-start="0" data-duration="29.5" data-width="1920" data-height="1080">
+<div id="root" data-composition-id="main" data-start="0" data-duration="58.6" data-width="1920" data-height="1080">
   <div id="paper"></div>
   <div id="mint"></div>
-
-  <div id="stage" data-layout-allow-overflow>
-    <div id="world" data-layout-allow-overflow>
-      <div class="win agent" id="fix" data-layout-allow-overlap data-layout-allow-occlusion data-layout-allow-overflow>
-        <div class="bar" data-layout-allow-overlap data-layout-allow-occlusion><span data-layout-allow-overlap data-layout-allow-occlusion>fix/empty-names</span><span class="who" data-layout-allow-overlap data-layout-allow-occlusion>Claude Code</span></div>
-        <div class="code"><div class="ln del" id="f1" data-layout-allow-overlap data-layout-allow-occlusion>- name: z.string().max(32),</div><div class="ln add" id="f2" data-layout-allow-overlap data-layout-allow-occlusion>+ name: z.string().trim().min(1).max(32),</div></div>
-        <div class="foot" id="ffoot" data-layout-allow-overlap data-layout-allow-occlusion><svg viewBox="0 0 38 38"><path d="M5 20 15 30 33 9" fill="none" stroke="#111416" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>4 tests pass</div>
-      </div>
-      <div class="win agent" id="test" data-layout-allow-overlap data-layout-allow-occlusion data-layout-allow-overflow>
-        <div class="bar" data-layout-allow-overlap data-layout-allow-occlusion><span data-layout-allow-overlap data-layout-allow-occlusion>test/iced-orders</span><span class="who" data-layout-allow-overlap data-layout-allow-occlusion>Codex</span></div>
-        <div class="code"><div class="ln add t" data-layout-allow-overlap data-layout-allow-occlusion>+ test("keeps an iced order iced", () => {</div><div class="ln add t" data-layout-allow-overlap data-layout-allow-occlusion>+   const db = openOrders(":memory:");</div><div class="ln add t" data-layout-allow-overlap data-layout-allow-occlusion>+   const order = db.add(newOrder.parse(ticket));</div><div class="ln add t" data-layout-allow-overlap data-layout-allow-occlusion>+   assert.equal(order.style, "Iced");</div></div>
-        <div class="foot" id="tfoot" data-layout-allow-overlap data-layout-allow-occlusion><svg viewBox="0 0 38 38"><path d="M5 20 15 30 33 9" fill="none" stroke="#111416" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>4 tests pass</div>
-      </div>
-      <div class="win agent" id="docs" data-layout-allow-overlap data-layout-allow-occlusion data-layout-allow-overflow>
-        <div class="bar" data-layout-allow-overlap data-layout-allow-occlusion><span data-layout-allow-overlap data-layout-allow-occlusion>docs/setup</span><span class="who" data-layout-allow-overlap data-layout-allow-occlusion>OpenCode</span></div>
-        <div class="code"><div class="ln del" id="d1" data-layout-allow-overlap data-layout-allow-occlusion>- From this directory, with Node.js 22.13+ and npm:</div><div class="ln add" id="d2" data-layout-allow-overlap data-layout-allow-occlusion>+ You need Node.js 22.13+ and npm. From this directory:</div></div>
-        <div class="foot" id="dfoot" data-layout-allow-overlap data-layout-allow-occlusion><svg viewBox="0 0 38 38"><path d="M5 20 15 30 33 9" fill="none" stroke="#111416" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>3 tests pass</div>
-      </div>
-
-      <div id="sprig" data-layout-allow-overflow>
-        <img src="assets/box-back.png" alt="" />
-        <div id="headclip" data-layout-allow-overflow><div id="headin"><img src="assets/head.png" alt="Sprig the sloth" /><i class="pupil" id="p1"></i><i class="pupil" id="p2"></i></div></div>
-        <img src="assets/box-front.png" alt="" />
-        <img src="assets/paw.png" alt="" id="paw" />
-      </div>
-
-      <div class="win" id="you" data-layout-allow-overlap data-layout-allow-occlusion data-layout-allow-overflow>
-        <div class="bar" data-layout-allow-overlap data-layout-allow-occlusion><span data-layout-allow-overlap data-layout-allow-occlusion>orders.js</span><span class="who" data-layout-allow-overlap data-layout-allow-occlusion>You</span></div>
-        <div class="code" id="code"><div class="ln old" data-layout-allow-overlap data-layout-allow-occlusion>    close: () => db.close(),</div><div class="ln old" data-layout-allow-overlap data-layout-allow-occlusion>  };</div><div class="ln old" data-layout-allow-overlap data-layout-allow-occlusion>}</div><div class="ln old" data-layout-allow-overlap data-layout-allow-occlusion> </div><div class="ln mine" data-layout-allow-overlap data-layout-allow-occlusion></div><div class="ln mine" data-layout-allow-overlap data-layout-allow-occlusion></div><div class="ln mine" data-layout-allow-overlap data-layout-allow-occlusion></div><div class="ln mine" data-layout-allow-overlap data-layout-allow-occlusion></div><div class="ln mine" data-layout-allow-overlap data-layout-allow-occlusion></div><i id="caret"></i></div>
-        <div id="term" data-layout-allow-overflow><b>agent $ </b><span id="cmdline"></span>
-<span id="stashout">Saved working directory and index state WIP on main: 0bffe27 Start Finch</span></div>
-      </div>
-      <div id="bug" data-layout-allow-overlap data-layout-allow-occlusion>New bug: orders with no name are getting through</div>
-    </div>
-  </div>
-
+  <div id="stage" data-layout-allow-overflow><div id="world" data-layout-allow-overflow></div></div>
   <div id="strip"></div>
-  <div class="title" id="t1" data-layout-allow-overlap data-layout-allow-occlusion>You’re halfway through a feature</div>
-  <div class="title" id="t2" data-layout-allow-overlap data-layout-allow-occlusion>Then a bug comes in</div>
-  <div class="title" id="t3" data-layout-allow-overlap data-layout-allow-occlusion>So you put an agent on it</div>
-  <div class="title" id="t4" data-layout-allow-overlap data-layout-allow-occlusion>There goes your train of thought</div>
-  <div class="title" id="t5" data-layout-allow-overlap data-layout-allow-occlusion>Twiggle gives every task its own folder</div>
-  <div class="title" id="t6" data-layout-allow-overlap data-layout-allow-occlusion>One agent fixes the bug</div>
-  <div class="title" id="t7" data-layout-allow-overlap data-layout-allow-occlusion>Another writes a test</div>
-  <div class="title" id="t8" data-layout-allow-overlap data-layout-allow-occlusion>A third updates the docs</div>
-  <div class="title" id="t9" data-layout-allow-overlap data-layout-allow-occlusion>And you never stopped typing</div>
-
+  <div id="titles"></div>
   <div id="end">
     <div id="name">Twiggle</div>
-    <div id="line">Every coding task gets its own folder</div>
-    <div id="cmd">uv tool install 'twiggle==0.1.0b1'</div>
+    <div class="tag" id="tag1" style="top:470px">Your agent’s ready</div>
+    <div class="tag" id="tag2" style="top:556px">Now its folder is too</div>
+    <div class="chip" id="cmd">uv tool install 'twiggle==0.1.0b1'</div>
     <div id="where">github.com/nayajunischal/twiggle</div>
   </div>
-  <audio id="foley" src="assets/foley.mp3" data-start="0" data-duration="29.5" data-track-index="9" data-volume="1"></audio>
+  <audio id="voice" src="assets/voice.mp3" data-start="0" data-duration="58.6" data-track-index="8" data-volume="1"></audio>
+  <audio id="sfx" src="assets/sfx.mp3" data-start="0" data-duration="58.6" data-track-index="9" data-volume="1"></audio>
 </div>
+<script src="assets/cues.js"></script>
+<script src="assets/draw.js"></script>
 <script src="assets/film.js"></script>
 </body>
 </html>
