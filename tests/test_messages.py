@@ -97,13 +97,19 @@ class Messages(RepoCase):
     def test_only_a_program_or_an_agent_sees_the_error_record(self):
         def ask(**env):
             master, slave = pty.openpty()
-            subprocess.run([CLI, "check", "nope"], cwd=self.repo, env={**self.env, **env}, stderr=slave, timeout=30,
-                           check=False)
-            os.close(slave)
-            with open(master, "rb", buffering=0) as output:
-                return output.read(4096).decode()
+            output = b""
+            try:
+                subprocess.run([CLI, "check", "nope"], cwd=self.repo, env={**self.env, **env}, stderr=slave,
+                               timeout=30, check=False)
+                # Read before closing: macOS discards what is unread once the terminal closes.
+                while select.select([master], [], [], 0.5)[0]:
+                    output += os.read(master, 4096)
+            finally:
+                os.close(master)
+                os.close(slave)
+            self.assertIn(b"unknown or expired lease", output)
+            return output.decode()
         self.assertNotIn("twiggle-error", ask())
-        self.assertIn("unknown or expired lease", ask())
         self.assertIn("unknown_lease", ask(CLAUDE_CODE_SESSION_ID="01234567-89ab-cdef-0123-456789abcdef"))
 
     def test_a_change_that_needs_a_person_never_suggests_a_retry(self):

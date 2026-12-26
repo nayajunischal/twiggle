@@ -201,10 +201,8 @@ class Recovery(RepoCase):
         self.assertEqual(self.cli("work", "claude", "task/one", "--compact", cwd=path), same)
         self.assertEqual(self.cli("work", "claude", "task/one", "--compact", "--base", first["base"]), same)
         self.assertIn("not applied", self.cli("work", "claude", "task/one", "--compact", "--base", "HEAD")["base_note"])
-        full = self.cli("work", "claude", "task/one")
-        self.assertEqual({k: full[k] for k in same}, same)
-        self.assertEqual({k: full[k] for k in full if k in self.cli("check", first["lease"]) and k not in same},
-                         {k: v for k, v in self.cli("check", first["lease"]).items() if k not in same})
+        # The full form has everything `check` reports, too.
+        self.assertEqual(self.cli("work", "claude", "task/one"), {**self.cli("check", first["lease"]), **same})
         self.assertEqual((path / "README").read_text(), "draft")
         self.assertEqual(self.cli("status", "--json")["pool"], 1)
 
