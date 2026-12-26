@@ -1,5 +1,6 @@
 /* One paused timeline, timed to the voice. C[id] = [start, end] of each spoken sentence. */
 (function () {
+  const V = +document.querySelector("#root").dataset.height > 1080; // the 9:16 cut: same timing, its own layout
   const C = window.CUES, END = 58.6;
   const tl = gsap.timeline({ paused: true });
   const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
@@ -11,12 +12,13 @@
   /* ---------- the set ---------- */
   const line = add(`<div id="ground" style="left:-6000px;top:736px;width:24000px;height:9px;background:${INK}"></div>`);
   const branch = add(`<div id="branch" style="left:0;top:0;width:10px;height:10px"><svg width="10" height="10"><path id="br" d="M250 740 Q330 740 350 790 Q372 836 440 836 H800" ${st("none", 11)}/><g id="commit"><circle cx="560" cy="836" r="22" ${st("#ff6a4d", 9)}/><text x="600" y="814" font-size="46">fix-search</text></g></svg></div>`);
-  add(`<div id="sign" style="left:860px;top:-420px;width:1180px;height:520px"><svg width="1180" height="520"><path d="M200 300 V520 M980 300 V520" ${st("none", 14)}/><rect x="8" y="8" width="1164" height="300" rx="34" ${st("#fff", 13)}/><text x="590" y="232" font-size="250" text-anchor="middle" style="font-weight:800;letter-spacing:-8px">Twiggle</text></svg></div>`);
+  add(`<div id="sign" style="left:${V ? -140 : 860}px;top:${V ? -1980 : -420}px;width:1180px;height:520px"><svg width="1180" height="520"><path d="M200 300 V520 M980 300 V520" ${st("none", 14)}/><rect x="8" y="8" width="1164" height="300" rx="34" ${st("#fff", 13)}/><text x="590" y="232" font-size="250" text-anchor="middle" style="font-weight:800;letter-spacing:-8px">Twiggle</text></svg></div>`);
   room("A", 0, ["fix-login", "free", "fix-search", "checking…", "free", "dark-mode"]);
-  room("B", 1000, ["add-tests", "free"]);
-  room("D", 2000, ["update-docs", "free"]);
+  const BX = V ? 0 : 1000, BY = V ? -780 : 0, DX = V ? 0 : 2000, DY = V ? -1560 : 0; // side by side, or a tower
+  room("B", BX, ["add-tests", "free"], BY);
+  room("D", DX, ["update-docs", "free"], DY);
   room("Y", 9000, ["your folder"]);
-  add(`<div class="chip" id="wt" style="left:1010px;top:800px;height:130px;font-size:72px;line-height:130px;border-radius:30px;padding:0 50px">$ git worktree add</div>`);
+  add(`<div class="chip" id="wt" style="left:${V ? 0 : 1010}px;top:800px;height:130px;font-size:72px;line-height:130px;border-radius:30px;padding:0 50px">$ git worktree add</div>`);
   add(`<div id="dnd" style="left:9368px;top:74px;width:190px;height:230px"><svg width="190" height="230"><path d="M95 4 L40 66 M95 4 L150 66" ${st("none", 7)}/><rect x="6" y="64" width="178" height="150" rx="18" ${st("#ff6a4d", 9)}/><text x="95" y="112" font-size="40" text-anchor="middle">Do not</text><text x="95" y="154" font-size="40" text-anchor="middle">disturb</text><path d="M62 184 H128" ${st("none", 7)}/></svg></div>`);
   sprig("S", -620, 306);
   add(`<div id="key" style="left:-400px;top:330px;width:200px;height:90px"><svg width="200" height="90"><circle cx="34" cy="45" r="24" ${st("#ffc83d", 9)}/><path d="M58 45 H120 M98 45 V66 M118 45 V62" ${st("none", 10)}/></svg></div>`);
@@ -28,18 +30,20 @@
   /* twelve crates */
   const pile = [];
   for (let i = 0; i < 12; i++) { const x = 5960 + (i % 4) * 226, y = 736 - Math.floor(i / 4) * 178; pile.push(add(`<div class="pile" style="left:${x}px;top:${y - 178}px;width:226px;height:178px"><svg width="226" height="178">${crate(113, 174, "install", 218)}</svg></div>`)); }
-  const num = (id, n, a, b) => add(`<div id="${id}" style="left:5020px;top:60px;width:860px;height:640px"><svg width="860" height="640"><text x="0" y="430" font-size="560" style="font-weight:800;letter-spacing:-22px">${n}</text><text x="12" y="548" font-size="76">${a}</text><text x="12" y="624" font-size="54" style="font-weight:500">${b}</text></svg></div>`);
+  const num = (id, n, a, b) => add(`<div id="${id}" style="left:${V ? 5966 : 5020}px;top:${V ? -480 : 60}px;width:860px;height:640px"><svg width="860" height="640"><text x="0" y="430" font-size="560" style="font-weight:800;letter-spacing:-22px">${n}</text><text x="12" y="548" font-size="76">${a}</text><text x="12" y="624" font-size="54" style="font-weight:500">${b}</text></svg></div>`);
   num("n15", "15", "tasks", "run both ways"); num("n12", "12", "installs", "a fresh folder for each task"); num("n1", "1", "install", "with Twiggle");
-  add(`<div id="note" style="left:5966px;top:104px;width:900px;height:70px"><svg width="900" height="70"><text x="0" y="52" font-size="46" style="font-weight:500">Scripted test on one Mac</text></svg></div>`);
+  add(`<div id="note" style="left:5966px;top:${V ? 772 : 104}px;width:900px;height:70px"><svg width="900" height="70"><text x="0" y="52" font-size="46" style="font-weight:500">Scripted test on one Mac</text></svg></div>`);
   sprig("E", 12000, 0);
   agent("yel", "#ffc83d"); agent("blu", "#6f9bff"); agent("cor", "#ff6a4d");
 
   /* ---------- helpers ---------- */
   const w = $("#world");
-  const cam = (cx, cy, s) => ({ x: 960 - cx * s, y: 654 - cy * s, scale: s });
+  const cam = (cx, cy, s) => ({ x: (V ? 540 : 960) - cx * s, y: (V ? 1060 : 654) - cy * s, scale: s });
   const move = (t, d, cx, cy, s, ease = "power3.inOut") => to(w, { ...cam(cx, cy, s), duration: d, ease }, t);
-  const ROOM = (x) => [x + 450, 345, 1.1];
-  init(w, cam(...ROOM(0)));
+  const ROOM = (x, y = 0) => [x + 450, y + 345, V ? 1.06 : 1.1];
+  const DOOR = (x) => (V ? [x + 365, 345, 0.84] : [x + 390, 345, 1.1]); // room to stand outside
+  init(w, cam(...(V ? DOOR(0) : ROOM(0))));
+  if (V) move(1.9, 0.8, ...ROOM(0));
   const pop = (el, t, from = 0.3, ease = "back.out(1.9)", d = 0.34) => { vis(el, 1, t); tl.fromTo(el, { scale: from }, { scale: 1, duration: d, ease, immediateRender: false }, t); };
   const gone = (el, t) => vis(el, 0, t);
   const place = (a, x, y, t) => tl.set(a, { x, y, scaleX: 1, scaleY: 1, autoAlpha: 1 }, t);
@@ -55,7 +59,7 @@
     }
     pos[a] = [x, y];
   };
-  const pos = { "#cor": [-250, 655], "#yel": [150, -500], "#blu": [700, -500], "#S": [0, 0] };
+  const pos = { "#cor": [V ? -150 : -250, 655], "#yel": [150, -500], "#blu": [700, -500], "#S": [0, 0] };
   const at = (a, x, y, t) => { pos[a] = [x, y]; place(a, x, y, t); };
   const look = (a, t, x, y) => to(`${a}-pup`, { x, y, duration: 0.12, ease: "power2.out" }, t);
   const blink = (a, t) => { to(`${a}-eyes`, { scaleY: 0.08, duration: 0.05 }, t); to(`${a}-eyes`, { scaleY: 1, duration: 0.08 }, t + 0.08); };
@@ -75,8 +79,10 @@
 
   /* headline strip */
   const title = (txt, a, b) => {
-    const e = document.createElement("div"); e.className = "title"; e.style.fontSize = Math.min(104, Math.floor(1690 / (txt.length * 0.468))) + "px";
-    e.innerHTML = txt.split(" ").map((x) => `<span style="display:inline-block">${x}</span>`).join(" "); $("#titles").appendChild(e);
+    const e = document.createElement("div"); e.className = "title"; const ws = txt.split(" "), cut = ws.map((_, i) => Math.max(ws.slice(0, i + 1).join(" ").length, ws.slice(i + 1).join(" ").length)); // 9:16: the evenest two lines
+    const brk = V && txt.length > 17 ? cut.indexOf(Math.min(...cut)) : -1;
+    e.style.fontSize = V ? Math.min(114, Math.floor(915 / ((brk < 0 ? txt.length : cut[brk]) * 0.468))) + "px" : Math.min(104, Math.floor(1690 / (txt.length * 0.468))) + "px";
+    e.innerHTML = ws.map((x, i) => `<span style="display:inline-block">${x}</span>${i === brk ? "<br>" : " "}`).join(""); $("#titles").appendChild(e);
     if (a > 0) { init(e, { autoAlpha: 0 }); vis(e, 1, a); tl.fromTo(e.querySelectorAll("span"), { opacity: 0, filter: "blur(7px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.14, stagger: 0.05, ease: "power2.out" }, a); }
     if (b) vis(e, 0, b);
   };
@@ -93,10 +99,10 @@
   const a = C.why1[0];
   at("#yel", 150, -60, a + 0.2); hop("#yel", a + 0.21, 170, 655, 0.42, 0); mood("#yel", 1, a);
   at("#blu", 700, -60, a + 0.55); hop("#blu", a + 0.56, 600, 655, 0.42, 0); look("#cor", a + 0.6, 9, 0); look("#cor", a + 0.9, -9, 0);
-  move(a + 1.7, 0.8, 1450, 390, 0.6);
+  move(a + 1.7, 0.8, ...(V ? [450, -510, 0.48] : [1450, 390, 0.6]));
   const split = a + 2.35;
   pop("#B", split, 0.3); pop("#D", split + 0.22, 0.3); snd("pop", split, 0.5); snd("pop", split + 0.22, 0.5, 1.12);
-  hop("#blu", split + 0.4, 2380, 655, 0.75, 330); hop("#yel", split + 0.55, 1380, 655, 0.7, 260);
+  hop("#blu", split + 0.4, DX + 380, DY + 655, 0.75, V ? 160 : 330); hop("#yel", split + 0.55, BX + 380, BY + 655, 0.7, V ? 160 : 260);
   look("#cor", split + 0.6, 0, 0);
   pop("#wt", C.why2[0] + 0.1, 0.6, "back.out(1.5)"); snd("key", C.why2[0] + 0.1, 0.5, 0.7); gone("#wt", C.why4[0] + 0.3);
   ["A", "B", "D"].forEach((r, i) => { const t = C.why3[0] + 0.9 + i * 0.16; vis(`#${r}-ghost`, 1, t); snd("tick", t, 0.4); });
@@ -116,19 +122,20 @@
   const i1 = C.why4[0] + 0.55, d1 = C.why4[1] - i1 + 0.05;
   move(C.why4[0] - 0.25, 0.65, ...ROOM(0));
   install("A", 0, i1, d1, "#cor"); blink("#cor", i1 + 0.9); look("#cor", i1 + 1.7, -8, 4); blink("#cor", i1 + 2.4); look("#cor", i1 + 2.8, 6, -6);
-  move(C.why5[0] - 0.3, 0.45, ...ROOM(1000)); install("B", 1000, C.why5[0] + 0.12, 1.4, "#yel");
-  move(C.why6[0] - 0.25, 0.4, ...ROOM(2000)); install("D", 2000, C.why6[0] + 0.1, 0.85, "#blu");
+  move(C.why5[0] - 0.3, 0.45, ...ROOM(BX, BY)); install("B", 1000, C.why5[0] + 0.12, 1.4, "#yel");
+  move(C.why6[0] - 0.25, 0.4, ...ROOM(DX, DY)); install("D", 2000, C.why6[0] + 0.1, 0.85, "#blu");
 
   /* ---------- 4. the hotel ---------- */
   const hit = C.tw[0] - 0.06, open = C.tw[0] + 1.35;
-  move(hit - 0.72, 0.72, 1130, 235, 0.52);
+  const WIDE = V ? [140, -924, 0.46] : [1130, 235, 0.52], drop = cam(...WIDE), at0 = `${drop.x - 400 * drop.scale}px ${drop.y + 500 * drop.scale}px`;
+  move(hit - 0.72, 0.72, ...WIDE);
   snd("whoosh", hit - 0.25, 0.32);
   vis("#S", 1, hit - 0.42);
   init("#S", { transformOrigin: "50% 100%" }); init(["#S-head", "#E-head"], { y: 245, x: 34, rotation: 7, transformOrigin: "50% 100%" }); init(["#S-paw", "#E-paw"], { autoAlpha: 0 });
   tl.fromTo("#S", { y: -1300, rotation: -9 }, { y: 0, rotation: 0, duration: 0.42, ease: "power2.in", immediateRender: false }, hit - 0.42);
   tl.fromTo("#S", { scaleX: 1.16, scaleY: 0.8 }, { scaleX: 1, scaleY: 1, duration: 0.5, ease: "elastic.out(1,0.5)", immediateRender: false }, hit);
   snd("impact", hit, 0.8);
-  init("#mint", { clipPath: "circle(0px at 178px 780px)" }); to("#mint", { clipPath: "circle(2100px at 178px 780px)", duration: 0.6, ease: "power2.inOut" }, hit);
+  init("#mint", { clipPath: `circle(0px at ${at0})` }); to("#mint", { clipPath: `circle(2300px at ${at0})`, duration: 0.6, ease: "power2.inOut" }, hit);
   ["#cor", "#yel", "#blu"].forEach((g, i) => { to(g, { scaleX: 0, scaleY: 0, duration: 0.14, ease: "power2.in" }, hit + 0.12 + i * 0.12); gone(g, hit + 0.3 + i * 0.12); });
   const rise = (s, t) => { to(`#${s}-head`, { y: 0, x: 0, rotation: 0, duration: 0.5, ease: "power4.out" }, t); vis(`#${s}-paw`, 1, t + 0.28); tl.fromTo(`#${s}-paw`, { y: -22 }, { y: 0, duration: 0.14, ease: "power2.in", immediateRender: false }, t + 0.28); snd("pop", t + 0.05, 0.5, 1.15); };
   rise("S", hit + 0.45);
@@ -137,7 +144,7 @@
   ["A", "B", "D"].forEach((r, i) => { label(r, 1, open + 0.25 + i * 0.12); snd("tick", open + 0.25 + i * 0.12, 0.45, 1 + i * 0.08); });
 
   /* ---------- 5. check in, check out ---------- */
-  const DESK = [130, 425, 0.87];
+  const DESK = V ? [35, -115, 0.585] : [130, 425, 0.87];
   const b = C.in1[0];
   move(b - 0.5, 0.7, ...DESK);
   at("#cor", -1120, 740, b - 0.3); mood("#cor", 1, b - 0.3); look("#cor", b - 0.3, 9, 0);
@@ -185,7 +192,7 @@
 
   /* ---------- 8. twelve became one ---------- */
   const g = C.num[0];
-  move(g - 0.5, 0.75, 5930, 372, 1); snd("whoosh", g - 0.12, 0.3, 0.9);
+  move(g - 0.5, 0.75, ...(V ? [6418, 82, 0.92] : [5930, 372, 1])); snd("whoosh", g - 0.12, 0.3, 0.9);
   vis("#n15", 1, g - 0.5); gone("#n15", g + 1.3); vis("#n12", 1, g + 1.3); snd("tick", g + 1.3, 0.5, 0.8);
   pile.forEach((p, i) => { const t = g + 1.05 + i * 0.055; vis(p, 1, t); tl.fromTo(p, { y: -760 }, { y: 0, duration: 0.24, ease: "power2.in", immediateRender: false }, t); snd("thud", t + 0.24, 0.26, 0.95 + (i % 4) * 0.06); });
   const one = g + 2.72;
@@ -195,7 +202,7 @@
 
   /* ---------- 9. your own folder ---------- */
   const y = C.own1[0];
-  move(y - 0.5, 0.7, ...ROOM(8940)); snd("whoosh", y - 0.15, 0.28);
+  move(y - 0.5, 0.7, ...DOOR(9000)); snd("whoosh", y - 0.15, 0.28);
   code("Y", y + 0.1, 0.45);
   init("#dnd", { transformOrigin: "50% 2%" }); vis("#dnd", 1, y + 0.75);
   tl.fromTo("#dnd", { rotation: 26, scale: 0.6 }, { rotation: 0, scale: 1, duration: 1.3, ease: "elastic.out(1.1,0.28)", immediateRender: false }, y + 0.75); snd("pop", y + 0.78, 0.5, 0.8);
@@ -205,8 +212,8 @@
 
   /* ---------- 10. ready ---------- */
   const z = C.end1[0];
-  to("#strip", { y: -240, duration: 0.4, ease: "power3.inOut" }, z - 0.75);
-  to(w, { x: 390 - 12220 * 1.3, y: 520 - 220 * 1.3, scale: 1.3, duration: 0.75, ease: "power3.inOut" }, z - 0.8); snd("whoosh", z - 0.45, 0.3, 0.95);
+  to("#strip", { y: V ? -500 : -240, duration: 0.4, ease: "power3.inOut" }, z - 0.75);
+  to(w, { x: (V ? 440 : 390) - 12220 * 1.3, y: (V ? 640 : 520) - 220 * 1.3, scale: 1.3, duration: 0.75, ease: "power3.inOut" }, z - 0.8); snd("whoosh", z - 0.45, 0.3, 0.95);
   to("#ground", { autoAlpha: 0, duration: 0.2 }, z - 0.75);
   vis("#E", 1, z - 0.8); rise("E", z - 0.1); eyes("E", z + 0.1, 8, 3);
   vis("#end", 1, z);
@@ -216,7 +223,6 @@
   at("#cor", 12440, -500, C.end2[0] - 0.05); hop("#cor", C.end2[0], 12440, 500, 0.36, 0, 1, 0.6); look("#cor", C.end2[0], 0, 0); soft("#tag1", C.end2[0]); eyes("E", C.end2[0] + 0.3, 7, 9);
   soft("#tag2", C.end3[0]); hop("#cor", C.end3[0] + 0.75, 12440, 500, 0.4, 46); blink("#cor", C.end3[0] + 0.3);
   tl.fromTo("#cmd", { clipPath: "inset(0 100% 0 0 round 20px)" }, { clipPath: "inset(0 0% 0 0 round 20px)", duration: 0.4, ease: "power3.out" }, C.end3[1] + 0.15); snd("key", C.end3[1] + 0.2, 0.5, 0.75);
-  tl.fromTo("#where", { opacity: 0 }, { opacity: 1, duration: 0.2 }, C.end3[1] + 0.45);
   blink("#cor", END - 1.4);
   tl.set({}, {}, END);
 

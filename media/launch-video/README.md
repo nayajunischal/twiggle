@@ -1,9 +1,13 @@
 # Launch video
 
-`twiggle-launch.mp4` is a 59-second film for X, YouTube and the website
-(1920×1080, 30 fps). The headlines carry the story without sound.
-`twiggle-launch.srt` has the captions to upload with it, and `script.txt` has
-the narration.
+A 59-second film in two shapes:
+
+- `twiggle-launch.mp4` (1920×1080) for YouTube, X and the website
+- `twiggle-launch-mobile.mp4` (1080×1920) for Shorts, Reels and TikTok
+
+The headlines carry the story without sound. `twiggle-launch.srt` has captions
+for both, and `script.txt` has the narration. Neither shows a version number,
+so they don't need a new render for each release.
 
 Each folder is drawn as a hotel room and its installed packages as furniture.
 The `.env` message is the one `twiggle release` prints. Twiggle refuses the
@@ -14,6 +18,8 @@ a scripted test on one Mac.
 
 ## Change it
 
+- `index.html` is the wide version and `mobile.html` the tall one. They share
+  everything in `assets/`.
 - `assets/draw.js` draws the rooms and agents.
 - `assets/film.js` has the headlines and movement.
 - `assets/cues.js` holds the start and end of each spoken sentence. The
@@ -25,6 +31,7 @@ To render with [HyperFrames](https://github.com/heygen-com/hyperframes)
 
 ```sh
 HYPERFRAMES_NO_TELEMETRY=1 npx hyperframes@0.10.74 render --quality delivery -o twiggle-launch.mp4
+HYPERFRAMES_NO_TELEMETRY=1 npx hyperframes@0.10.74 render -c mobile.html --quality delivery -o twiggle-launch-mobile.mp4
 ```
 
 ## Credits
