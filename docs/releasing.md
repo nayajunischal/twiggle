@@ -1,7 +1,9 @@
 # Releasing the Python CLI
 
-`twiggle` targets PyPI. The first candidate is `0.1.0b1`. A local build,
-push, PR, tag or default manual workflow run does **not** publish anything.
+`twiggle` is on [PyPI](https://pypi.org/project/twiggle/). The first release was
+`0.1.0b1`. A published version can't be replaced, so change the version before
+releasing again. A local build, push, PR, tag or default manual workflow run
+does **not** publish anything.
 Never use a long-lived upload token. Leave `TWIGGLE_RELEASE_TAG` unset
 outside an approved release.
 
@@ -94,9 +96,13 @@ release build. Prefer a maintained Python and the prebuilt wheel.
 ## Authorized release only
 
 1. Confirm checks passed on the reviewed `main` commit. Create a signed,
-   protected tag matching the version, e.g. `v0.1.0b1`. Run **Release** on
-   the tag with **publish** left unchecked. Inspect the distributions and
-   hashes. A skipped publish job is expected.
+   protected tag matching the version, e.g. `v0.1.0b1`. Before pushing it, run
+   `git cat-file tag v0.1.0b1` and look for a signature: with SSH signing, Git
+   2.43 made an unsigned tag after a wrong passphrase, and a pushed tag can't be
+   replaced. Run **Release** on the tag with **publish** left unchecked.
+   Inspect the distributions and hashes. A skipped publish job is expected. If the macOS job says it "was not
+   acquired by Runner", GitHub had no Mac free and no test ran. Use **Re-run
+   failed jobs** on the same run, which keeps the files already built.
 2. With explicit authorization set the repository variable
    `TWIGGLE_RELEASE_TAG` to the exact tag. Dispatch **Release** on that tag
    with **publish** checked. Verify the SHA, tag, checks and artifact hashes

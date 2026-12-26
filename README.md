@@ -46,15 +46,24 @@ dependencies and needs no background service.
 
 ### Install the CLI
 
-Read the [Twiggle 0.1.0b1 release notes](docs/releases/0.1.0b1.md) for changes,
-upgrade steps and beta limitations. Until the PyPI release is announced,
-install from source below or [build a local wheel](docs/releasing.md#local-validation).
-Avoid similarly named packages on other registries.
-Use one installation at a time. If you already have a linked checkout,
-follow the [update instructions](docs/agent-launchers.md#updating-a-linked-installation).
+With [uv](https://docs.astral.sh/uv/getting-started/installation/), install the
+beta from [PyPI](https://pypi.org/project/twiggle/):
 
-For a source install, keep the Twiggle folder in place: the command links
-to it.
+```sh
+uv tool install 'twiggle==0.1.0b1'
+twiggle --version
+```
+
+Check that the command prints `twiggle 0.1.0b1`. If your terminal can't find
+it, run `uv tool update-shell` and open a new one. The
+[release notes](docs/releases/0.1.0b1.md) cover what's new, what we tested and
+how to upgrade.
+
+<details>
+<summary>Install from source instead</summary>
+
+Use this to follow `main` or change Twiggle itself. Keep the folder in place:
+the command links to it.
 
 ```sh
 git clone https://github.com/nayajunischal/twiggle.git "$HOME/.local/share/twiggle"
@@ -64,9 +73,14 @@ export PATH="$HOME/.local/bin:$PATH"
 twiggle --version
 ```
 
-Check that the command prints `twiggle 0.1.0b1`. If `~/.local/bin` wasn't
-already on your `PATH`, add the `export PATH` line to `~/.zshrc` or
-`~/.bashrc` so new terminals can find Twiggle.
+If `~/.local/bin` wasn't already on your `PATH`, add the `export PATH` line to
+`~/.zshrc` or `~/.bashrc`. Later, follow the
+[update instructions](docs/agent-launchers.md#updating-a-linked-installation).
+
+</details>
+
+Use one installation at a time. To move from a source install to PyPI, follow
+[Before you switch](docs/releases/0.1.0b1.md#before-you-switch).
 
 **Want to try it first?** Run `twiggle demo`. It uses a temporary Git
 repository to show two tasks sharing one setup, then removes the demo.

@@ -7,20 +7,19 @@ stays open.
 ## 1. Install and try the demo
 
 On macOS or Linux, you'll need Git 2.36+, `python3` 3.9+ with `venv`, and
-`lsof`. For a fresh source install, run these commands in a terminal.
-If you already have Twiggle, skip to `twiggle --version`.
+`lsof`. Install Twiggle with
+[uv](https://docs.astral.sh/uv/getting-started/installation/), or
+[from source](../README.md#install-the-cli). If you already have it, skip the
+first line.
 
 ```sh
-git clone https://github.com/nayajunischal/twiggle.git "$HOME/.local/share/twiggle"
-mkdir -p "$HOME/.local/bin"
-ln -s "$HOME/.local/share/twiggle/skills/twiggle/scripts/twiggle.py" "$HOME/.local/bin/twiggle"
-export PATH="$HOME/.local/bin:$PATH"
+uv tool install 'twiggle==0.1.0b1'
 twiggle --version
 twiggle demo
 ```
 
-Keep the source folder. If needed, add the `export` line to `~/.zshrc` or
-`~/.bashrc` for new terminals. The demo needs no agent account. It creates a
+If your terminal can't find `twiggle`, run `uv tool update-shell` and open a
+new one. The demo needs no agent account. It creates a
 temporary repo, saves work on one branch and reuses the Python environment
 on another. Look for this final line:
 
