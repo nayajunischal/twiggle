@@ -62,7 +62,7 @@ def adopt(reg, args):
         head = reg.trees[slot["path"]]["HEAD"]
         running = reserve(reg.command_lock(key))
         if not running:
-            raise Refused("another command is running in this workspace")
+            raise Refused("another command is running in this workspace", code="workspace_busy")
 
     with running:
         root = Path(slot["path"])

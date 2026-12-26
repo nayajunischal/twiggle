@@ -15,10 +15,11 @@ agent to check `git config --local --bool --default false --get twiggle.enabled`
 before editing. Only `true` activates the [skill](../skills/twiggle/SKILL.md)
 for ordinary requests.
 
-For an independent edit from the primary checkout, the **agent** checks
-`twiggle current` first. If no reservation exists for the new task it calls
-`twiggle work HOST task/receipt-total --compact`, checks the private lease and
-works at the returned path. `work` starts from the default branch, not from
+For an independent edit from the primary checkout, the **agent** calls
+`twiggle work HOST task/receipt-total --compact` and works at the returned
+path. That one command refuses if the clone isn't enabled or the chat already
+holds a different task, and verifies the workspace it returns. Repeating it
+[returns the same workspace](cli.md#chat-receipts). `work` starts from the default branch, not from
 the branch you're on. If the task builds on your current branch, say so, and
 the agent passes `--base HEAD`. Only committed work is included. Shell `cd` doesn't move the
 editor or the next tool. The agent must use the new directory for each
@@ -106,8 +107,9 @@ If task one already exists, skip its allocation. Use its verified
 private. `twiggle check LEASE` verifies one assignment before dispatch.
 The host schedules workers; Twiggle reserves the directories. Keep the
 coordinator in the primary, use explicit task paths, and finish each job
-independently. Releasing one doesn't release the others. If a command
-fails, inspect `current --all` before retrying; this isn't an atomic batch.
+independently. Releasing one doesn't release the others. This isn't an atomic
+batch: if a command fails, repeat it. A task that was already reserved comes
+back with `"action": "existing"`.
 
 ### Session identity
 

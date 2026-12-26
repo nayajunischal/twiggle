@@ -33,7 +33,23 @@ def say(text=""):
 
 
 class Refused(Exception):
-    """An operation cannot proceed without risking another task's state."""
+    """An operation cannot proceed without risking another task's state.
+
+    `code` is a stable name an agent can act on; docs/cli.md lists them. `then`
+    is a command the agent may run itself, and `ask_user` one that only a
+    person may. `like` keeps all three when a message is wrapped."""
+
+    code, then, ask_user = "refused", None, None
+
+    def __init__(self, message="", *, code=None, then=None, ask_user=None, like=None):
+        super().__init__(message)
+        if isinstance(like, Refused):
+            self.code, self.then, self.ask_user = like.code, like.then, like.ask_user
+        self.code, self.then, self.ask_user = code or self.code, then or self.then, ask_user or self.ask_user
+
+
+def git_status(path):
+    return "git", "-C", str(path), "status", "--short"
 
 
 @lru_cache(maxsize=1)
@@ -142,7 +158,7 @@ def worktrees(root):
         # Every command lists worktrees, so this is where an old Git shows up.
         if version := outdated_git(root):
             raise Refused(f"Twiggle needs Git {'.'.join(map(str, MIN_GIT))} or newer, but found {version}. "
-                          "Update Git, then try again.") from error
+                          "Update Git, then try again.", code="outdated_git") from error
         raise
     result = {}
     for block in listing.split("\0\0"):
@@ -181,7 +197,7 @@ def default_branch(root):
         if remote:
             return remote, "origin/" + name
     raise Refused("cannot tell which branch is the default; choose one with --base, "
-                  "for example --base HEAD to start from the current branch")
+                  "for example --base HEAD to start from the current branch", code="no_default_branch")
 
 
 def left_out(root, base):
@@ -427,14 +443,15 @@ def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=Non
         verified_gitdir = git(path, "rev-parse", "--absolute-git-dir")
     gitdir = Path(verified_gitdir)
     if any((gitdir / name).exists() for name in OPERATIONS):
-        raise Refused("Git operation in progress")
+        raise Refused("Git operation in progress", code="git_in_progress", then=git_status(path))
     ignored = ["--ignored=matching"] if pooled else []
     records = git(path, "status", "--porcelain=v1", "-z", "--no-renames",
                   "--untracked-files=normal", "--ignore-submodules=none", *ignored).split("\0")
     edits = [row for row in records if row and not row.startswith("!! ")]
     if edits:
         detail = f": {listed(edits)}" if explain_ignored else ""
-        raise Refused(f"tracked or untracked changes{detail}; preserve the work before switching")
+        raise Refused(f"tracked or untracked changes{detail}; preserve the work before switching",
+                      code="uncommitted_changes", then=git_status(path))
     if any(row and row[0] != "H" for row in git(path, "ls-files", "-v", "-z").split("\0")):
         raise Refused("hidden index changes or sparse checkout; needs review")
     if pooled:
@@ -456,7 +473,8 @@ def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=Non
                         if output_directory(path, relative):
                             outputs.append(relative)
                             continue
-                    raise Refused("ignored files need review before reuse or removal" + detail)
+                    raise Refused("ignored files need review before reuse or removal" + detail,
+                                  code="ignored_files", then=("twiggle", "release", "--help"))
                 if (path / relative).is_symlink():
                     raise Refused("linked cache needs review" + detail)
     return gitdir

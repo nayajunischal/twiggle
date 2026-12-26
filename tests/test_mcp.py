@@ -196,6 +196,14 @@ class McpServer(RepoCase):
         client.tool("twiggle_check", receipt=task["receipt"], error=STALE)
         client.tool("twiggle_acquire", branch="--upload-pack=x", error="start with '-'")
 
+    def test_repeating_a_branch_never_hands_over_another_clients_workspace(self):
+        """All MCP clients of a clone share one identity, unlike chats."""
+        task = Client(self).tool("twiggle_acquire", branch="task/shared", cold=True)
+        for client in (Client(self), Client(self)):
+            text = client.tool("twiggle_acquire", branch="task/shared", error="already reserved")
+            self.assertNotIn(task["receipt"], str(text))
+            self.assertNotIn("twiggle-error", str(text))
+
     def test_another_clone_cannot_use_a_receipt(self):
         task = Client(self).tool("twiggle_acquire", branch="task/here", cold=True)
         other = self.repo.parent / "other clone"

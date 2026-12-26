@@ -137,7 +137,7 @@ def prepare(reg, lease, strategy="auto"):
         path = Path(slot["path"])
         running = reserve(reg.command_lock(key))
         if not running:
-            raise Refused("another command is running in this workspace")
+            raise Refused("another command is running in this workspace", code="workspace_busy")
 
     with running:
         before = setup_inputs(path)

@@ -44,6 +44,7 @@ from discovery import (
     verify_switch,
 )
 from orchestration import budget, classify
+from outcome import complain
 from policy import live_limit, pool_limit, predicted, pressure, retirement
 from registry import (
     BranchChanged,
@@ -226,7 +227,7 @@ def choose(reg, summary, skipped, *, env, handoff=False, cold=False, fresh=False
     if handoff:
         path = str(reg.root)
         if any(slot["path"] == path for slot in reg.slots.values()):
-            raise Refused("checkout already registered; use its lease")
+            raise Refused("checkout already registered; use its lease", code="primary_leased", then=("twiggle", "status"))
         key = secrets.token_hex(8)
         return key, {"path": path, "borrowed": True}, "handoff", {
             "id": key, "action": "handoff", "reason": "explicit handoff", "candidates": {}}
@@ -239,7 +240,8 @@ def choose(reg, summary, skipped, *, env, handoff=False, cold=False, fresh=False
     if choice["action"] == "blocked":
         stuck = sum(reg.recoverable(key, slot) for key, slot in reg.slots.items())
         raise Refused("pool full; inspect reservations and review blocked slots" + (
-            f"; {stuck} can be freed with twiggle recover in a separate terminal (see twiggle status)" if stuck else ""))
+            f"; {stuck} can be freed with twiggle recover in a separate terminal (see twiggle status)" if stuck else ""),
+            code="pool_full", then=("twiggle", "status"))
     key = secrets.token_hex(8)
     path = reg.pool_folder(create=True) / key
     if key in reg.slots or os.path.lexists(path):
@@ -277,17 +279,19 @@ def not_undone(reg, key, slot):
             f"Check what is in it, then {reg.recovery_hint(key, slot)}.")
 
 
-def explain(error, outcome):
-    """Say what is left after a failed or interrupted command."""
+def explain(error, outcome, stuck=None):
+    """Say what is left after a failed or interrupted command. `stuck` is the
+    command that frees a workspace nobody can use now."""
     if isinstance(error, KeyboardInterrupt):
         raise KeyboardInterrupt(outcome) from error
-    raise Refused(f"{error}\n{outcome}") from error
+    message = f"{error}\n{outcome}"
+    raise (Refused(message, code="needs_recovery", ask_user=stuck) if stuck else Refused(message, like=error)) from error
 
 
 def acquire(reg, args):
     branch = args.branch
     if git(reg.root, "check-ref-format", "--branch", branch) != branch:
-        raise Refused("use a literal new branch name")
+        raise Refused("use a literal new branch name", code="invalid_branch")
     # switch -c and worktree add -b atomically reject existing branches. Check
     # first as well, so undoing a failed acquire can't meet an older branch.
     ref = "refs/heads/" + branch
@@ -315,16 +319,21 @@ def acquire(reg, args):
                 from integration import binding, bound_slots
 
                 if any(s["path"] == str(reg.root) for s in reg.slots.values()):
-                    raise Refused("primary checkout already leased; check the existing reservation")
+                    raise Refused("primary checkout already leased; check the existing reservation",
+                                  code="primary_leased", then=("twiggle", "status"))
                 if not args.parallel and bound_slots(reg, args.chat_identity):
                     raise Refused("this chat already has a reservation; run twiggle current --all. "
-                                  "Only for a new independent task, use work HOST BRANCH --parallel")
+                                  "Only for a new independent task, use work HOST BRANCH --parallel",
+                                  code="chat_has_reservation", then=("twiggle", "current", "--all"))
             taken = next(((k, s) for k, s in reg.slots.items() if s.get("lease") and s["branch"] == branch), None)
             if taken:
-                hint = f"; {reg.recovery_hint(*taken)}" if reg.recoverable(*taken) else ""
-                raise Refused("task branch is already reserved" + hint)
+                stuck = reg.recoverable(*taken)
+                raise Refused("task branch is already reserved" + (f"; {reg.recovery_hint(*taken)}" if stuck else ""),
+                              code="branch_reserved", then=("twiggle", "status"),
+                              ask_user=reg.recovery(*taken) if stuck else None)
             if exists:
-                raise Refused(f"a branch named {branch!a} already exists")
+                raise Refused(f"a branch named {branch!a} already exists; choose another name, and add "
+                              "--base with this branch to build on its commits", code="branch_exists")
             if any(s.get("lease") and lease_matches(s["lease"], token) for s in reg.slots.values()):
                 raise Refused("preset lease is already in use")
             unset, child_env = alignment.snapshot(reg)
@@ -401,7 +410,7 @@ def acquire(reg, args):
             reg.finish(key, pending, slot, counts=counts)
     except (Refused, OSError, ValueError, KeyError, KeyboardInterrupt) as error:
         if in_transition(reg, key, pending):
-            explain(error, not_undone(reg, key, slot))
+            explain(error, not_undone(reg, key, slot), reg.recovery(key, slot))
         with reg.locked(read_only=True):
             saved = reg.slots.get(key) == slot
         if not saved:
@@ -518,15 +527,18 @@ def run(reg, args):
                 if args.reuse_live:
                     print(json.dumps(reuse_live(reg, key, slot, launch), indent=2))
                     return 0
-                raise Refused("another command is running in this workspace")
+                raise Refused("another command is running in this workspace", code="workspace_busy",
+                              then=("twiggle", "status"))
             descriptors.append(stack.enter_context(running).fileno())
             states = reg.holds(key, own=mcp_hold())
             if "active" in states.values():
                 raise Refused("a process from an earlier command is still running in this workspace; "
-                              "wait for it to exit (twiggle status shows the workspace as running)")
+                              "wait for it to exit (twiggle status shows the workspace as running)",
+                              code="workspace_busy", then=("twiggle", "status"))
             if states:
                 raise Refused("an earlier command's output relay stopped unexpectedly; after making sure none "
-                              "of its processes still run, recover the workspace with twiggle recover BRANCH")
+                              "of its processes still run, recover the workspace with twiggle recover BRANCH",
+                              code="needs_recovery", ask_user=reg.recovery(key, slot))
             if preparing or args.level:
                 before = environment(reg, path)
             if args.level:
@@ -666,7 +678,7 @@ def prewarm(reg, args):
             except (Refused, OSError, ValueError, KeyboardInterrupt) as error:
                 with uninterrupted():
                     if os.path.lexists(path / "node_modules"):
-                        explain(error, not_undone(reg, key, slot))
+                        explain(error, not_undone(reg, key, slot), reg.recovery(key, slot))
                     verify_switch(path, base)
                     reg.finish(key, pending, slot)
                 raise
@@ -820,6 +832,7 @@ def print_doctor(result, resources):
 
 MOVES = ("work", "acquire", "release", "recover", "gc", "prewarm")  # Commands that move workspaces.
 exit_signal = signal.SIGINT
+directory = "."  # As given to -C, for the commands an error suggests.
 
 
 def stop_early(number, frame):
@@ -829,6 +842,7 @@ def stop_early(number, frame):
 
 
 def main():
+    global directory
     from integration import capture_private, child_policy
 
     capture_private()  # Before any child process, hook or setup command can start.
@@ -839,6 +853,7 @@ def main():
 
     parser, commands = build_parser(__doc__)
     args = parser.parse_args()
+    directory = args.directory
     args.host_env = child_policy(restricted=args.restricted_env, extra=args.pass_env,
                                  launching=args.action in ("start", "resume"))
     if args.action == "help":
@@ -1013,7 +1028,7 @@ def main():
     elif args.action == "work":
         from integration import work
 
-        output = work(reg, args, acquire)
+        output = work(reg, args, acquire, check)
     elif args.action == "current":
         from integration import current
 
@@ -1092,7 +1107,7 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (Refused, OSError, ValueError, KeyError) as error:
-        print(f"twiggle: {error}", file=sys.stderr)
+        complain(error, directory)
         sys.exit(1)
     except KeyboardInterrupt as error:
         print(f"twiggle: interrupted{f'. {error}' if str(error) else ''}", file=sys.stderr)

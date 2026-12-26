@@ -119,7 +119,8 @@ exec "{shutil.which("git")}" "$@"
                 result = subprocess.run([CLI, "-C", self.repo, *command], env=self.env, capture_output=True,
                                         text=True, check=False, timeout=30)
                 self.assertEqual((result.returncode, result.stderr), (1, "twiggle: Twiggle needs Git 2.36 or newer, but "
-                                                                         "found 2.35.3. Update Git, then try again.\n"))
+                                                                         "found 2.35.3. Update Git, then try again.\n"
+                                                                         'twiggle-error: {"code": "outdated_git"}\n'))
 
     def test_the_docs_state_the_version_the_code_needs(self):
         import re

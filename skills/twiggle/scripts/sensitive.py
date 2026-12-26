@@ -156,7 +156,8 @@ def require_approval(reg, root, files, vault_name, approved):
             validate([str(path)])
             source_info(root, path)
         except Refused as error:
-            raise Refused(f"ignored files need review before reuse or removal: {str(path)!a}; {error}") from error
+            raise Refused(f"ignored files need review before reuse or removal: {str(path)!a}; {error}",
+                          code="ignored_files") from error
         (recognized if sensitive_name(path.name) else other).append(str(path))
     lines = ["ignored files need review before reuse or removal"]
     if recognized:
@@ -175,7 +176,7 @@ def require_approval(reg, root, files, vault_name, approved):
         lines.append("For custom secrets only, approve exact paths with twiggle sensitive add -- PATH ...")
     if vault_name is None and legacy(reg):
         lines.append("an older version's list is no longer used, see twiggle sensitive show")
-    raise Refused("\n".join(lines))
+    raise Refused("\n".join(lines), code="ignored_files")
 
 
 def stamp(relative, info):

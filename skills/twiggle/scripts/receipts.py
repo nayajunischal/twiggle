@@ -6,12 +6,12 @@ so neither ever sees this text."""
 import sys
 
 from discovery import say
-from integration import SESSION_VARS, session_value
+from integration import in_chat
 
 
 def readable(args):
     return (getattr(args, "json", None) is False and not getattr(args, "explain", False) and sys.stdout.isatty()
-            and not any(session_value(name) for name in (*SESSION_VARS.values(), "TWIGGLE_SESSION")))
+            and not in_chat())
 
 
 def show(action, result):

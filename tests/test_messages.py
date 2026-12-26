@@ -5,12 +5,20 @@ import os
 import pty
 import re
 import select
+import shlex
+import shutil
 import subprocess
+import sys
 import time
 import unittest
 from pathlib import Path
 
 from test_twiggle import CLI, RepoCase
+
+sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
+
+from discovery import Refused
+from outcome import Partial
 
 SESSIONS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "OPENCODE_SESSION_ID", "TWIGGLE_SESSION")
 
@@ -40,6 +48,78 @@ class Messages(RepoCase):
                 os.close(slave)
             self.assertEqual(process.returncode, 0, process.stderr.read())
         return output.decode().replace("\r\n", "\n")
+
+    def refused(self, *args, env=None, prefix=("-C", ".")):
+        result = subprocess.run([CLI, *prefix, *args], cwd=self.repo, env={**self.env, **(env or {})}, text=True,
+                                capture_output=True, timeout=30, check=False)
+        self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+        message, record = result.stderr.rstrip("\n").rsplit("\n", 1)
+        self.assertTrue(message.startswith("twiggle: "), message)
+        return json.loads(record.removeprefix("twiggle-error: "))
+
+    def test_a_refusal_gives_an_agent_a_code_and_a_next_command(self):
+        self.assertEqual(self.refused("work", "claude", "task/a"),
+                         {"code": "not_enabled", "ask_user": "twiggle enable"})
+        self.cli("enable")
+        task = self.cli("work", "claude", "task/a")
+        reserved = self.refused("work", "claude", "task/a")
+        self.assertEqual(reserved, {"code": "branch_reserved", "next": "twiggle status"})
+        self.assertEqual(self.refused("work", "claude", "main"), {"code": "branch_exists"})
+        self.assertEqual(self.refused("check", "nope"), {"code": "unknown_lease", "next": "twiggle current --all"})
+
+        # The suggested commands work as printed, including for a folder with a space.
+        link = self.repo.parent / "a repo"
+        link.symlink_to(self.repo)
+        self.assertEqual(self.refused("check", "nope", prefix=("-C", str(link)))["next"],
+                         f"twiggle -C '{link}' current --all")
+        (Path(task["path"]) / "README").write_text("edited")
+        dirty = self.refused("release", task["lease"])
+        self.assertEqual(dirty["code"], "uncommitted_changes")
+        self.assertEqual(subprocess.run(shlex.split(dirty["next"]), env=self.env, capture_output=True, text=True,
+                                        check=True).stdout, " M README\n")
+
+        # Only a person frees a workspace whose folder is gone.
+        shutil.rmtree(task["path"])
+        lost = {"code": "needs_recovery", "ask_user": "twiggle recover task/a"}
+        self.assertEqual(self.refused("check", task["lease"]), lost)
+        self.assertEqual(self.refused("work", "claude", "task/a")["ask_user"], lost["ask_user"])
+
+    def test_a_failing_program_is_not_mistaken_for_a_refusal(self):
+        task = self.acquire("a")
+        result = subprocess.run([CLI, "run", task["lease"], "--", "sh", "-c", "echo broken >&2; exit 1"], cwd=self.repo,
+                                env=self.env, capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual((result.returncode, result.stderr), (1, "broken\n"))
+
+    def test_mcp_clients_get_no_shell_command_for_another_identity(self):
+        self.assertEqual(self.refused("check", "nope", env={"TWIGGLE_MCP_IDENTITY": "0" * 64}),
+                         {"code": "unknown_lease"})
+
+    def test_only_a_program_or_an_agent_sees_the_error_record(self):
+        def ask(**env):
+            master, slave = pty.openpty()
+            subprocess.run([CLI, "check", "nope"], cwd=self.repo, env={**self.env, **env}, stderr=slave, timeout=30,
+                           check=False)
+            os.close(slave)
+            with open(master, "rb", buffering=0) as output:
+                return output.read(4096).decode()
+        self.assertNotIn("twiggle-error", ask())
+        self.assertIn("unknown or expired lease", ask())
+        self.assertIn("unknown_lease", ask(CLAUDE_CODE_SESSION_ID="01234567-89ab-cdef-0123-456789abcdef"))
+
+    def test_a_change_that_needs_a_person_never_suggests_a_retry(self):
+        cause = Refused("dirty", code="uncommitted_changes", then=("git", "status"))
+        self.assertEqual(Partial(cause, "files moved").code, "uncommitted_changes")
+        stuck = Partial(Partial(cause, "files moved", retryable=False, ask_user=("twiggle", "recover", "a")), None)
+        self.assertEqual((stuck.code, stuck.then, stuck.ask_user), ("needs_recovery", None, ("twiggle", "recover", "a")))
+
+    def test_the_reference_lists_every_error_code(self):
+        root = CLI.parent
+        used = {code for file in (root / "skills/twiggle/scripts").glob("*.py")
+                for code in re.findall(r'\bcode(?:, then)? = "(\w+)"|\bcode="(\w+)"|self\.code, self\.then = "(\w+)"',
+                                       file.read_text()) for code in code if code}
+        section = (root / "docs/cli.md").read_text().split("### Error codes\n")[1].split("\n### ")[0]
+        listed = re.findall(r"^\| `(\w+)` \|", section, re.M)
+        self.assertEqual(listed, sorted(used | {"refused", "error"}))
 
     def test_a_blocked_release_names_the_files(self):
         task = self.acquire("a")

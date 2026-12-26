@@ -74,7 +74,7 @@ def admit(reg, stack, key, token, wait, priority):
             sample = False
             with reg.locked(load=False):
                 if wait and time.monotonic() >= entered + wait:
-                    raise Refused("timed out waiting for a live permit; lease retained")
+                    raise Refused("timed out waiting for a live permit; lease retained", code="live_slots_full")
                 rows = queue(reg, prune=True)
                 if wait and guard is None:
                     guard = reserve(ticket)
@@ -103,7 +103,7 @@ def admit(reg, stack, key, token, wait, priority):
                         reg.find_lease(token)  # Recheck Git ownership after any wait.
                         return number, lock
                 if not wait:
-                    raise Refused("all live slots are busy or queued; retry with --wait SECONDS")
+                    raise Refused("all live slots are busy or queued; retry with --wait SECONDS", code="live_slots_full")
             if sample:
                 limit = budget(reg.root)["scheduled_limit"]
                 refresh = time.monotonic() + 2
