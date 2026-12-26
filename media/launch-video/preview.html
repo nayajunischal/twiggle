@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1280" />
+<title>Twiggle: link preview</title>
+<style>
+@font-face { font-family: "Gabarito"; src: url("assets/fonts/gabarito-latin-wght-normal.woff2") format("woff2"); font-weight: 400 900; }
+@font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2"); font-weight: 500; }
+:root { --ink: #111416; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { position: relative; width: 1280px; height: 640px; overflow: hidden; background: #7adbbc; color: var(--ink); font-family: "Gabarito", sans-serif; }
+h1 { position: absolute; left: 72px; top: 92px; font-size: 144px; line-height: 1; font-weight: 800; letter-spacing: -0.035em; }
+p { position: absolute; left: 77px; top: 262px; font-size: 50px; line-height: 1.12; font-weight: 600; letter-spacing: -0.015em; }
+code { position: absolute; left: 77px; top: 412px; padding: 0 24px; border-radius: 14px; background: var(--ink); color: #fff; font: 500 28px/64px "JetBrains Mono", monospace; }
+#floor { position: absolute; left: 0; right: 0; top: 566px; border-top: 6px solid var(--ink); }
+#world { position: absolute; left: 640px; top: 136px; transform: scale(.62); transform-origin: 0 0; }
+#world > * { position: absolute; }
+#world svg { overflow: visible; display: block; }
+svg text { font-family: "Gabarito", sans-serif; font-weight: 700; fill: var(--ink); }
+.r-crate, #r-ghost, #r-code, #r-bar, #a-flat { display: none; }
+</style>
+</head>
+<body>
+<h1>Twiggle</h1>
+<p>Git worktrees your<br />coding agents can reuse</p>
+<code>uv tool install twiggle</code>
+<div id="floor"></div>
+<div id="world"></div>
+<script src="assets/draw.js"></script>
+<script>
+  room("r", 60, ["fix-login"]);
+  Object.assign(agent("a", "#ff6a4d").style, { left: "340px", top: "400px" });
+</script>
+</body>
+</html>

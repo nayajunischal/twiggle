@@ -7,3 +7,9 @@ defaults:
       path: ""
     values:
       layout: page
+      # Shown when someone shares a link. See media/launch-video/README.md.
+      image:
+        path: /preview.png
+        width: 1280
+        height: 640
+        alt: "Twiggle: Git worktrees your coding agents can reuse"

@@ -58,13 +58,16 @@ Twiggle isn't the only tool that does this. As of December 2026:
 
 - **Claude Code** has a built-in `--worktree` option. New worktrees start from
   the remote's default branch, and a `.worktreeinclude` file can copy in
-  ignored files such as `.env`. Twiggle doesn't copy them. If you only use
-  Claude Code, [try this first](https://code.claude.com/docs/en/worktrees).
+  ignored files such as `.env`. Twiggle doesn't copy them. A new worktree
+  starts without your packages. If you open one again by the same name, its
+  `node_modules` is still there. If you only use Claude Code,
+  [try this first](https://code.claude.com/docs/en/worktrees).
 - **[treehouse](https://github.com/kunchenguid/treehouse)** also keeps a pool of
   reusable worktrees with their dependencies. It supports Windows, and has
   commands to clear out leased or orphaned folders.
-- **[Worktrunk](https://docs.rs/crate/worktrunk/latest)** manages one worktree
-  per branch and can give each one its own port.
+- **[Worktrunk](https://github.com/max-sixty/worktrunk)** manages one worktree
+  per branch. It can share `node_modules` and build caches between them on some
+  filesystems, and give each one its own port.
 
 What Twiggle does differently is the end of a task. It won't take a folder back
 until it has accounted for the ignored files, and it compares
