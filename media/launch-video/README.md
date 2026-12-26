@@ -34,6 +34,12 @@ HYPERFRAMES_NO_TELEMETRY=1 npx hyperframes@0.10.74 render --quality delivery -o 
 HYPERFRAMES_NO_TELEMETRY=1 npx hyperframes@0.10.74 render -c mobile.html --quality delivery -o twiggle-launch-mobile.mp4
 ```
 
+## Link preview
+
+`preview.html` draws `docs/preview.png`, the picture shown when someone shares
+the website. It uses the same rooms and agents. After a change, open it in a
+browser and save a 1280×640 screenshot.
+
 ## Credits
 
 The voice is synthetic: Heart (`af_heart`) from

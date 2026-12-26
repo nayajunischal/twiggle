@@ -23,6 +23,30 @@ with fewer inherited variables, use `twiggle --restricted-env run` or
 `twiggle --restricted-env mcp`. [Security and backups](SECURITY.md) ·
 [Environment options](docs/cli.md#child-environment).
 
+## Why not just use `claude --worktree`?
+
+If you only use Claude Code and run a task now and then,
+[start with that](https://code.claude.com/docs/en/worktrees). It's built in,
+and it also gives each task its own folder and branch.
+
+Twiggle helps when you hand off several small tasks a day and each new folder
+means another install:
+
+| | `claude --worktree` | Twiggle |
+| --- | --- | --- |
+| A new task gets | A new folder without your packages. Opening an old one by name keeps what's installed. | A folder from a shared pool. Once one is set up, later tasks with the same dependency files can skip the install. |
+| Your `.env` | Copied in if you list it in `.worktreeinclude`. | Not copied. |
+| When a task ends | Claude Code removes a clean folder from an unnamed chat and asks about the rest. Ignored files such as `.env` don't count as work, so they can be lost. | The folder goes back to the pool. If it holds an `.env`, Twiggle waits until you approve moving it to a private backup. |
+| Works with | Claude Code | Claude Code, Codex CLI, OpenCode, MCP clients and your terminal |
+
+**Twiggle isn't faster for everything.** In a small npm project on one Linux
+machine, a new Git worktree with an install and a test took about 1 second. A
+prepared Twiggle folder took about 0.3. With nothing to install, Git was
+quicker: 12 ms against 112 ms.
+
+[See the timings and similar tools](docs/worktrees-or-twiggle.md), including
+treehouse, which also reuses worktrees and supports Windows.
+
 ## Ask an agent to set it up
 
 Open **Claude Code, Codex CLI or OpenCode** in the project you want to use.
