@@ -2,7 +2,6 @@
 
 import fcntl
 import io
-import json
 import os
 import re
 import subprocess
@@ -207,15 +206,25 @@ class Fixture(unittest.TestCase):
             # Files are created exclusively, so a test that ran twice would fail.
             self.assertEqual(sorted(p.name for p in repo.glob("test_?")), [f"test_{c}" for c in expected])
 
-    def test_ci_machines_together_run_every_macos_shard(self):
+    def test_ci_machines_together_run_every_shard(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-        plans = [json.loads(plan) for plan in re.findall(r"'(\[[^']*\])'", workflow)]
-        self.assertEqual(len(plans), 2, "expected one plan for pull requests and one for main")
+        # One machine each for Linux and Apple Silicon, and a matrix of Intel Macs.
+        plans = [[part] for part in re.findall(r"^      CHECK_SHARDS: ([\d/-]+)$", workflow, re.M)]
+        plans += [plan.split(", ") for plan in re.findall(r"^        shards: \[(.*)\]$", workflow, re.M)]
+        self.assertEqual(len(plans), 3, plans)
         for plan in plans:
             ranges = [tuple(map(int, re.fullmatch(r"(\d+)-(\d+)/(\d+)", part).groups())) for part in plan]
             covered = [i for first, last, _ in ranges for i in range(first, last + 1)]
             self.assertEqual({count for *_, count in ranges}, {len(covered)}, plan)
             self.assertEqual(covered, list(range(1, len(covered) + 1)), plan)
+
+    def test_a_missing_apple_silicon_machine_cannot_hold_up_a_pull_request_or_release(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        jobs = dict(re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)+)", workflow.split("\njobs:\n")[1], re.M))
+        self.assertEqual([name for name, job in jobs.items() if "runs-on: macos-26\n" in job], ["apple-silicon"])
+        self.assertIn("    if: github.event_name == 'push'\n", jobs["apple-silicon"])
+        for name, job in jobs.items():
+            self.assertNotRegex(job, r"needs:.*apple-silicon", name)
 
     def test_invalid_empty_and_broken_shards_cannot_pass(self):
         repo = self.repository("invalid", steps=("tests",))

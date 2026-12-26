@@ -24,10 +24,12 @@ every Ruff version checks the same rules. Fix findings rather than adding
 `noqa` comments or per-file ignores. Run the suite on macOS too before merging changes to
 process, lock or file handling.
 
-CI runs four test processes on Linux and three on each macOS machine. Pull
-requests split the macOS tests across two Intel machines, and the
-`source (macOS)` check passes only if both do. Pushes to `main` and release
-checks run the same suite on one Apple Silicon machine. When updating uv,
+CI runs four test processes on Linux and three on each macOS machine. The
+macOS tests are split across two Intel machines, and the `source (macOS)`
+check passes only if both do. Pushes to `main` also run the suite on an Apple
+Silicon machine. GitHub often has none free, so that check isn't required and
+releases don't wait for it. If it fails, look at why: "not acquired by Runner"
+means no test ran, and you can re-run the job. When updating uv,
 verify the pinned checksums for Linux x86-64 and both macOS architectures.
 
 Each process discovers the same suite and gets a private state

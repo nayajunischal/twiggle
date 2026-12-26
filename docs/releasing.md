@@ -95,14 +95,17 @@ release build. Prefer a maintained Python and the prebuilt wheel.
 
 ## Authorized release only
 
-1. Confirm checks passed on the reviewed `main` commit. Create a signed,
+1. Confirm checks passed on the reviewed `main` commit, including **Apple
+   Silicon (not required)**. The release run itself tests on Intel Macs only, so
+   this is where a problem specific to Apple Silicon would show. If the job "was
+   not acquired by Runner", no test ran: re-run it. Create a signed,
    protected tag matching the version, e.g. `v0.1.0b1`. Before pushing it, run
    `git cat-file tag v0.1.0b1` and look for a signature: with SSH signing, Git
    2.43 made an unsigned tag after a wrong passphrase, and a pushed tag can't be
    replaced. Run **Release** on the tag with **publish** left unchecked.
-   Inspect the distributions and hashes. A skipped publish job is expected. If the macOS job says it "was not
-   acquired by Runner", GitHub had no Mac free and no test ran. Use **Re-run
-   failed jobs** on the same run, which keeps the files already built.
+   Inspect the distributions and hashes. A skipped publish job is expected. If GitHub can't find a machine for
+   a job, use **Re-run failed jobs** on the same run, which keeps the files
+   already built.
 2. With explicit authorization set the repository variable
    `TWIGGLE_RELEASE_TAG` to the exact tag. Dispatch **Release** on that tag
    with **publish** checked. Verify the SHA, tag, checks and artifact hashes
