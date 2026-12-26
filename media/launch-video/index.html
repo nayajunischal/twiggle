@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, height=1080" />
+<title>Twiggle: ready</title>
+<script src="assets/gsap.min.js"></script>
+<style>
+@font-face { font-family: "Gabarito"; src: url("assets/fonts/gabarito-latin-wght-normal.woff2") format("woff2"); font-weight: 400 900; }
+@font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2"); font-weight: 500; }
+@font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/jetbrains-mono-latin-700-normal.woff2") format("woff2"); font-weight: 700; }
+:root { --ink: #111416; --paper: #ffffff; --mint: #7adbbc; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--paper); }
+#root { position: relative; width: 1920px; height: 1080px; overflow: hidden; color: var(--ink); font-family: "Gabarito", sans-serif; }
+#paper, #mint, #stage { position: absolute; inset: 0; }
+#paper { background: #e6e9e8; }
+#mint { background: var(--mint); }
+#world { position: absolute; left: 0; top: 0; width: 10px; height: 10px; transform-origin: 0 0; }
+#world > * { position: absolute; }
+#world svg { position: absolute; left: 0; top: 0; overflow: visible; display: block; }
+svg text { font-family: "Gabarito", sans-serif; font-weight: 700; fill: var(--ink); }
+svg text.m { font-family: "JetBrains Mono", monospace; font-weight: 500; font-variant-ligatures: none; }
+#strip { position: absolute; left: 0; right: 0; top: 0; height: 226px; background: var(--paper); border-bottom: 7px solid var(--ink); }
+.title { position: absolute; left: 112px; top: 58px; height: 104px; line-height: 104px; font-weight: 700; letter-spacing: -0.022em; white-space: nowrap; }
+.chip { background: var(--ink); color: #fff; border-radius: 20px; padding: 0 30px; height: 84px; font: 500 38px/84px "JetBrains Mono", monospace; font-variant-ligatures: none; white-space: pre; }
+.sprig { width: 440px; height: 440px; }
+.sprig img { position: absolute; left: 0; top: 0; width: 440px; height: 440px; }
+.clip-head { position: absolute; left: -40px; top: -80px; width: 520px; height: 312px; overflow: hidden; }
+.head { position: absolute; left: 40px; top: 80px; width: 440px; height: 440px; }
+.pupil { position: absolute; width: 14px; height: 16px; border-radius: 50%; background: var(--ink); }
+.pupil.a { left: 98px; top: 146px; } .pupil.b { left: 185px; top: 107px; }
+#end { position: absolute; left: 890px; top: 0; width: 1000px; height: 1080px; }
+#name { position: absolute; left: 0; top: 240px; font-size: 236px; line-height: 1; font-weight: 800; letter-spacing: -0.035em; }
+.tag { position: absolute; left: 8px; font-size: 72px; line-height: 1; font-weight: 600; letter-spacing: -0.015em; white-space: nowrap; }
+#cmd { position: absolute; left: 8px; top: 722px; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="58.6" data-width="1920" data-height="1080">
+  <div id="paper"></div>
+  <div id="mint"></div>
+  <div id="stage" data-layout-allow-overflow><div id="world" data-layout-allow-overflow></div></div>
+  <div id="strip"></div>
+  <div id="titles"></div>
+  <div id="end">
+    <div id="name">Twiggle</div>
+    <div class="tag" id="tag1" style="top:510px">Your agent’s ready</div>
+    <div class="tag" id="tag2" style="top:596px">Now its folder is too</div>
+    <div class="chip" id="cmd">github.com/nayajunischal/twiggle</div>
+  </div>
+  <audio id="voice" src="assets/voice.mp3" data-start="0" data-duration="58.6" data-track-index="8" data-volume="1"></audio>
+  <audio id="sfx" src="assets/sfx.mp3" data-start="0" data-duration="58.6" data-track-index="9" data-volume="1"></audio>
+</div>
+<script src="assets/cues.js"></script>
+<script src="assets/draw.js"></script>
+<script src="assets/film.js"></script>
+</body>
+</html>
