@@ -305,7 +305,8 @@ def guard_switch(reg, root):
     finally:
         worker.join()
     if reason is not None:
-        raise Refused(reason)
+        raise Refused(reason, code="workspace_busy" if reason.startswith("TCP listener") else None,
+                      then=("twiggle", "status"))
 
 
 def samples():

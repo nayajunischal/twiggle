@@ -24,7 +24,10 @@ For a personal setup the latter also works at `"$HOME/.agents/skills/twiggle/scr
 Resolve the CLI before switching workspaces.
 Pass `-C "/absolute/path/to/repo"` **before** the command. Use `status --json`
 for a machine-readable summary and `doctor --json` for prerequisite checks
-with tool paths. Plain `doctor` prints a short human-readable report. `run`
+with tool paths. A refusal ends with `twiggle-error: {"code": ...}` on
+stderr: you may run its `next` command, but show `ask_user` to the user and
+never run it yourself. No such line after `run` means the program itself failed.
+Plain `doctor` prints a short human-readable report. `run`
 forwards program output or returns JSON when reusing an existing live preview.
 If `twiggle_*` MCP tools are available, they cover `work`, `check`, `run`
 and `release`. Keep each task's receipt private, like a lease; the same
@@ -66,7 +69,8 @@ from the enabled primary checkout. A fix and its tests are one task.
    `--base SHA` for every job after the first, from the primary (or use `twiggle -C PRIMARY ...`). Include the same setup
    hints and preflight checks as for ordinary work. This works even when
    the first job used plain `work`. Verify distinct paths, branches and
-   handles. On partial failure reconcile with `current --all` before retrying.
+   handles. After a partial failure, repeat the same command for each missing
+   job: one that already exists is returned with `"action": "existing"`.
 3. Keep the coordinator in the primary. Use explicit task paths. If the
    user requested delegation and the host supports it, assign one worker
    per verified path. Tell each worker to verify its assigned branch and
@@ -91,12 +95,10 @@ request like “Fix checkout validation and add a test”:
 2. For a new independent edit, `git config --local --bool --default false --get twiggle.enabled`
    must print `true`. Otherwise follow the project's usual workflow, unless
    the user specifically requests Twiggle. Do not enable it yourself.
-3. Before reserving, run `twiggle current` in this conversation. If it
-   returns a `lease`, verify the branch and path belong to this task and
-   use it instead of allocating again. If it belongs to a different task,
-   stop and clarify. For costly setup or a live preview, use the read-only
+3. For costly setup or a live preview, use the read-only
    preflight in [references/allocation.md](references/allocation.md) **before** reserving. A request only to assess readiness
-   ends with that report. For a **new** task with no reservation, run
+   ends with that report. For a **new** task, one command checks this chat's
+   reservations, reserves and verifies the workspace. Run
    `twiggle work HOST task/checkout-validation --compact --task "checkout validation tests"`
    from the primary checkout. Keep the complete short receipt; never pipe
    it through `head`, `grep` or a field filter that drops `lease`.
@@ -106,7 +108,10 @@ request like “Fix checkout validation and add a test”:
    If the receipt has a `base_note`, tell the user which commits were left out.
    Uncommitted files stay in the original checkout. Use `--cold` for plain
    source edits or `--needs PARTS` for known dependency roots. It already reserves the
-   workspace, so skip `acquire` and `start`. Do not repeat the reservation.
+   workspace, so skip `current`, `check`, `acquire` and `start`. Repeating it
+   for the same branch in this chat returns the same workspace with
+   `"action": "existing"`. On `chat_has_reservation` run its `next` command:
+   continue there if it's this task, otherwise stop and clarify.
    If the pool is full, let `work` handle `reclaimable` slots automatically.
    Never ask for cleanup first, edit the registry, prune Git worktrees or
    raise limits to bypass a refusal.
@@ -114,9 +119,8 @@ request like “Fix checkout validation and add a test”:
    Read `selection.reason`, `selection.candidates` and `selection.unmatched_components`.
    These describe pre-switch ranking, not a verified install.
    Keep the entire receipt private and recheck dependencies in the chosen slot.
-4. Keep the returned `lease` private in this chat. From the original clone,
-   run `twiggle check LEASE` and verify `path` and `branch`. Use absolute
-   paths under that checkout for file tools. Read the file there before
+4. Keep the returned `lease` private in this chat. Use absolute
+   paths under the returned `path` for file tools. Read the file there before
    editing, even if you read the original. Set the task working directory for
    every command. A `cd` in one shell call does not move the next tool.
    If the sandbox blocks the sibling directory, release an unused clean
@@ -130,8 +134,8 @@ request like “Fix checkout validation and add a test”:
 the original chat. Use its private `lease` (including the `@chat-` prefix)
 for `check`, `run`, `stop` and `release` after verifying the task. No need
 to ask the user for a token. If the lease is null or the check fails for
-an existing task, stop. Never guess from a slot ID, repeat `work`, read
-the private registry, set host identity variables, or use `gc` to recover.
+an existing task, stop. Never guess from a slot ID, use `work` with a new
+branch to replace a draft, read the private registry, set host identity variables, or use `gc` to recover.
 For an abandoned task only, tell the user to close its writers and run
 `twiggle recover BRANCH` themselves in a separate terminal at the primary
 checkout. Do the same when an error says `run twiggle recover`: a command was

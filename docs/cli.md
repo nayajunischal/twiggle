@@ -286,9 +286,18 @@ the lease before the next edit.
 Use `work --compact` inside a chat. Its JSON contains `lease`, `id`,
 `branch`, `path`, `base` and `action`. With a supported session ID the lease is an
 `@chat-…` handle. Both forms of `work` record the binding, so `current`
-can replace even a completely discarded response. A second `work` in
-the same identified chat and clone requires `--parallel`. The full
+can replace even a completely discarded response. A `work` for a second
+branch in the same identified chat and clone requires `--parallel`. The full
 `work` response still contains the original random token for compatibility.
+
+It's safe to repeat `work` for the same branch in the same chat. Twiggle
+verifies the reservation again and returns it with `"action": "existing"`,
+its `@chat-…` handle, the original `base` and `running`. Nothing is reserved,
+reset or set up again, and other options such as `--fresh` are ignored. If
+`--base` now names a different commit, `base_note` says it wasn't applied.
+This also works from inside the task's workspace. It needs a usable session
+ID, and never applies to MCP, whose clients share one identity: there, a
+repeated branch is refused.
 
 The registry never stores a lease: it keeps only `sha256:` and the
 lease's digest, so reading `.git/twiggle/registry.json` gives another chat
@@ -394,7 +403,7 @@ Commands produce JSON on stdout unless noted. `work`, `release`, `recover`,
 and no agent chat is detected; `--json` keeps the JSON there too, and pipes
 always get it. A mistyped command names the closest ones. Keep `lease`, `session` and
 private stderr out of reports. Refusals print `twiggle: ...` to stderr and
-exit 1. Argument errors exit 2. A successful report can still contain
+exit 1, with an [error code](#error-codes) for programs. Argument errors exit 2. A successful report can still contain
 `issues`, `review` or `skipped` entries. A host or test can exit nonzero
 while its reservation remains valid.
 
@@ -417,6 +426,57 @@ what Twiggle reads there, so Twiggle treats it with care:
   so exchanging a folder for a link while a command runs changes nothing
   the task writes or reports. A link planted beforehand makes `check`,
   `run` and `release` refuse; nothing it points to is read or removed.
+
+### Error codes
+
+When a command fails with exit code 1 and an agent or a program is reading,
+the last line Twiggle prints to stderr is JSON:
+
+```text
+twiggle: this chat already has a reservation; run twiggle current --all. Only for a new independent task, use work HOST BRANCH --parallel
+twiggle-error: {"code": "chat_has_reservation", "next": "twiggle current --all"}
+```
+
+- `code` is stable. The message above it can change between versions.
+- `next` is a command an agent can run itself. It's there only when one
+  command is a safe next step for everyone, so many codes don't have it.
+  MCP clients don't get it: they have tools instead.
+- `ask_user` is a command only a person should run. An agent should show it
+  and wait.
+
+If `run` exits 1 without this line, Twiggle ran the program and the program
+failed. A person at a terminal sees only the message. Argument errors (exit 2)
+and interrupted commands have no code.
+
+| Code | Meaning |
+| --- | --- |
+| `agent_attached` | A launched agent still holds the workspace. Close it first. |
+| `branch_changed` | The workspace is no longer on its task branch. |
+| `branch_exists` | Git already has that branch. Choose another name. |
+| `branch_reserved` | Another chat or tool holds that branch. |
+| `chat_has_reservation` | This chat already holds a different task. |
+| `error` | Something failed unexpectedly, for example reading a file. |
+| `git_in_progress` | A merge, rebase or similar is unfinished in the workspace. |
+| `ignored_files` | Release found ignored files that need a decision. The message names them. |
+| `interrupted_sync` | A `sync` was cut short. Run the same `sync` again. |
+| `invalid_branch` | Not a usable new branch name. |
+| `launched_session` | Twiggle started this agent, so it already has a workspace. |
+| `live_slots_full` | No live command slot is free. |
+| `needs_recovery` | A change was cut short or a folder is gone. Only a person can free it. |
+| `no_chat_identity` | `--parallel` needs a chat session ID that isn't available. |
+| `no_default_branch` | Twiggle can't tell where to start. Pass `--base`. |
+| `no_reservation` | This chat doesn't hold that branch. |
+| `not_enabled` | Twiggle is off for this clone. |
+| `not_primary` | `work` for a new task must start in the primary checkout. |
+| `outdated_git` | Git is older than Twiggle supports. |
+| `pool_full` | Every workspace is taken or blocked. |
+| `primary_leased` | The primary checkout itself is lent to a task. |
+| `refused` | Any other refusal. Read the message. |
+| `setup_needed` | Dependencies for this check aren't set up and verified yet. |
+| `several_reservations` | This chat holds several tasks. Name the branch. |
+| `uncommitted_changes` | The workspace has changes that would be lost. |
+| `unknown_lease` | The lease expired, or belongs to another chat. |
+| `workspace_busy` | A command or process is using the workspace. Try again later. |
 
 ### Command timings
 

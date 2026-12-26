@@ -28,7 +28,7 @@ from types import SimpleNamespace
 import private_state
 from drain import FINAL_BUDGET
 from integration import PRIVATE_VARS, handle, host_secret, session_value
-from outcome import Cleanup, quietly
+from outcome import Cleanup, complaint, quietly
 from registry import HoldFile, seal
 
 CLI = Path(__file__).resolve().with_name("twiggle.py")
@@ -377,8 +377,9 @@ class Server:
     def cli(self, *args, timeout=CONTROL_TIMEOUT, extra=None):
         code, stdout, stderr = self.spawn(args, timeout, extra=extra)
         if code:
-            message = stderr.strip().removeprefix("twiggle: ") or f"twiggle exited {code}"
-            if "expired or different chat handle" in message:
+            message, reason = complaint(stderr)
+            message = message or f"twiggle exited {code}"
+            if reason == "unknown_lease":
                 message = ("this receipt does not name a current reservation: it was released, recovered "
                            "or replaced, or it came from another clone")
             raise ToolError(message)

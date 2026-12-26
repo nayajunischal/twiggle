@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 from discovery import Refused
+from outcome import complaint
 
 
 def demonstrate(cli):
@@ -20,7 +21,7 @@ def demonstrate(cli):
         def run(*args, cwd=repo):
             result = subprocess.run(args, env=env, cwd=cwd, text=True, capture_output=True, check=False)
             if result.returncode:
-                raise Refused(result.stderr.strip() or "demo command failed")
+                raise Refused(complaint(result.stderr)[0] or "demo command failed")
             return result.stdout.strip()
 
         def command(*args):

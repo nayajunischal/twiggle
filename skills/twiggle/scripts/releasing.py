@@ -44,7 +44,7 @@ def idle(reg, key, slot, removing=False):
     info = reg.identify(key, slot, check_idle=True)
     path = Path(slot["path"])
     if reg.busy(key) or reg.host_busy(key):
-        raise Refused("a managed command is still running")
+        raise Refused("a managed command is still running", code="workspace_busy", then=("twiggle", "status"))
     managed = False
     if removing and slot.get("npm_stamp") and os.path.lexists(path / "node_modules"):
         # Nothing to verify once the user has deleted the directory themselves.
@@ -66,7 +66,7 @@ def release(reg, token):
     except Partial as error:
         raise Partial(error, None, "Release troubleshooting: twiggle release --help") from error
     except Refused as error:
-        raise Refused(f"{error}\nRelease troubleshooting: twiggle release --help") from error
+        raise Refused(f"{error}\nRelease troubleshooting: twiggle release --help", like=error) from error
 
 
 INSPECT_FIRST = ("Do not retry release yet: Git may already have switched this checkout, so Twiggle keeps "
@@ -97,7 +97,8 @@ def _release(reg, token):
             # Keep the first failure and everything already preserved: a
             # failed rollback must never be the only thing reported.
             stopped(error, kept, f"{STILL_PENDING} Then {reg.recovery_hint(key, slot)}.", retryable=False,
-                    then=f"Twiggle could not clear the release in progress ({reason(rollback)})")
+                    ask_user=reg.recovery(key, slot),
+                    second=f"Twiggle could not clear the release in progress ({reason(rollback)})")
         if preserved(kept):
             stopped(error, kept, "Check twiggle sensitive list before retrying.")
         raise
@@ -106,7 +107,8 @@ def _release(reg, token):
         return finish_release(reg, key, pending, slot, info, kept)
     except (Refused, OSError, KeyboardInterrupt) as error:
         if in_transition(reg, key, pending):
-            stopped(error, kept, f"{INSPECT_FIRST} Then {reg.recovery_hint(key, slot)}.", retryable=False)
+            stopped(error, kept, f"{INSPECT_FIRST} Then {reg.recovery_hint(key, slot)}.", retryable=False,
+                    ask_user=reg.recovery(key, slot))
         if preserved(kept):
             stopped(error, kept, "Retry twiggle release LEASE once the cause is fixed.")
         raise
@@ -145,9 +147,10 @@ def begin_release(reg, token):
     with reg.locked():
         key, slot = reg.lookup(token)
         if reg.host_busy(key) or slot.get("agent", {}).get("state", "paused") != "paused":
-            raise Refused("agent attached; close the host first, then use pause --closed if needed")
+            raise Refused("agent attached; close the host first, then use pause --closed if needed",
+                          code="agent_attached", then=("twiggle", "status"))
         if reg.busy(key):
-            raise Refused("a managed command is still running")
+            raise Refused("a managed command is still running", code="workspace_busy", then=("twiggle", "status"))
         return key, slot, reg.begin(key, slot, "release")
 
 
@@ -354,7 +357,7 @@ def recover_interrupted(reg, key, slot):
     if operation and path.is_dir() and open_files(path):
         reg.end_turn(key)
         raise Refused("a process still uses this workspace, or open files could not be checked; "
-                      "close it, then try again")
+                      "close it, then try again", code="workspace_busy")
     if operation and not slot.get("borrowed"):
         # Nothing is running here, so a lock Git left behind can only be stale.
         (reg.home.parent / "worktrees" / key / "index.lock").unlink(missing_ok=True)
@@ -439,7 +442,7 @@ def remove(reg, key, automatic=False):
             raise Refused("unknown pool ID")
         slot = reg.slots[key]
         if slot.get("pending"):
-            raise Refused(reg.unfinished(key, slot))
+            raise reg.unfinished(key, slot)
         if slot.get("lease") or slot.get("borrowed"):
             raise Refused("reserved or borrowed checkout")
         if automatic and key not in retirement(reg.slots, pressure(reg.root), pool_limit(reg.root)):

@@ -135,7 +135,8 @@ def execute(reg, args, report):
                 return
             require(not reg.holds(key), "earlier task processes need review")
             lock = reserve(reg.command_lock(key))
-            require(lock, "another command is running in this workspace")
+            if not lock:
+                raise Refused("another command is running in this workspace", code="workspace_busy")
             stack.enter_context(lock)
             if old.get("pending"):
                 require(old["sync_part"] == part, "use the interrupted sync's original component")

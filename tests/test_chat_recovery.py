@@ -189,6 +189,44 @@ class Recovery(RepoCase):
         self.assertEqual(draft.read_text(), "first draft")
         self.assertEqual((self.repo / "README").read_text(), "base")
 
+    def test_repeating_work_returns_the_same_verified_workspace(self):
+        session = self.env["CLAUDE_CODE_SESSION_ID"] = str(uuid.uuid4())
+        first = self.cli("work", "claude", "task/one", "--compact")
+        path = Path(first["path"])
+        (path / "README").write_text("draft")
+        self.git("commit", "--allow-empty", "-qm", "primary advanced")
+        same = {**{k: v for k, v in first.items() if k != "base_ref"}, "action": "existing", "running": False}
+        self.assertEqual(self.cli("work", "claude", "task/one", "--compact"), same)
+        self.assertEqual(self.cli("work", "claude", "task/one", "--parallel"), same)
+        self.assertEqual(self.cli("work", "claude", "task/one", "--compact", cwd=path), same)
+        self.assertEqual(self.cli("work", "claude", "task/one", "--compact", "--base", first["base"]), same)
+        self.assertIn("not applied", self.cli("work", "claude", "task/one", "--compact", "--base", "HEAD")["base_note"])
+        # The full form has everything `check` reports, too.
+        self.assertEqual(self.cli("work", "claude", "task/one"), {**self.cli("check", first["lease"]), **same})
+        self.assertEqual((path / "README").read_text(), "draft")
+        self.assertEqual(self.cli("status", "--json")["pool"], 1)
+
+        # Neither another branch nor another chat gets this workspace.
+        self.cli("work", "claude", "task/two", error="already has a reservation")
+        self.env["CLAUDE_CODE_SESSION_ID"] = str(uuid.uuid4())
+        self.cli("work", "claude", "task/one", error="already reserved")
+        del self.env["CLAUDE_CODE_SESSION_ID"]
+        self.cli("work", "claude", "task/one", error="already reserved")
+        self.env["CLAUDE_CODE_SESSION_ID"] = session
+
+        self.git("restore", "README", cwd=path)
+        self.git("switch", "-qc", "elsewhere", cwd=path)
+        self.cli("work", "claude", "task/one", error="branch changed")
+        self.git("switch", "-q", "task/one", cwd=path)
+        data = json.loads(self.registry.read_text())
+        data["slots"][first["id"]]["pending"] = "release"
+        self.registry.write_text(json.dumps(data))
+        self.cli("work", "claude", "task/one", error="run twiggle recover task/one")
+        del data["slots"][first["id"]]["pending"]
+        self.registry.write_text(json.dumps(data))
+        self.cli("release", first["lease"])
+        self.cli("work", "claude", "task/one", error="already exists")
+
     def test_parallel_requires_identity_and_cannot_duplicate_a_branch_or_nest(self):
         self.cli("work", "claude", "task/one", "--parallel", error="session ID")
         self.env["CODEX_THREAD_ID"] = str(uuid.uuid4())
@@ -197,11 +235,14 @@ class Recovery(RepoCase):
             results = list(pool.map(lambda _: subprocess.run(
                 [CLI, "work", "codex", "task/one", "--parallel"], cwd=self.repo, env=self.env,
                 text=True, capture_output=True, timeout=20, check=False), range(3)))
-        self.assertEqual(sum(r.returncode == 0 for r in results), 1)
+        # One creates it. Another gets the same workspace if it is finished, or a refusal while it is being made.
+        self.assertEqual(sum('"created"' in r.stdout for r in results), 1)
+        task = self.cli("current")
         for result in results:
             if result.returncode:
-                self.assertIn("branch is already reserved", result.stderr)
-        task = self.cli("current")
+                self.assertRegex(result.stderr, "branch is already reserved|still changing this workspace")
+            else:
+                self.assertEqual(json.loads(result.stdout)["lease"], task["lease"])
         self.cli("work", "codex", "task/two", "--parallel", cwd=task["path"], error="primary checkout")
         self.assertEqual(self.cli("status", "--json")["pool"], 1)
         self.cli("release", task["lease"])

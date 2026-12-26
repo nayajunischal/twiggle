@@ -74,6 +74,11 @@ def session_value(name):
     return _private.get(name) if name in PRIVATE_VARS else os.getenv(name)
 
 
+def in_chat():
+    """Whether an agent chat, launched session or MCP server runs this command."""
+    return any(session_value(name) for name in (*SESSION_VARS.values(), "TWIGGLE_SESSION"))
+
+
 def preset_lease():
     """The lease `twiggle mcp` chose in advance, so it knows the receipt even if
     the reservation outlives its timeout."""
@@ -216,6 +221,9 @@ def verify_binding(reg, key, slot):
         raise Refused("chat reservation mismatch")
 
 
+RECEIPTS = ("twiggle", "current", "--all")  # What a chat holds, with a fresh handle for each.
+
+
 def current(reg, branch=None, *, list_all=False):
     session = identity()
     with reg.locked(read_only=True):
@@ -223,9 +231,11 @@ def current(reg, branch=None, *, list_all=False):
         if branch is not None:
             matches = [(key, slot) for key, slot in matches if slot["branch"] == branch]
             if not matches:
-                raise Refused("no matching reservation in this chat; check twiggle current --all")
+                raise Refused("no matching reservation in this chat; check twiggle current --all",
+                              code="no_reservation", then=RECEIPTS)
         if not list_all and len(matches) > 1:
-            raise Refused("multiple chat reservations; use twiggle current --all or twiggle current BRANCH")
+            raise Refused("multiple chat reservations; use twiggle current --all or twiggle current BRANCH",
+                          code="several_reservations", then=RECEIPTS)
         receipts = []
         for key, slot in matches:
             verify_binding(reg, key, slot)
@@ -245,21 +255,52 @@ def resolve_chat(reg, name):
             key, slot = matches[0]
             verify_binding(reg, key, slot)
             return Sealed(slot["lease"])
-    raise Refused("expired or different chat handle; check twiggle current in the original chat")
+    raise Refused("expired or different chat handle; check twiggle current in the original chat",
+                  code="unknown_lease", then=RECEIPTS)
 
 
-def work(reg, args, acquire):
+def own_reservation(reg, args, check):
+    """This chat's own reservation of the branch, verified again, or None.
+
+    Lets a chat repeat `work` after losing the receipt. Not for MCP, where
+    every client of a clone shares one identity: there, the same branch can
+    be another client's task."""
+    if args.host == "mcp" or not args.chat_identity:
+        return None
+    with reg.locked(read_only=True):
+        found = [(key, slot) for key, slot in bound_slots(reg, args.chat_identity) if slot["branch"] == args.branch]
+        if not found:
+            return None
+        (key, slot), = found
+        if slot.get("pending"):
+            raise reg.unfinished(key, slot)
+        verify_binding(reg, key, slot)
+        receipt = {"lease": slot_handle(slot, args.chat_identity), "id": key, "branch": slot["branch"],
+                   "path": slot["path"], "base": slot["base"], "action": "existing"}
+        if args.base is not None and reg.resolved != slot["base"]:
+            receipt["base_note"] = "this task already started from the base above; --base was not applied"
+        if args.compact or args.parallel:
+            return {**receipt, "running": reg.busy(key)}
+        return {**check(reg, Sealed(slot["lease"])), **receipt}
+
+
+def work(reg, args, acquire, check):
     if not enabled(reg):
-        raise Refused("chat workspaces are off for this clone; the user can run twiggle enable")
+        raise Refused("chat workspaces are off for this clone; the user can run twiggle enable",
+                      code="not_enabled", ask_user=("twiggle", "enable"))
     if session_value("TWIGGLE_SESSION"):
-        raise Refused("already launched by Twiggle; check the existing session")
+        raise Refused("already launched by Twiggle; check the existing session", code="launched_session")
+    args.chat_identity = identity(args.host)
+    if existing := own_reservation(reg, args, check):
+        return existing
     with reg.locked(read_only=True):
         if reg.root != reg.primary:
-            raise Refused("use the existing task checkout; work starts only from the primary checkout")
+            raise Refused("use the existing task checkout; work starts only from the primary checkout",
+                          code="not_primary", then=RECEIPTS)
     args.owner = f"{args.host}:{secrets.token_hex(4)}"
-    args.chat_identity = identity(args.host)
     if args.parallel and not args.chat_identity:
-        raise Refused("--parallel requires a single valid session ID for the selected host in the original chat")
+        raise Refused("--parallel requires a single valid session ID for the selected host in the original chat",
+                      code="no_chat_identity")
     chosen, note = {"base_ref": args.base}, None
     if args.base is None:
         # The checkout can be on another task's branch, whose commits don't belong in this one.
@@ -298,7 +339,7 @@ def recover(reg, branch, release, recover_interrupted):
         key, slot = candidates[0]
         stuck = reg.recoverable(key, slot)
         if slot.get("pending") and not stuck:
-            raise Refused(reg.unfinished(key, slot))
+            raise reg.unfinished(key, slot)
         if not (stuck or releasable(slot)):
             raise Refused("recovery is only for chat reservations created by work")
         holds = reg.holds(key)

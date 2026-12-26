@@ -12,6 +12,7 @@ from pathlib import Path
 
 import services
 from discovery import Refused
+from outcome import complain
 from registry import Registry, Sealed, reserve, write_json
 from runtime import prepare_live
 
@@ -145,5 +146,5 @@ if __name__ == "__main__":
         with os.fdopen(int(sys.argv[1]), "rb") as pipe:
             sys.exit(watch(pipe, json.loads(pipe.readline())))
     except (Refused, OSError, ValueError, KeyError) as error:
-        print(f"twiggle: {error}", file=sys.stderr)
+        complain(error)
         sys.exit(1)

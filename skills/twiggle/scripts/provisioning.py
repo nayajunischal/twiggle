@@ -97,7 +97,7 @@ def guard(args, slot, profile, env):
     else:
         missing = sorted(set(keys) - set(evidence["matching_components"]))
         if missing:
-            raise Refused("verify required components first: " + ", ".join(missing))
+            raise Refused("verify required components first: " + ", ".join(missing), code="setup_needed")
     if args.prepare_part or args.level in LIVE:
         issues = pressure_issues(budget(Path(slot["path"])))
         if issues:

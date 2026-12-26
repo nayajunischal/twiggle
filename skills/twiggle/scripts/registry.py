@@ -227,6 +227,8 @@ def lease_matches(stored, token):
 class BranchChanged(Refused):
     """The checkout passed identity checks but is on another local branch."""
 
+    code, then = "branch_changed", ("twiggle", "status")
+
     def __init__(self, branch):
         super().__init__("branch changed since acquisition; inspect the checkout")
         self.branch = branch
@@ -499,7 +501,8 @@ class Registry:
         rollback gives up, or when this process ends."""
         turn = reserve(self.turn_lock(key))
         if turn is None:
-            raise Refused("another Twiggle command is still changing this workspace")
+            raise Refused("another Twiggle command is still changing this workspace", code="workspace_busy",
+                          then=("twiggle", "status"))
         self._turns[key] = turn
 
     def end_turn(self, key, *, unlink=False):
@@ -511,12 +514,15 @@ class Registry:
                     self.turn_lock(key).unlink(missing_ok=True)
 
     def unfinished(self, key, slot):
-        """Why nobody can use a pending slot now, and the way out if there is one."""
+        """The refusal for a pending slot nobody can use now, with the way out if there is one."""
         if self.held(self.turn_lock(key)):
-            return "another Twiggle command is still changing this workspace"
+            return Refused("another Twiggle command is still changing this workspace", code="workspace_busy",
+                           then=("twiggle", "status"))
         if slot["pending"] == "sync":
-            return "interrupted transition; run the same twiggle sync again to recover"
-        return f"interrupted transition; {self.recovery_hint(key, slot)}"
+            return Refused("interrupted transition; run the same twiggle sync again to recover",
+                           code="interrupted_sync")
+        return Refused(f"interrupted transition; {self.recovery_hint(key, slot)}", code="needs_recovery",
+                       ask_user=self.recovery(key, slot))
 
     def recoverable(self, key, slot):
         """True if only `twiggle recover` can free this slot: its transition was
@@ -528,8 +534,12 @@ class Registry:
                     and path.parent.is_dir() and not os.path.lexists(path))
 
     @staticmethod
+    def recovery(key, slot):
+        return "twiggle", "recover", slot.get("branch") or key
+
+    @staticmethod
     def recovery_hint(key, slot):
-        return f"run twiggle recover {shlex.quote(slot.get('branch') or key)} in a separate terminal"
+        return f"run {shlex.join(Registry.recovery(key, slot))} in a separate terminal"
 
     @contextmanager
     def switching(self, key, pending, previous, before, undo=None):
@@ -570,9 +580,10 @@ class Registry:
         for key, slot in self.slots.items():
             if token and slot.get("lease") and lease_matches(slot["lease"], token):
                 if slot.get("pending") and not self.resuming_sync(slot):
-                    raise Refused(self.unfinished(key, slot))
+                    raise self.unfinished(key, slot)
                 return key, slot
-        raise Refused("unknown or expired lease; do not use the old workspace path")
+        raise Refused("unknown or expired lease; do not use the old workspace path", code="unknown_lease",
+                      then=("twiggle", "current", "--all"))
 
     def resuming_sync(self, slot):
         return self.recovering_sync and slot.get("pending") == "sync"
@@ -587,7 +598,8 @@ class Registry:
         if info.get("branch") != "refs/heads/" + slot["branch"]:
             if info.get("branch", "").startswith("refs/heads/"):
                 raise BranchChanged(info["branch"].removeprefix("refs/heads/"))
-            raise Refused("branch changed since acquisition; inspect the checkout")
+            raise Refused("branch changed since acquisition; inspect the checkout", code="branch_changed",
+                          then=("twiggle", "status"))
         return info
 
     def identify(self, key, slot, *, check_idle=False):
@@ -595,10 +607,12 @@ class Registry:
         path = Path(slot["path"])
         info = self.trees.get(str(path))
         if slot.get("pending") and not self.resuming_sync(slot):
-            raise Refused(self.unfinished(key, slot))
+            raise self.unfinished(key, slot)
         if not info or not path.is_dir():
-            hint = f"; {self.recovery_hint(key, slot)}" if slot.get("lease") and not slot.get("borrowed") else ""
-            raise Refused(f"missing worktree{hint}")
+            if slot.get("lease") and not slot.get("borrowed"):
+                raise Refused(f"missing worktree; {self.recovery_hint(key, slot)}", code="needs_recovery",
+                              ask_user=self.recovery(key, slot))
+            raise Refused("missing worktree")
         if info.get("locked") or info.get("prunable") or path.resolve() != path:
             raise Refused("worktree locked, prunable or moved")
         gitdir = Path(slot["gitdir"])
