@@ -1,0 +1,22 @@
+Your coding agent is ready to work.
+Its folder isn't.
+When several agents work on one project, each needs its own folder.
+Git can make those.
+But every new one starts without your project's packages.
+So before an agent can run your app, or your tests, it has to install them.
+Then the next agent does it again.
+And the next.
+Twiggle reuses folders, like hotel rooms.
+An agent checks in, gets its own branch, and does the work.
+When it checks out, the work stays on that branch.
+Then Twiggle checks the room.
+Nothing unsaved.
+No secret files left behind.
+Now the next agent walks in.
+If the setup still fits, everything's already installed.
+In one fifteen-task test, twelve installs became one.
+And your own folder?
+It's never given away.
+Twiggle.
+Your agent's ready.
+Now its folder is too.

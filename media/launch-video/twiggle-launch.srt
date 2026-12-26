@@ -1,0 +1,87 @@
+1
+00:00:00,350 --> 00:00:02,513
+Your coding agent is ready to work.
+
+2
+00:00:02,743 --> 00:00:03,970
+Its folder isn't.
+
+3
+00:00:05,070 --> 00:00:09,124
+When several agents work on one project, each needs its own folder.
+
+4
+00:00:09,294 --> 00:00:10,588
+Git can make those.
+
+5
+00:00:10,718 --> 00:00:13,621
+But every new one starts without your project's packages.
+
+6
+00:00:13,821 --> 00:00:18,145
+So before an agent can run your app, or your tests, it has to install them.
+
+7
+00:00:18,395 --> 00:00:20,171
+Then the next agent does it again.
+
+8
+00:00:20,321 --> 00:00:21,254
+And the next.
+
+9
+00:00:21,954 --> 00:00:24,757
+Twiggle reuses folders, like hotel rooms.
+
+10
+00:00:25,357 --> 00:00:28,559
+An agent checks in, gets its own branch, and does the work.
+
+11
+00:00:28,759 --> 00:00:31,350
+When it checks out, the work stays on that branch.
+
+12
+00:00:31,899 --> 00:00:33,494
+Then Twiggle checks the room.
+
+13
+00:00:33,694 --> 00:00:34,936
+Nothing unsaved.
+
+14
+00:00:35,086 --> 00:00:37,120
+No secret files left behind.
+
+15
+00:00:37,720 --> 00:00:39,508
+Now the next agent walks in.
+
+16
+00:00:39,708 --> 00:00:42,826
+If the setup still fits, everything's already installed.
+
+17
+00:00:43,426 --> 00:00:46,801
+In one fifteen-task test, twelve installs became one.
+
+18
+00:00:47,501 --> 00:00:48,738
+And your own folder?
+
+19
+00:00:48,938 --> 00:00:50,354
+It's never given away.
+
+20
+00:00:51,154 --> 00:00:51,860
+Twiggle.
+
+21
+00:00:52,110 --> 00:00:53,374
+Your agent's ready.
+
+22
+00:00:53,524 --> 00:00:54,940
+Now its folder is too.
