@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 import unicodedata
 from contextlib import contextmanager
 from functools import lru_cache
@@ -102,6 +103,25 @@ def git_bytes(root, *args, index=None):
 GIT_GRACE = 10  # Seconds an interrupted Git command gets to finish.
 
 
+# Git creates .git/worktrees/ID and its files one by one, and removes them the
+# same way. Any command that lists worktrees fails if it reads a peer's entry
+# halfway. The reason after the path depends on the platform and language.
+HALF_MADE = re.compile(r"/worktrees/[^/]+/(commondir|locked)\b")
+RETRY_AFTER = (0.025, 0.05, 0.1, 0.2, 0.4)  # Seconds. A broken entry still fails within one.
+
+
+def git_retried(root, *args):
+    """Run a Git command that is safe to repeat, again if a peer's entry was half made."""
+    for delay in RETRY_AFTER:
+        try:
+            return git(root, *args)
+        except Refused as error:
+            if not HALF_MADE.search(str(error)):
+                raise
+        time.sleep(delay)
+    return git(root, *args)
+
+
 MIN_GIT = (2, 36)  # The first with `git worktree list -z`.
 
 
@@ -116,19 +136,14 @@ def outdated_git(root):
 
 def worktrees(root):
     """Use -z throughout: Git paths can contain spaces, quotes and newlines."""
-    # Git 2.39 can see a registering peer's temporary 'locked' marker and
-    # lose it before opening it. Retry only the read, never a switch or add.
-    for attempt in range(3):
-        try:
-            listing = git(root, "worktree", "list", "--porcelain", "-z")
-            break
-        except Refused as error:
-            if attempt == 2 or not re.search(r"/worktrees/[^/]+/locked'?: No such file or directory$", str(error)):
-                # Every command lists worktrees, so this is where an old Git shows up.
-                if version := outdated_git(root):
-                    raise Refused(f"Twiggle needs Git {'.'.join(map(str, MIN_GIT))} or newer, but found {version}. "
-                                  "Update Git, then try again.") from error
-                raise
+    try:
+        listing = git_retried(root, "worktree", "list", "--porcelain", "-z")
+    except Refused as error:
+        # Every command lists worktrees, so this is where an old Git shows up.
+        if version := outdated_git(root):
+            raise Refused(f"Twiggle needs Git {'.'.join(map(str, MIN_GIT))} or newer, but found {version}. "
+                          "Update Git, then try again.") from error
+        raise
     result = {}
     for block in listing.split("\0\0"):
         if not block:

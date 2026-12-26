@@ -227,11 +227,45 @@ class Workspaces(RepoCase):
         vanished = discovery.Refused("fatal: failed to read '.git/worktrees/peer/locked': No such file or directory")
         with patch.object(discovery, "git", side_effect=[vanished, "worktree /repo\0locked maintenance\0\0"]):
             self.assertEqual(discovery.worktrees(self.repo)["/repo"]["locked"], "maintenance")
-        for error, attempts in ((vanished, 3), (discovery.Refused("permission denied"), 1)):
-            with patch.object(discovery, "git", side_effect=error) as call:
+        for error, attempts in ((vanished, 6), (discovery.Refused("permission denied"), 1)):
+            with patch.object(discovery, "git", side_effect=error) as call, patch.object(discovery.time, "sleep"):
                 with self.assertRaises(discovery.Refused):
                     discovery.worktrees(self.repo)
                 self.assertEqual(sum("worktree" in entry.args for entry in call.call_args_list), attempts)
+
+    def test_commands_wait_out_a_worktree_another_process_is_still_creating(self):
+        import sys
+        from unittest.mock import patch
+
+        sys.path.insert(0, str(CLI.parent / "skills/twiggle/scripts"))
+        self.addCleanup(sys.path.pop, 0)
+        import discovery
+
+        self.git("worktree", "add", "-q", "--detach", self.repo.parent / "peer")
+        self.git("worktree", "add", "-q", "--detach", self.repo.parent / "old")
+        self.git("remote", "add", "origin", self.repo)
+        commondir = self.repo / ".git/worktrees/peer/commondir"
+        complete, attempts = commondir.read_text(), []
+        real = discovery.git
+
+        def run(*args):
+            attempts.append(args)
+            try:
+                return real(*args)
+            except discovery.Refused:
+                commondir.write_text(complete)  # The peer finishes after our first failure.
+                raise
+
+        for command in (("worktree", "list", "--porcelain", "-z"), ("branch", "--list", "main"),
+                        ("fetch", "origin", "+HEAD:refs/twiggle/base"),
+                        ("worktree", "remove", str(self.repo.parent / "old"))):
+            with self.subTest(command=command), patch.object(discovery, "git", run):
+                commondir.write_text("")  # What Git leaves for a moment, and refuses to read.
+                attempts.clear()
+                discovery.git_retried(self.repo, *command)
+                self.assertEqual(len(attempts), 2)
+        commondir.write_text("")  # Never finished: say so instead of waiting for ever.
+        self.cli("status", "--json", error="commondir")
 
     def test_empty_peer_commondir_retries_only_before_local_writes(self):
         shim = self.repo.parent / "git"

@@ -26,12 +26,15 @@ import provisioning
 import selection
 import services
 from discovery import (
+    HALF_MADE,
+    RETRY_AFTER,
     STOPS,
     Refused,
     changes,
     default_branch,
     describe,
     git,
+    git_retried,
     kind_of,
     preserved,
     profile,
@@ -84,12 +87,12 @@ def default_base(reg):
         with (reg.home / "fetch.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if not stamp.exists() or stamp.read_bytes() == previous:
-                git(root, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
-                    "origin", "+HEAD:refs/twiggle/base")
+                git_retried(root, "fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
+                            "origin", "+HEAD:refs/twiggle/base")
                 write_json(stamp, {"generation": secrets.token_hex(8)})
             return resolve(root, "refs/twiggle/base")
     for name in ("main", "master"):
-        if git(root, "branch", "--list", name):
+        if git_retried(root, "branch", "--list", name):
             return resolve(root, "refs/heads/" + name)
     raise Refused("no origin or local main/master; specify a committed --base REF")
 
@@ -247,23 +250,22 @@ def choose(reg, summary, skipped, *, env, handoff=False, cold=False, fresh=False
 def create_worktree(reg, key, slot, base, branch=None):
     flags = ["--no-track", "-b", branch] if branch else ["--detach"]
     path = Path(slot["path"])
-    # Git can see a peer's empty commondir *after* creating our branch.
-    # Serialize only registration, not file population or checkout hooks.
+    # Git can meet a peer's half-made entry *after* creating our branch, so
+    # git_retried isn't safe here. Serialize only registration, not file
+    # population or checkout hooks.
     with (reg.home / "register.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        for attempt in range(3):
+        for delay in (*RETRY_AFTER, None):
             try:
                 git(reg.root, "worktree", "add", "--quiet", "--no-checkout", *flags, str(path), base)
                 break
             except Refused as error:
                 # A non-Twiggle peer may be registering a checkout too. Never
                 # replay a transition that left a path or a branch behind.
-                transient = str(error).endswith(("/commondir: No such file or directory",
-                                                 "/commondir: Undefined error: 0"))
-                if (attempt == 2 or not transient or os.path.lexists(path)
-                        or (branch and git(reg.root, "branch", "--list", branch))):
+                if (delay is None or not HALF_MADE.search(str(error)) or os.path.lexists(path)
+                        or (branch and git_retried(reg.root, "branch", "--list", branch))):
                     raise
-                time.sleep(0.025 * (attempt + 1))
+                time.sleep(delay)
     git(path, "checkout", "--quiet", "--no-overwrite-ignore")
     gitdir = Path(git(path, "rev-parse", "--absolute-git-dir"))
     (gitdir / f"{reg.home.name}-id").write_text(key)

@@ -24,6 +24,7 @@ from discovery import (
     Refused,
     git,
     git_bytes,
+    git_retried,
     uninterrupted,
     validate_checkout,
     verify_switch,
@@ -276,7 +277,7 @@ def discard(reg, key, path, info, base):
             return False
     if info:
         # A half-made worktree can still carry Git's own lock, hence twice.
-        git(reg.root, "worktree", "remove", "--force", "--force", str(path))
+        git_retried(reg.root, "worktree", "remove", "--force", "--force", str(path))
     return not os.path.lexists(path)
 
 
@@ -458,7 +459,7 @@ def remove(reg, key, automatic=False):
             reg.finish(key, pending, slot)
         raise
     with reg.switching(key, pending, slot, reg.trees[str(path)], undo=lambda: untouched(reg, key, slot)):
-        git(reg.root, "worktree", "remove", str(path))
+        git_retried(reg.root, "worktree", "remove", str(path))
     reg.finish(key, pending, None)
     reg.command_lock(key).unlink(missing_ok=True)
     reg.host_lock(key).unlink(missing_ok=True)
