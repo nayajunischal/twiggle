@@ -85,7 +85,7 @@ twiggle --version
 Check that the command prints a version. If your terminal can't find it, run
 `uv tool update-shell` and open a new one. To upgrade later, run
 `uv tool install twiggle@latest`, then `twiggle setup --check`. The
-[latest release notes](docs/releases/0.1.0b2.md) cover what changed, and the
+[latest release notes](docs/releases/0.1.0b3.md) cover what changed, and the
 [first beta's notes](docs/releases/0.1.0b1.md) describe the main features.
 
 <details>
@@ -109,7 +109,7 @@ If `~/.local/bin` wasn't already on your `PATH`, add the `export PATH` line to
 </details>
 
 Use one installation at a time. To move from a source install to PyPI, follow
-[Before you switch](docs/releases/0.1.0b2.md#before-you-switch).
+[Before you switch](docs/releases/0.1.0b3.md#before-you-switch).
 
 **Want to try it first?** Run `twiggle demo`. It uses a temporary Git
 repository to show two tasks sharing one setup, then removes the demo.
