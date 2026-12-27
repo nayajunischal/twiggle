@@ -956,10 +956,25 @@ slots, then older returns.
 
 Age never reclaims a lease. Removal requires an idle owned worktree, the
 expected detached commit, a preserving ref, no in-progress Git operation or
-hidden index changes, no open files detectable by `lsof`, and no unknown
+hidden index changes, no [open files](#open-files-before-removal), and no unknown
 ignored files. A Twiggle-created npm tree must still match its recorded
 identity and metadata. Git and dependency checks run again after the open-file
 scan. Removal uses ordinary `git worktree remove`, never `--force`.
+
+### Open files before removal
+
+macOS runs `lsof +D`, which walks the whole folder. Linux asks the same
+question of `/proc`, so the time depends on the number of processes rather
+than files. It reads each process's working and root directories, open
+descriptors and mapped files, plus named Unix sockets. A process in a
+container can have the workspace mounted somewhere else, so its paths are
+compared with every place its own mounts show the workspace.
+
+Linux still runs `lsof` when `/proc` can't be read or gives an answer that
+can't be compared. Neither can look into another user's processes, or into one
+of yours that the kernel protects, such as `ssh-agent`. For those, Twiggle runs
+`lsof` only if it is missing (and asks for it) or has privileges of its own.
+`TWIGGLE_LISTENER_SCAN=lsof` forces `lsof` here too.
 
 `gc` also names, and with `--apply` removes, what a stopped process left in
 the Twiggle folder: MCP task drafts no server can still publish and `run-*`

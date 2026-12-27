@@ -932,7 +932,8 @@ handoff and reuse, including prewarm. Linux reads listeners from `/proc`;
 macOS uses `lsof` (set `TWIGGLE_LISTENER_SCAN=lsof` to force it on Linux).
 A failed or incomplete scan, including a live listener whose working
 directory can't be read, blocks that switch. Without either, Git and lock checks still
-apply, but runtime detection is incomplete. `gc` needs `lsof` to remove slots.
+apply, but runtime detection is incomplete. `gc` also needs `lsof` to remove
+slots on macOS, and on Linux when `/proc` can't answer.
 A successful release detaches the pool worktree at the saved task commit or restores a borrowed
 checkout's original branch or detached commit. It returns the `id`, `branch`,
 `commit`, `action` and any opportunistic cleanup result. The handle expires.
@@ -1432,7 +1433,7 @@ gc [--apply | --remove ID]
 ```
 
 Without flags this is a preview. `retire_reason` marks policy candidates;
-the actual removal also checks open files with `lsof`. `--apply` rechecks
+the actual removal also checks for [open files](architecture.md#open-files-before-removal). `--apply` rechecks
 each candidate and reports `removed` and `skipped`. `--remove ID` selects
 one slot regardless of age, with the same ownership and safety checks.
 

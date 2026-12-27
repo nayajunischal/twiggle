@@ -430,6 +430,10 @@ def agent_release(reg, token):
 
 def open_files(path):
     """True if a process uses anything below path, or if that can't be told."""
+    if processes.proc_available():
+        found = processes.proc_uses(path)
+        if found is not None:
+            return found
     if not shutil.which("lsof"):
         raise Refused("cannot check for open files: install lsof")
     probe = subprocess.run(["lsof", "-nP", "-t", "+D", str(path)], capture_output=True, check=False)
@@ -454,7 +458,7 @@ def remove(reg, key, automatic=False):
             raise Refused("run cleanup from outside the selected workspace")
         if open_files(path):
             raise Refused("open files or uncertain process ownership; skipping removal")
-        # lsof can be slow. Recheck the checkout and dependency stamp after the walk.
+        # Large folders can take lsof a while. Recheck the checkout and dependency stamp after the walk.
         reg.refresh_trees()
         idle(reg, key, slot, removing=True)
     except (Refused, OSError, KeyboardInterrupt):

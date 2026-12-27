@@ -4,8 +4,10 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -150,6 +152,96 @@ def proc_scan():
     if uninspected and seen != set(inodes):
         complete = False  # An unreadable process may own an unattributed listener.
     return sockets, dirs, complete
+
+
+def unescaped(field):
+    """A path from /proc/PID/mountinfo, which writes spaces and such as octal."""
+    return re.sub(rb"\\([0-7]{3})", lambda found: bytes([int(found[1], 8)]), field)
+
+
+def below(path, folder):
+    """The part of path inside folder, b"" if they are the same, or None."""
+    folder = folder.rstrip(b"/")
+    return path[len(folder):] if path == folder or path.startswith(folder + b"/") else None
+
+
+def mounts(pid):
+    """[(device, folder within that filesystem, mount point)] as this process sees them."""
+    rows = [line.split(b" ", 5) for line in Path(f"/proc/{pid}/mountinfo").read_bytes().splitlines()]
+    return [(row[2], unescaped(row[3]), unescaped(row[4])) for row in rows]
+
+
+def names(root, own, seen):
+    """Every path at which a process with the mounts `seen` can reach root or
+    part of it, given `own`, the mounts of this process. A container or a
+    sandbox can have the same folder mounted somewhere else."""
+    # The deepest mount holds root. Of two on the same folder, the later one hides the other.
+    device, folder, point = max((row for row in reversed(own) if below(root, row[2]) is not None),
+                                key=lambda row: len(row[2]))
+    inside = folder.rstrip(b"/") + below(root, point)
+    found = {root}
+    for other, folder, point in seen:
+        if other != device:
+            continue
+        if (rest := below(inside, folder)) is not None:
+            found.add(point.rstrip(b"/") + rest)
+        elif below(folder, inside) is not None:
+            found.add(point)
+    return found
+
+
+def lsof_sees_more():
+    """True if lsof runs with privileges this process lacks."""
+    binary = shutil.which("lsof")
+    if not binary:
+        return True  # Unknown. The caller then asks for it to be installed.
+    return bool(os.stat(binary).st_mode & (stat.S_ISUID | stat.S_ISGID)
+                or "security.capability" in os.listxattr(binary))
+
+
+def proc_uses(root):
+    """True if a process uses anything below root, False if none does, or None
+    if only lsof may know. Looks at what `lsof +D` does (working and root
+    directories, descriptors, mapped files and named sockets) without walking
+    root. Neither can see into another user's processes, nor into one of this
+    user's that the kernel protects, unless lsof has privileges of its own."""
+    root = os.fsencode(root)
+    uid, protected, known = os.getuid(), False, {}
+    try:
+        own = mounts("self")
+        for line in Path("/proc/net/unix").read_bytes().splitlines()[1:]:
+            row = line.split(b" ", 7)
+            if len(row) == 8 and below(row[7].lstrip(), root) is not None:
+                return True
+        for pid in filter(str.isdecimal, os.listdir("/proc")):
+            base = f"/proc/{pid}"
+            try:
+                space = os.readlink(base + "/ns/mnt")
+                if space not in known:
+                    known[space] = names(root, own, mounts(pid))
+                links = [base + "/cwd", base + "/root", *(f"{base}/fd/{fd}" for fd in os.listdir(base + "/fd"))]
+                used = {row[5].replace(b"\\012", b"\n") for line in Path(base + "/maps").read_bytes().splitlines()
+                        if len(row := line.split(None, 5)) == 6}
+            except GONE:
+                continue
+            except PermissionError:
+                try:
+                    protected = protected or os.stat(base).st_uid == uid
+                except GONE:
+                    pass
+                continue
+            for link in links:
+                try:
+                    used.add(os.readlink(os.fsencode(link)))
+                except GONE:
+                    continue  # This descriptor closed. The others still count.
+            if any(path.startswith(b"(unreachable)") for path in used):
+                return None
+            if any(below(path, name) is not None for path in used for name in known[space]):
+                return True
+        return None if protected and lsof_sees_more() else False
+    except (OSError, ValueError, IndexError):
+        return None
 
 
 def listeners():
