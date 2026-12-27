@@ -133,6 +133,19 @@ def scrub(value):
     return value
 
 
+def valid(value):
+    """The same value with nothing a strict JSON reader refuses. Python keeps an
+    undecodable byte of a path or message as half a surrogate pair, and a client
+    that drops such a reply waits for it forever."""
+    if isinstance(value, str):
+        return re.sub("[\ud800-\udfff]", "\ufffd", value)
+    if isinstance(value, dict):
+        return {valid(k): valid(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [valid(v) for v in value]
+    return value
+
+
 class Output:
     """A control command's output, kept whole up to CONTROL_LIMIT and marked if over."""
 
@@ -174,7 +187,7 @@ def tail(path, confirmed=False):
         if confirmed or data:
             raise ValueError(f"damaged output record: {Path(path).name}")
         return ""
-    text = os.fsdecode(kept)
+    text = kept.decode("utf-8", "replace")  # A program may print anything.
     cut = int(total) > len(kept) or len(text) > OUTPUT_LIMIT
     return "…" + text[-OUTPUT_LIMIT:] if cut else text
 
@@ -315,6 +328,10 @@ class Server:
     def __init__(self, directory):
         self.directory = os.path.abspath(directory)
         self.output = threading.Lock()
+        self.state = threading.Lock()  # For the two below.
+        self.running = set()  # Receipts with a command of this server's.
+        self.cancels = {}  # {request ID: Event} for calls still being answered.
+        self.request = threading.local()  # .cancelled: the Event of the call this thread answers.
         self._common = self._key = self._home = None
 
     # -- CLI plumbing -------------------------------------------------------
@@ -464,16 +481,26 @@ class Server:
         slot unresolved until a person recovers it. Nothing outside the task's
         own group is signaled."""
         receipt = self.receipt(arguments)
-        task = self.task_files(self.cli("check", receipt)["id"])
+        with self.state:
+            # Each call holds the workspace before it looks for others, so two
+            # at once would each find the other and neither would run.
+            if receipt in self.running:
+                raise ToolError("another command is running in this workspace; wait for it to finish")
+            self.running.add(receipt)
         try:
-            guard, relay, proc = self.launch(arguments, receipt, task)
+            task = self.task_files(self.cli("check", receipt)["id"])
             try:
-                threading.Thread(target=relay.wait, daemon=True).start()
-                return self.collect(arguments, task, relay, proc)
+                guard, relay, proc = self.launch(arguments, receipt, task)
+                try:
+                    threading.Thread(target=relay.wait, daemon=True).start()
+                    return self.collect(arguments, task, relay, proc)
+                finally:
+                    os.close(guard)
             finally:
-                os.close(guard)
+                self.close_task(task)
         finally:
-            self.close_task(task)
+            with self.state:
+                self.running.discard(receipt)
 
     def task_files(self, key):
         """One new task's files, under a fresh random stem. The checked hold
@@ -531,7 +558,9 @@ class Server:
             proc = subprocess.Popen([sys.executable, "-EBS", str(CLI), "-C", self.directory, "run", *flags,
                                      receipt, "--", *arguments["command"]],
                                     stdin=subprocess.DEVNULL, stdout=pipes[1], stderr=pipes[3],
-                                    env={**self.env(), "TWIGGLE_MCP_HOLD": task.stem}, start_new_session=True)
+                                    env={**self.env(), "TWIGGLE_MCP_HOLD": task.stem,
+                                         "TWIGGLE_MCP_TIMEOUT": str(arguments.get("timeout", RUN_TIMEOUT))},
+                                    start_new_session=True)
             # The CLI waits for this before it runs anything (twiggle.run_gate).
             task.marker.write_new(str(proc.pid))
             task.marker.rename(task.pgid)
@@ -573,13 +602,17 @@ class Server:
     def collect(self, arguments, task, relay, proc):
         """Wait for the command and build its result. The exit code is set
         first; reading the output and cleaning up can only add warnings."""
-        stopped = None
-        try:
-            code = proc.wait(timeout=arguments.get("timeout", RUN_TIMEOUT))
-        except subprocess.TimeoutExpired:
+        stopped, code = None, None
+        cancelled = getattr(self.request, "cancelled", None) or threading.Event()
+        deadline = time.monotonic() + arguments.get("timeout", RUN_TIMEOUT)
+        while code is None and not cancelled.is_set() and (left := deadline - time.monotonic()) > 0:
+            try:
+                code = proc.wait(timeout=min(left, 0.5))
+            except subprocess.TimeoutExpired:
+                pass
+        if code is None:
             stopped = stop_group(proc, STOP_GRACE)
-            code = None
-        result = {"exit_code": code, "timed_out": code is None}
+        result = {"exit_code": code, "timed_out": code is None and not cancelled.is_set()}
         notes, cleanup = [], Cleanup()
         group_gone = stopped if stopped is not None else not group_alive(proc)
         if group_gone:
@@ -667,6 +700,7 @@ class Server:
             raise ToolError(f"missing argument {error}") from error
         except OSError as error:
             raise ToolError(str(error)) from error
+        result = valid(result)
         return {"content": [{"type": "text", "text": json.dumps(result, indent=2)}],
                 "structuredContent": result, "isError": False}
 
@@ -694,47 +728,104 @@ class Server:
             return None  # Notifications need no reply.
         raise LookupError(method)
 
-    def respond(self, message):
+    def cancel(self, params):
+        """Stop a command the client no longer waits for. Reservation changes
+        run to their end: stopping one halfway would need a recovery."""
+        ident = params.get("requestId") if isinstance(params, dict) else None
+        if isinstance(ident, (str, int)):
+            with self.state:
+                if ident in self.cancels:
+                    self.cancels[ident].set()
+
+    def expect(self, message):
+        """Make a tool call cancellable from the moment it is read."""
+        ident = message.get("id")
+        if isinstance(ident, (str, int)):
+            with self.state:
+                return self.cancels.setdefault(ident, threading.Event())
+
+    def respond(self, message, cancelled=None):
+        reply = self.answer(message, cancelled)
+        if reply is not None:
+            self.send(reply)
+
+    def answer(self, message, cancelled=None):
+        if not isinstance(message, dict):
+            return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
         ident = message.get("id")
         if ident is None:
-            return  # A notification, or a request nobody could receive an answer to: never act on it.
+            if message.get("method") == "notifications/cancelled":
+                self.cancel(message.get("params"))
+            return None  # A notification, or a request nobody could receive an answer to: never act on it.
         if isinstance(ident, bool) or not isinstance(ident, (str, int)):
-            self.send({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request id"}})
-            return
+            return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request id"}}
+        self.request.cancelled = cancelled
         try:
             reply = {"jsonrpc": "2.0", "id": ident, "result": self.handle(message)}
         except LookupError as error:
             reply = {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": f"unknown method {error}"}}
         except Exception as error:  # noqa: BLE001 -- answer every request; one bug must not hang the client.
             reply = {"jsonrpc": "2.0", "id": ident, "error": {"code": -32603, "message": str(error)}}
-        if ident is not None:
-            self.send(reply)
+        finally:
+            if cancelled is not None:
+                with self.state:
+                    self.cancels.pop(ident, None)
+        # MCP: no reply to a cancelled request. One that changed a reservation
+        # still says what happened, for a client that reads it.
+        stopped = cancelled is not None and cancelled.is_set() and (
+            (message.get("params") or {}).get("name") == "twiggle_run")
+        return None if stopped else reply
+
+    def batch(self, calls):
+        """Protocol 2025-03-26 lets a client send several messages as one list,
+        answered by one list. They run side by side, as separate ones do."""
+        replies = [None] * len(calls)
+
+        def one(place, message, cancelled):
+            replies[place] = self.answer(message, cancelled)
+
+        workers = [threading.Thread(target=one, args=(place, *call), daemon=True) for place, call in enumerate(calls)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        replies = [reply for reply in replies if reply is not None]
+        if replies:
+            self.send(replies)
 
     def send(self, payload):
-        data = json.dumps(payload, separators=(",", ":")) + "\n"
+        data = json.dumps(valid(payload), separators=(",", ":")) + "\n"
         with self.output:
             sys.stdout.write(data)
             sys.stdout.flush()
 
     def serve(self, stream=None):
         workers = []
-        for line in stream or sys.stdin:
+
+        def start(target, *args):
+            worker = threading.Thread(target=target, args=args, daemon=True)
+            worker.start()
+            workers.append(worker)
+
+        def is_call(message):
+            return (isinstance(message, dict) and message.get("method") == "tools/call"
+                    and message.get("id") is not None)
+
+        for line in stream or sys.stdin.buffer:
             line = line.strip()
             if not line:
                 continue
             try:
-                message = json.loads(line)
-            except ValueError:
+                # Always UTF-8, whatever the locale. One bad line must not end the session.
+                message = json.loads(line.decode("utf-8"))
+            except (ValueError, RecursionError):
                 self.send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
                 continue
-            if not isinstance(message, dict):
-                self.send({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}})
-                continue
-            if message.get("method") == "tools/call" and message.get("id") is not None:
-                # Long commands must not block pings or other workspaces.
-                worker = threading.Thread(target=self.respond, args=(message,), daemon=True)
-                worker.start()
-                workers.append(worker)
+            # Long commands must not block pings or other workspaces.
+            if isinstance(message, list) and message:
+                start(self.batch, [(item, self.expect(item) if is_call(item) else None) for item in message])
+            elif is_call(message):
+                start(self.respond, message, self.expect(message))
             else:
                 self.respond(message)
         for worker in workers:

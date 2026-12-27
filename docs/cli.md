@@ -171,7 +171,7 @@ codex mcp add twiggle -- twiggle --restricted-env mcp
 | --- | --- |
 | `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`) through the same path as `work`, with the same [starting commit](#starting-commit). Returns a `receipt`, plus `branch`, `path`, `id`, `base` and `base_ref`. |
 | `twiggle_check` | Verify a reservation by `receipt`. |
-| `twiggle_run` | Run arbitrary code in the workspace. The command is an argv array and can itself invoke a shell. The server sets the [child environment](#child-environment). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. If a process it started is still running afterwards, for example one that left the group, the result has `output_incomplete` and a `warning`, and the workspace stays busy until that process exits (see below). |
+| `twiggle_run` | Run arbitrary code in the workspace. The command is an argv array and can itself invoke a shell. The server sets the [child environment](#child-environment). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. If the server is gone by then, the command stops itself within another 20 s. Cancelling the request stops it at once in the same way. If a process it started is still running afterwards, for example one that left the group, the result has `output_incomplete` and a `warning`, and the workspace stays busy until that process exits (see below). |
 | `twiggle_release` | Return a clean, idle workspace by `receipt`. Refusals leave it reserved. |
 | `twiggle_list` | MCP reservations in this clone, without receipts, plus pool and live capacity. |
 | `twiggle_status` / `twiggle_preflight` | Read-only reports, as `status --json` and `preflight --json`. |
@@ -210,7 +210,8 @@ minutes, the tool reports that its result is unknown and leaves it
 running rather than interrupt a transition. The server chooses each
 lease itself, so a reservation that completes late still has a receipt:
 the timeout message names it. Check with that receipt before retrying.
-Replies from control commands are returned whole, never truncated. If
+Replies from control commands are returned whole, never truncated.
+Bytes that aren't valid UTF-8 appear as `�`. If
 the chat that held a receipt is gone, close its writers and run
 `twiggle recover BRANCH` in a terminal.
 

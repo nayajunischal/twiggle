@@ -437,6 +437,38 @@ def mcp_hold():
     return own if own and re.fullmatch(r"run-[0-9a-f]{16}", own) else None
 
 
+def enforce_timeout():
+    """`twiggle mcp` stops this command's process group when its time is up.
+    If the server is gone by then, the group stops itself a little later, so
+    a client that quit never leaves a command running without end.
+    Returns the function that finishes a stop already under way."""
+    from integration import session_value
+
+    limit, overdue = session_value("TWIGGLE_MCP_TIMEOUT") or "", False
+    if not (mcp_hold() and limit.isdecimal() and os.getpgrp() == os.getpid()):
+        return lambda: None
+
+    def stop(number, frame):
+        nonlocal overdue
+        if overdue:
+            os.killpg(0, signal.SIGKILL)  # Ends this process too.
+        overdue = True
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.alarm(STOP_GRACE)
+        os.killpg(0, signal.SIGTERM)
+
+    def finish():
+        while overdue:
+            signal.pause()  # Others in the group may be ignoring SIGTERM.
+
+    signal.signal(signal.SIGALRM, stop)
+    signal.alarm(int(limit) + 2 * STOP_GRACE)
+    return finish
+
+
+STOP_GRACE = 10  # Seconds between SIGTERM and SIGKILL, as in mcp_server.
+
+
 def published(reg, stem):
     """True once some slot's hold folder records this process group for `stem`.
     Read through checked folder descriptors: a planted link is never followed."""
@@ -497,6 +529,7 @@ def run(reg, args):
     if args.release_on_success and (args.reuse_live or args.prepare or args.prepare_part or args.patch):
         raise Refused("--release-on-success requires a final check or --live command")
     preparing = args.prepare or args.prepare_part
+    finish_stop = enforce_timeout()
     if mcp_hold():
         run_gate(reg, mcp_hold())
     with ExitStack() as stack:
@@ -576,6 +609,7 @@ def run(reg, args):
             code = supervise(reg, args, env, key, launch, number, permit, running)
         else:
             code = subprocess.run(args.command, cwd=path, env=env, pass_fds=descriptors, check=False).returncode
+            finish_stop()
         if preparing and code == 0:
             with reg.locked():
                 _, slot = reg.find_lease(args.lease)
