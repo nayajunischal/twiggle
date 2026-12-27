@@ -1,5 +1,6 @@
 """Local TCP and resource observations. Nothing in this module authorizes a signal."""
 
+import errno
 import fcntl
 import hashlib
 import json
@@ -199,6 +200,13 @@ def lsof_sees_more():
                 or "security.capability" in os.listxattr(binary))
 
 
+def owned_by(uid, base):
+    try:
+        return os.stat(base).st_uid == uid
+    except GONE:
+        return False
+
+
 def proc_uses(root):
     """True if a process uses anything below root, False if none does, or None
     if only lsof may know. Looks at what `lsof +D` does (working and root
@@ -227,16 +235,19 @@ def proc_uses(root):
             except GONE:
                 continue
             except PermissionError:
-                try:
-                    protected = protected or os.stat(base).st_uid == uid
-                except GONE:
-                    pass
+                protected = protected or owned_by(uid, base)
                 continue
+            except OSError as error:
+                if error.errno != errno.EINVAL:
+                    raise
+                continue  # Its mount table is gone, and its files went before that: it is exiting.
             for link in links:
                 try:
                     used.add(os.readlink(os.fsencode(link)))
                 except GONE:
                     continue  # This descriptor closed. The others still count.
+                except PermissionError:
+                    protected = protected or owned_by(uid, base)  # It began to exit, or changed user.
             if any(path.startswith(b"(unreachable)") for path in used):
                 return None
             if any(below(path, name) is not None for path in used for name in known[space]):
