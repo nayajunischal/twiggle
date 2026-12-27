@@ -5,7 +5,15 @@ import os
 from pathlib import Path
 
 import python_env
-from discovery import COMPONENTS, Refused, affects, kind_of, valid_scope
+from discovery import (
+    COMPONENTS,
+    Refused,
+    affects,
+    kind_of,
+    place,
+    scope_of,
+    valid_scope,
+)
 from policy import npm_context
 
 
@@ -23,7 +31,8 @@ def needs(text):
 def contexts(env):
     # Do not start interpreters, package managers or project scripts during allocation.
     exact, checks = python_env.context(env)
-    return {"node": npm_context(), "python": exact, "python_context": checks}
+    return {"node": npm_context(), "python": exact, "python_context": checks,
+            "python_legacy": python_env.tools(env, device=True)}
 
 
 def dependency_path(path, part):
@@ -37,15 +46,15 @@ def dependency_path(path, part):
     raise Refused(f"cannot verify an unlinked dependency path for {part}")
 
 
-def identity(path, part):
+def identity(path, part, like=None):
+    """`like` is a saved identity to compare with, if any."""
     try:
         directory = dependency_path(path, part)
         if not directory.is_dir():
             return None
         if part.partition(":")[0] == "python" and not (directory / "pyvenv.cfg").is_file():
             return None
-        stat = directory.stat()
-        return [stat.st_dev, stat.st_ino]
+        return place(directory.stat(), like)
     except (OSError, Refused):
         return None
 
@@ -68,10 +77,10 @@ def managed(slot, key, mark):
     return bool(mark.get("sync_tree") or (key == "node" and slot.get("npm_key")))
 
 
-def contents(slot, key):
+def contents(slot, key, like=None):
     from snapshots import contents_stamp  # Only setup and reuse need it.
 
-    return contents_stamp(dependency_path(Path(slot["path"]), key))
+    return contents_stamp(dependency_path(Path(slot["path"]), key), like)
 
 
 def altered(slot):
@@ -80,11 +89,10 @@ def altered(slot):
     for key, mark in slot.get("components", {}).items():
         if key.partition(":")[0] != "node" or managed(slot, key, mark) or mark.get("altered") or not mark.get("tree"):
             continue
-        directory = identity(Path(slot["path"]), key)
-        if directory != mark["directory"]:
+        if identity(Path(slot["path"]), key, mark["directory"]) != mark["directory"]:
             continue  # assess() already reports a missing or replaced folder.
         try:
-            same = contents(slot, key) == mark["tree"]
+            same = contents(slot, key, mark["tree"]) == mark["tree"]
         except (OSError, Refused):
             same = False
         if not same:
@@ -147,7 +155,7 @@ def assess(slot, profile, context):
         kind, _, scope = key.partition(":")
         if profile["component_fingerprints"].get(key) != mark["fingerprint"] or modified(profile, key):
             reasons[key] = "inputs changed"
-        elif identity(Path(slot["path"]), key) != mark["directory"]:
+        elif identity(Path(slot["path"]), key, mark["directory"]) != mark["directory"]:
             reasons[key] = "dependency directory missing or changed"
         elif kind == "python":
             directory = Path(slot["path"]) / scope / COMPONENTS[kind]
@@ -176,7 +184,7 @@ def roots(profile):
     """Don't double-count synthetic repository-wide keys for nested-only installs."""
     keys = profile["component_fingerprints"]
     nested = {k.partition(":")[0] for k in keys if ":" in k}
-    top = {kind_of(path) for path in profile["inputs"] if "/" not in path}
+    top = {kind_of(path) for path in profile["inputs"] if not scope_of(path)}
     return {k for k in keys if k not in nested or k in top}
 
 

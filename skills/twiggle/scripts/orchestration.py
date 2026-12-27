@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from discovery import kind_of
+from discovery import kind_of, scope_of
 from policy import live_limit, pressure
 
 
@@ -30,7 +30,7 @@ def scoped_needs(text, kinds, profile):
                     break
                 folder = folder.rpartition("/")[0]
     # Do not rank with a root cache that only exists in a sibling app.
-    root_inputs = {kind_of(p) for p in profile["inputs"] if "/" not in p and not p.startswith(".")}
+    root_inputs = {kind_of(p) for p in profile["inputs"] if not scope_of(p) and not p.startswith(".")}
     for kind in kinds.intersection(available):
         if kind in root_inputs and not any(key.startswith(kind + ":") for key in selected):
             selected.add(kind)

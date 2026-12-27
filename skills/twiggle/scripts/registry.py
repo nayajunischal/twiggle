@@ -342,6 +342,15 @@ class Registry:
     def primary(self):
         return Path(next(iter(self.trees)))
 
+    def unsupported(self):
+        """Why chats can't start tasks here, or None. Git lists its own folder
+        rather than a checkout first for these layouts."""
+        first, info = next(iter(worktrees(self.root).items()))
+        if "bare" in info or not os.path.lexists(os.path.join(first, ".git")):
+            return ("chat workspaces need an ordinary clone. This is a submodule, a bare repository with worktrees, "
+                    "or a clone with a separate Git folder")
+        return None
+
     def pool_folder(self, *, create=False):
         repo_id = hashlib.sha256(os.fsencode(self.home)).hexdigest()[:12]
         parent = self.primary.parent / f".{self.home.name}-{repo_id}"
@@ -609,6 +618,12 @@ class Registry:
         if slot.get("pending") and not self.resuming_sync(slot):
             raise self.unfinished(key, slot)
         if not info or not path.is_dir():
+            if not slot.get("borrowed") and not path.parent.is_dir():
+                raise Refused(f"missing worktree: its folder {str(path.parent)!a} is gone. If it is on a disk that isn't "
+                              "mounted, mount it. If it was deleted, make an empty one with "
+                              f"{shlex.join(['mkdir', '-m', '700', str(path.parent)])}, then "
+                              f"{self.recovery_hint(key, slot) if slot.get('lease') else 'try again'}",
+                              code="needs_recovery")
             if slot.get("lease") and not slot.get("borrowed"):
                 raise Refused(f"missing worktree; {self.recovery_hint(key, slot)}", code="needs_recovery",
                               ask_user=self.recovery(key, slot))

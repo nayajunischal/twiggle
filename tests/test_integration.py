@@ -48,6 +48,46 @@ class ChatRouting(RepoCase):
             self.assertEqual(path.read_bytes(), original + b"\nLater edits")
         self.assertFalse((self.home / ".agents/skills/twiggle").is_symlink())
 
+    def test_remove_finds_the_rule_in_a_codex_file_that_is_no_longer_used(self):
+        codex = self.home / ".codex"
+        codex.mkdir()
+        self.setup_cli()
+        self.assertIn(b"twiggle:begin", (codex / "AGENTS.md").read_bytes())
+        (codex / "AGENTS.override.md").write_text("mine\n")
+        self.setup_cli("--remove")
+        self.assertEqual((codex / "AGENTS.md").read_bytes(), b"")
+        self.assertEqual((codex / "AGENTS.override.md").read_text(), "mine\n")
+        # An unrelated link there is never Twiggle's to judge.
+        (codex / "AGENTS.md").unlink()
+        (codex / "AGENTS.md").symlink_to(codex / "AGENTS.override.md")
+        self.setup_cli("--remove")
+        self.assertEqual((codex / "AGENTS.override.md").read_text(), "mine\n")
+
+    def test_a_rule_whose_surrounding_blank_lines_changed_still_works(self):
+        claude = self.home / ".claude/CLAUDE.md"
+        for before, after, left in ((b"", b"", b""), (b"# Mine\n", b"", b"# Mine\n"), (b"", b"\nLater\n", b"Later\n"),
+                                    (b"# Mine\n\n", b"\nLater\n", b"# Mine\nLater\n")):
+            with self.subTest(before=before, after=after):
+                claude.unlink(missing_ok=True)
+                self.setup_cli()
+                claude.write_bytes(before + claude.read_bytes().strip() + after)
+                trimmed = claude.read_bytes()
+                self.setup_cli("--check")
+                self.setup_cli()
+                self.assertEqual(claude.read_bytes(), trimmed)
+                self.setup_cli("--remove")
+                self.assertEqual(claude.read_bytes(), left)
+
+    def test_permissions_keep_other_settings_readable(self):
+        settings = self.home / ".claude/settings.json"
+        settings.parent.mkdir()
+        settings.write_text('{"language": "fran\u00e7ais"}', encoding="utf-8")
+        self.setup_cli("--permissions")
+        self.assertIn("fran\u00e7ais", settings.read_text(encoding="utf-8"))
+        settings.write_text(r'{"odd": "\ud800"}')
+        self.setup_cli("--permissions")
+        self.assertEqual(json.loads(settings.read_text())["odd"], "\ud800")
+
     def test_claude_permissions_are_opt_in_and_reversible(self):
         settings = self.home / ".claude/settings.json"
         settings.parent.mkdir()

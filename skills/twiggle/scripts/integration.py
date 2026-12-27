@@ -27,7 +27,7 @@ WORK_HOSTS = (*HOSTS, "mcp")
 # out of the environment once at startup, so project commands, Git hooks,
 # setup scripts and previews never inherit them.
 PRIVATE_VARS = {*SESSION_VARS.values(), "TWIGGLE_MCP_LEASE", "TWIGGLE_MCP_HOLD",
-                "TWIGGLE_SESSION", "TWIGGLE_ATTACHMENT", "TWIGGLE_CLI"}
+                "TWIGGLE_MCP_TIMEOUT", "TWIGGLE_SESSION", "TWIGGLE_ATTACHMENT", "TWIGGLE_CLI"}
 BASE_ENV = {"HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "TEMP", "TMP", "TERM",
             "LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "TZ", "NO_COLOR",
             "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
@@ -147,6 +147,8 @@ def enabled(reg):
 
 
 def configure(reg, on):
+    if on and (reason := reg.unsupported()):
+        raise Refused(f"{reason}; twiggle was not enabled")
     git(reg.root, "config", "--local", KEY, "true" if on else "false")
     return {"enabled": enabled(reg), "scope": "clone", "root": str(reg.root)}
 
@@ -294,6 +296,9 @@ def work(reg, args, acquire, check):
     if existing := own_reservation(reg, args, check):
         return existing
     with reg.locked(read_only=True):
+        if reason := reg.unsupported():
+            raise Refused(f"{reason}; the user can run twiggle disable", code="not_primary",
+                          ask_user=("twiggle", "disable"))
         if reg.root != reg.primary:
             raise Refused("use the existing task checkout; work starts only from the primary checkout",
                           code="not_primary", then=RECEIPTS)
@@ -408,7 +413,19 @@ def has_codex(folder):
     return bool(os.getenv("CODEX_HOME") or os.path.lexists(folder) or shutil.which("codex"))
 
 
-def locations():
+def without_rule(content):
+    """The text around the rule, whichever version it is. A formatter may have
+    trimmed the blank lines Twiggle put before it."""
+    for block in (RULE, PREVIOUS_RULE, RULE.strip() + b"\n", PREVIOUS_RULE.strip() + b"\n",
+                  RULE.strip(), PREVIOUS_RULE.strip()):
+        before, found, after = content.partition(block)
+        if found:  # instruction() allows one.
+            joined = before and after and not before.endswith(b"\n") and not after.startswith((b"\n", b"\r"))
+            return before + (b"\n" if joined else b"") + after
+    return content
+
+
+def locations(remove=False):
     home = Path.home()
     claude = Path(os.getenv("CLAUDE_CONFIG_DIR") or home / ".claude")
     codex = Path(os.getenv("CODEX_HOME") or home / ".codex")
@@ -417,7 +434,11 @@ def locations():
     override = codex / "AGENTS.override.md"
     rules = [claude / "CLAUDE.md"]
     if has_codex(codex):
-        rules.append(override if override.is_file() and override.stat().st_size else codex / "AGENTS.md")
+        used = override if override.is_file() and override.stat().st_size else codex / "AGENTS.md"
+        rules.append(used)
+        # Codex reads only one of them, but setup may have run before the other existed.
+        rules += [path for path in (override, codex / "AGENTS.md")
+                  if remove and path != used and path.is_file() and BEGIN in path.read_bytes()]
     # OpenCode reads Claude's file by default. Creating a new AGENTS.md
     # would shadow the user's other Claude instructions.
     if (opencode / "AGENTS.md").exists():
@@ -431,7 +452,7 @@ def instruction(path):
     original = path.read_bytes() if path.exists() else b""
     if (BEGIN in original or END in original) and (
             original.count(BEGIN) != 1 or original.count(END) != 1
-            or (RULE not in original and PREVIOUS_RULE not in original)):
+            or not any(rule.strip() in original for rule in (RULE, PREVIOUS_RULE))):
         raise Refused(f"Twiggle rule was edited; review the marked block in {path}")
     return original
 
@@ -527,7 +548,11 @@ def write_settings(path, original, data):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         temp = Path(stream.name)
         try:
-            stream.write((json.dumps(data, indent=2) + "\n").encode())
+            try:
+                text = json.dumps(data, indent=2, ensure_ascii=False).encode()  # Accents stay readable.
+            except UnicodeEncodeError:
+                text = json.dumps(data, indent=2).encode()  # Half a surrogate pair exists only as an escape.
+            stream.write(text + b"\n")
             stream.flush()
             if read_settings(path)[0] != original:
                 raise Refused(f"settings changed during setup; retry: {path}")
@@ -565,7 +590,7 @@ def permissions(*, check=False, remove=False):
 
 def setup(*, check=False, remove=False, allow=False):
     """Check every destination before changing any user files. Never replace another skill."""
-    links, rules = locations()
+    links, rules = locations(remove)
     if allow:
         read_settings(claude_settings())  # Refuse malformed settings before touching anything.
     for path in links:
@@ -581,17 +606,17 @@ def setup(*, check=False, remove=False, allow=False):
                 path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 path.symlink_to(SKILL, target_is_directory=True)
         for path, before in contents.items():
-            after = before.replace(PREVIOUS_RULE, RULE)
+            after = before.replace(PREVIOUS_RULE.strip(), RULE.strip())
             if remove:
-                after = after.replace(RULE, b"")
-            elif RULE not in after:
+                after = without_rule(after)
+            elif RULE.strip() not in after:
                 after += RULE
             if after != before:
                 replace_rule(path, before, after)
     result = {str(p): p.is_dir() for p in links}
     for path in rules:
         content = instruction(path)
-        result[str(path)] = None if PREVIOUS_RULE in content else RULE in content
+        result[str(path)] = None if PREVIOUS_RULE.strip() in content else RULE.strip() in content
     try:
         settings, complete, opted_in = permissions(check=check or not (allow or remove), remove=remove)
     except Refused as error:

@@ -129,6 +129,40 @@ class SnapshotCopies(unittest.TestCase):
                 snapshots.copy_modules(source, root / "copy")
             self.assertIn("expected a regular dependency file", str(caught.exception))
 
+    def test_a_snapshot_that_cannot_be_saved_does_not_fail_the_install(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "work").mkdir()
+            full = OSError(errno.ENOSPC, "No space left on device")
+            with patch.object(snapshots, "publish", side_effect=full):
+                result = snapshots.materialize(root, root / "work", "v1",
+                                               lambda: (root / "work/node_modules").mkdir())
+            self.assertEqual((result["action"], result["unpublished"]), ("installed", "No space left on device"))
+
+    def test_copies_keep_modes_and_times_without_path_based_chmod(self):
+        """glibc before 2.32 raises NotImplementedError for chmod(follow_symlinks=False)."""
+        def old_glibc(path, mode, **options):
+            raise NotImplementedError("chmod: follow_symlinks unavailable on this platform")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source, target = Path(tmp).resolve() / "a", Path(tmp).resolve() / "b"
+            (source / "closed").mkdir(parents=True)
+            (source / "closed/tool").write_text("x")
+            (source / "closed/tool").chmod(0o555)
+            os.utime(source / "closed/tool", ns=(1, 2_000_000_000))
+            (source / "closed").chmod(0o555)
+            try:
+                with patch.object(snapshots.os, "chmod", old_glibc), \
+                        patch.object(snapshots, "clone_directory", return_value=False):
+                    snapshots.copy_modules(source, target)
+                self.assertEqual((target / "closed").stat().st_mode & 0o777, 0o555)
+                copied = (target / "closed/tool").stat()
+                self.assertEqual((copied.st_mode & 0o777, copied.st_mtime_ns), (0o555, 2_000_000_000))
+            finally:
+                for folder in (source, target):
+                    if (folder / "closed").exists():
+                        (folder / "closed").chmod(0o755)
+
     def test_failed_refresh_preserves_last_good_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

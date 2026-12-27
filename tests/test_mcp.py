@@ -437,6 +437,105 @@ class McpServer(RepoCase):
         client.tool("missing_tool", error="unknown tool")
         client.tool("twiggle_check", receipt="../registry", error="receipt must be")
 
+    def raw(self, client, data):
+        client.proc.stdin.buffer.write(data + b"\n")
+        client.proc.stdin.buffer.flush()
+        return client.proc.stdout.readline()
+
+    def test_unreadable_lines_never_end_the_session(self):
+        client = Client(self, env=dict(self.env, LC_ALL="C.UTF-8", PYTHONIOENCODING="utf-8:strict"))
+        for line in (b"\xff", b'{"id": 1, "method": "\xe9"}', b"[" * 100_000):
+            with self.subTest(line[:10]):
+                self.assertEqual(json.loads(self.raw(client, line))["error"]["code"], -32700)
+                self.assertEqual(client.rpc("ping")["result"], {})
+
+    def test_replies_are_valid_json_whatever_a_command_prints(self):
+        """Python accepts half a surrogate pair. Strict clients drop the reply and wait forever."""
+        client = Client(self)
+        task = client.tool("twiggle_acquire", branch="task/bytes", cold=True)
+        call = {"jsonrpc": "2.0", "id": 77, "method": "tools/call", "params": {"name": "twiggle_run", "arguments": {
+            "receipt": task["receipt"], "command": ["printf", "caf\\351 \\303\\251\\n"]}}}
+        line = self.raw(client, json.dumps(call).encode())
+        self.assertNotRegex(line, r"(?i)\\\\ud[89a-f]")
+        self.assertEqual(json.loads(line)["result"]["structuredContent"]["stdout"], "caf\ufffd \u00e9\n")
+        echoed = self.raw(client, b'{"jsonrpc": "2.0", "id": 78, "method": "\\udce9"}')
+        self.assertNotRegex(echoed, r"(?i)\\\\ud[89a-f]")
+
+    def test_cancelling_stops_the_command_and_sends_no_reply(self):
+        client = Client(self)
+        task = client.tool("twiggle_acquire", branch="task/cancel", cold=True)
+        started = self.repo.parent / "started"
+        client.send({"jsonrpc": "2.0", "id": "slow", "method": "tools/call", "params": {
+            "name": "twiggle_run", "arguments": {"receipt": task["receipt"], "command": [
+                "sh", "-c", f"touch '{started}'; exec sleep 60"]}}})
+        deadline = time.monotonic() + 20
+        while not started.exists():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.05)
+        self.assertTrue(client.tool("twiggle_check", receipt=task["receipt"])["running"])
+        client.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": "slow"}})
+        while client.tool("twiggle_check", receipt=task["receipt"])["running"]:  # Reads no other reply.
+            self.assertLess(time.monotonic(), deadline)
+        client.tool("twiggle_release", receipt=task["receipt"])
+
+    def test_two_commands_at_once_run_exactly_one(self):
+        client = Client(self)
+        task = client.tool("twiggle_acquire", branch="task/pair", cold=True)
+        for _ in range(3):
+            for ident in ("a", "b"):
+                client.send({"jsonrpc": "2.0", "id": ident, "method": "tools/call", "params": {
+                    "name": "twiggle_run", "arguments": {"receipt": task["receipt"], "command": ["sleep", "0.5"]}}})
+            replies = [json.loads(client.proc.stdout.readline())["result"] for _ in range(2)]
+            refused = [reply for reply in replies if reply["isError"]]
+            self.assertEqual(len(refused), 1, replies)
+            self.assertIn("another command is running", refused[0]["content"][0]["text"])
+            ran = next(reply for reply in replies if not reply["isError"])
+            self.assertEqual(ran["structuredContent"]["exit_code"], 0, ran)
+
+    def test_a_batch_gets_one_reply_with_every_answer(self):
+        client = Client(self)
+        calls = [{"jsonrpc": "2.0", "id": 1, "method": "ping"},
+                 {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                 {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "twiggle_list"}},
+                 {"jsonrpc": "2.0", "id": 3, "method": "nope"}, 5]
+        replies = json.loads(self.raw(client, json.dumps(calls).encode()))
+        self.assertEqual([reply["id"] for reply in replies], [1, 2, 3, None])
+        self.assertEqual(replies[1]["result"]["structuredContent"]["reservations"], [])
+        self.assertEqual([reply["error"]["code"] for reply in replies[2:]], [-32601, -32600])
+        self.assertEqual(json.loads(self.raw(client, b"[]"))["error"]["code"], -32600)
+        self.raw_only_notifications(client)
+
+    def raw_only_notifications(self, client):
+        client.send([{"jsonrpc": "2.0", "method": "notifications/initialized"}])
+        self.assertEqual(client.rpc("ping")["result"], {})  # The list above got no reply.
+
+    def test_a_command_stops_itself_when_the_server_is_gone(self):
+        script = textwrap.dedent(f"""
+            import subprocess, sys
+            sys.path.insert(0, {str(CLI.parent / "skills/twiggle/scripts")!r})
+            import integration, twiggle
+            integration._private.update(TWIGGLE_MCP_HOLD="run-" + "0" * 16, TWIGGLE_MCP_TIMEOUT=sys.argv[1])
+            twiggle.STOP_GRACE = 1
+            finish = twiggle.enforce_timeout()
+            child = subprocess.run(["sh", "-c", sys.argv[2]], check=False)
+            finish()
+            sys.exit(child.returncode)
+        """)
+
+        def run(limit, command):
+            begun = time.monotonic()
+            done = subprocess.run([sys.executable, "-c", script, limit, command], start_new_session=True,
+                                  env=self.env, capture_output=True, text=True, timeout=30, check=False)
+            return done.returncode, done.stdout, time.monotonic() - begun
+
+        self.assertEqual(run("1", "echo done; exit 3")[:2], (3, "done\n"))
+        # A child that ignores SIGTERM keeps the output open until it is killed.
+        for command in ("sleep 25", "trap '' TERM; sleep 25", "(trap '' TERM; sleep 25) & sleep 25"):
+            with self.subTest(command):
+                code, _, seconds = run("1", command)
+                self.assertEqual(code, -signal.SIGKILL)
+                self.assertTrue(3 <= seconds < 15, seconds)
+
 
 class McpInProcess(RepoCase):
     """Timeouts and output limits, exercised against the real CLI."""

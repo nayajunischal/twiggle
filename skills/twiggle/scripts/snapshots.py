@@ -12,7 +12,7 @@ from pathlib import Path
 
 import private_state
 import safepath
-from discovery import Refused
+from discovery import STAMP, Refused, with_device
 
 UNSUPPORTED = {errno.ENOTSUP, errno.ENOTTY, errno.EXDEV, errno.EINVAL, errno.ENOSYS}
 if sys.platform == "darwin":
@@ -68,9 +68,14 @@ def copy_from(fd, destination):
 
 def copy_metadata(info, destination):
     """What copystat kept that matters here (mode and times), taken from the
-    already opened source, so nothing is looked up again by path."""
-    os.chmod(destination, stat.S_IMODE(info.st_mode), follow_symlinks=False)
-    os.utime(destination, ns=(info.st_atime_ns, info.st_mtime_ns), follow_symlinks=False)
+    already opened source, so nothing is looked up again by path. Set through
+    a descriptor: glibc before 2.32 cannot chmod by path without following links."""
+    fd = os.open(destination, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        os.fchmod(fd, stat.S_IMODE(info.st_mode))
+        os.utime(fd, ns=(info.st_atime_ns, info.st_mtime_ns))
+    finally:
+        os.close(fd)
 
 
 def checked_link(source, entry, raw=None):
@@ -140,7 +145,7 @@ def directory_stamps(root):
 PREPARED_CACHES = TOOL_CACHES | {".tmp", ".vite-temp"}
 
 
-def contents_stamp(root):
+def contents_stamp(root, like=None):
     """Every name, link target and file identity in a node_modules folder that
     the project's own setup command filled, to compare before reuse. Unlike
     directory_stamps it accepts any layout, such as workspace links that leave
@@ -149,8 +154,11 @@ def contents_stamp(root):
 
     pnpm and Bun hard-link files from a shared store, and installing the same
     package elsewhere moves the change time of every such file. Those are held
-    to their size and modification time, which an ordinary edit still moves."""
+    to their size and modification time, which an ordinary edit still moves.
+
+    `like` is the saved stamp to compare with, whose form this one takes."""
     stamp = hashlib.sha256()
+    device = with_device(like)
 
     def walk(directory, skip=frozenset()):
         with os.scandir(directory) as entries:
@@ -160,18 +168,18 @@ def contents_stamp(root):
                 info = entry.stat(follow_symlinks=False)
                 stamp.update(os.fsencode(entry.name) + b"\0")
                 if entry.is_dir(follow_symlinks=False):
-                    stamp.update(repr((info.st_dev, info.st_ino, info.st_mode)).encode() + b"\0")
+                    stamp.update(repr((*([info.st_dev] if device else []), info.st_ino, info.st_mode)).encode() + b"\0")
                     walk(entry.path)
                     stamp.update(b"\0")
                     continue
                 changed = None if info.st_nlink > 1 else info.st_ctime_ns
-                stamp.update(repr((info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns,
-                                   changed)).encode() + b"\0")
+                stamp.update(repr((*([info.st_dev] if device else []), info.st_ino, info.st_mode, info.st_size,
+                                   info.st_mtime_ns, changed)).encode() + b"\0")
                 if entry.is_symlink():
                     stamp.update(os.fsencode(os.readlink(entry.path)) + b"\0")
 
     walk(str(root), PREPARED_CACHES)
-    return stamp.hexdigest()
+    return ("" if device else STAMP) + stamp.hexdigest()
 
 
 def copy_modules(source, destination, *, venv_backup=False):
@@ -286,7 +294,12 @@ def materialize(home, workspace, key, install, *, publish_on_miss=True):
                 if os.path.lexists(modules):
                     raise Refused("node_modules appeared while waiting for setup")
                 install()
-                return publish(snapshot, modules, key)
+                try:
+                    return publish(snapshot, modules, key)
+                except OSError as error:
+                    # A full disk, say. The snapshot only saves the next task an install. This one is complete.
+                    return {"action": "installed", "cloned": 0, "copied": 0,
+                            "unpublished": error.strerror or str(error)}
             # A peer published while we waited. Rejoin the readers before copying.
             fcntl.flock(lock, fcntl.LOCK_UN)
         with tempfile.TemporaryDirectory(dir=workspace.parent, prefix=".restore-") as temp:

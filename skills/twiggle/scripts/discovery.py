@@ -66,7 +66,9 @@ def git_program():
 # Repository config can name programs Git runs on its own. Twiggle never
 # needs a filesystem monitor, and an agent can set one in the shared .git
 # folder to run code when someone else only asks for status.
-SAFE_GIT = ("--no-optional-locks", "-c", "core.fsmonitor=false")
+# With submodule.recurse, a new worktree's first checkout fails: it has no
+# submodules yet. Git's own `worktree add` doesn't recurse either.
+SAFE_GIT = ("--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "submodule.recurse=false")
 
 
 STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
@@ -196,6 +198,8 @@ def default_branch(root):
             return local, name
         if remote:
             return remote, "origin/" + name
+    if not git(root, "rev-list", "--all", "--max-count=1"):
+        raise Refused("this repository has no commits yet; make a first commit, then try again", code="no_default_branch")
     raise Refused("cannot tell which branch is the default; choose one with --base, "
                   "for example --base HEAD to start from the current branch", code="no_default_branch")
 
@@ -213,20 +217,35 @@ def left_out(root, base):
             f"{'are' if count > 1 else 'is'} not included; use --base HEAD to start from there")
 
 
+KEPT = "refs/twiggle/kept/"
+
+
+def keep(path, head):
+    """Hold a released commit under a private ref. Its branch may be deleted at
+    any time, as after a squash merge, and nobody should lose the commit then."""
+    try:
+        git(path, "update-ref", "-m", "twiggle: release", KEPT + head, head)
+    except Refused:
+        # Another release of the same commit can hold the lock. Either one will do.
+        if not git(path, "for-each-ref", "--contains=" + head, "--format=%(refname)", KEPT + head):
+            raise
+
+
 def preserved(path, head, prewarmed=False):
-    refs = ["refs/heads", "refs/remotes"]
+    refs = ["refs/heads", "refs/remotes", KEPT + head]
     if prewarmed:
         refs.append("refs/twiggle/base")
     if not git(path, "for-each-ref", "--count=1", "--contains=" + head, "--format=%(refname)", *refs):
-        raise Refused("no branch preserves the released commit")
+        raise Refused(f"no branch preserves the released commit; to keep it and free this workspace, "
+                      f"run git branch NAME {head[:12]}")
 
 
 MANIFESTS = {
     "node": ("package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock",
              "pnpm-lock.yaml", "pnpm-workspace.yaml", "bun.lock", "bun.lockb",
-             ".npmrc", ".yarnrc.yml", ".node-version", ".nvmrc"),
+             ".npmrc", ".yarnrc.yml", ".pnpmfile.cjs", ".node-version", ".nvmrc"),
     "python": ("pyproject.toml", "setup.py", "setup.cfg", "uv.lock", "poetry.lock",
-               "Pipfile", "Pipfile.lock", ".python-version"),
+               "Pipfile", "Pipfile.lock", ".python-version", "pdm.lock", "pylock.toml", "uv.toml", "poetry.toml"),
     "go": ("go.mod", "go.sum", "go.work", "go.work.sum"),
     "rust": ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"),
     "ruby": ("Gemfile", "Gemfile.lock", ".ruby-version"),
@@ -239,10 +258,19 @@ COMPONENTS = {"node": "node_modules", "python": ".venv"}
 NESTED_ROOTS = {"package-lock.json": ("node", "package.json"), "uv.lock": ("python", "pyproject.toml")}
 
 
+# dev-requirements.txt, requirements-dev.lock, constraints.txt, requirements/dev.txt.
+PIP_FILE = re.compile(r"(?:.+[-_.])?(?:requirements|constraints)(?:[-_.].+)?\.(?:txt|in|lock)")
+# patches/name+1.2.3.patch (patch-package), name@1.2.3.patch (pnpm) and Yarn's own folder.
+PACKAGE_PATCH = re.compile(r"(?:.*/)?(?:patches/(?:.*/)?[^/]+[+@]\d[^/]*|\.yarn/patches/[^/]+)\.patch")
+
+
 def kind_of(path):
-    name = path.rsplit("/", 1)[-1]
-    if name.startswith("requirements") and name.endswith((".txt", ".in")):
+    folder, _, name = path.rpartition("/")
+    if (PIP_FILE.fullmatch(name) or (name.startswith("requirements") and name.endswith((".txt", ".in")))
+            or (folder.rpartition("/")[2] == "requirements" and name.endswith((".txt", ".in")))):
         return "python"
+    if name.endswith(".patch") and PACKAGE_PATCH.fullmatch(path):
+        return "node"
     if name.startswith(("compose.", "docker-compose.")) and name.endswith((".yaml", ".yml")):
         return "compose"
     if name == "Dockerfile" or name.startswith("Dockerfile."):
@@ -263,9 +291,32 @@ def overlaps(left, right):
             or left.startswith(right + "/") or right.startswith(left + "/"))
 
 
+def scope_of(path):
+    """The project folder an input belongs to: a requirements or patches
+    folder's inputs are its parent's."""
+    folder = path.rpartition("/")[0]
+    held = re.fullmatch(r"(?:(.*)/)?(?:requirements|patches(?:/.*)?|\.yarn/patches)", folder)
+    return (held[1] or "") if held and kind_of(path) in ("python", "node") else folder
+
+
 def affects(component, path):
     kind, _, directory = component.partition(":")
-    return kind_of(path) in (kind, "toolchain") and overlaps(directory, path.rpartition("/")[0])
+    return kind_of(path) in (kind, "toolchain") and overlaps(directory, scope_of(path))
+
+
+# Saved stamps identify files by inode, not by device number: that can change
+# whenever a disk is mounted. Stamps from before this prefix include it.
+STAMP = "2:"
+
+
+def with_device(saved):
+    """True if a saved stamp can only match one that includes device numbers."""
+    return saved is not None and not str(saved).startswith(STAMP)
+
+
+def place(info, like=None):
+    """A folder's identity, in the form of the saved one it is compared with."""
+    return like if like and like[1] == info.st_ino else [0, info.st_ino]
 
 
 def digest(inputs):
@@ -277,7 +328,7 @@ def fingerprints(inputs):
     groups = {kind: {} for kind in COMPONENTS if any(kind_of(p) == kind for p in inputs)}
     by_dir = {}
     for path, meta in inputs.items():
-        directory, _, name = path.rpartition("/")
+        directory, name = scope_of(path), path.rpartition("/")[2]
         by_dir.setdefault(directory, {})[path] = meta
         if name in NESTED_ROOTS and valid_scope(directory):
             kind, manifest = NESTED_ROOTS[name]
@@ -389,10 +440,23 @@ def verify_switch(path, head, branch=None):
     rows = git(path, "status", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z",
                "--untracked-files=normal", "--ignore-submodules=none").split("\0")
     headers = {row for row in rows if row.startswith("# ")}
-    if (f"# branch.oid {head}" not in headers or
-            f"# branch.head {branch or '(detached)'}" not in headers or
-            any(row and row not in headers for row in rows)):
+    if f"# branch.oid {head}" not in headers or f"# branch.head {branch or '(detached)'}" not in headers:
         raise Refused("unexpected checkout state after branch switch; inspect before reuse")
+    # Porcelain v2 rows: "1 XY sub mH mI mW hH hI path", "u ..." and "? path".
+    edits = [row for row in rows if row and row not in headers]
+    if edits:
+        names = ", ".join(ascii(row.split(" ", {"1": 8, "u": 10}.get(row[0], 1))[-1]) for row in edits[:3])
+        raise Refused("unexpected checkout state after branch switch; inspect before reuse. Git already reports "
+                      f"changes in {names}" + (f" and {len(edits) - 3} more" if len(edits) > 3 else ""))
+
+
+def moved_submodules(path, base):
+    """Initialized submodules that `git switch` to base would leave at another commit."""
+    if not (path / ".gitmodules").is_file():
+        return []
+    rows = git(path, "diff-tree", "-r", "-z", "--no-renames", "HEAD", base).split("\0")
+    return [name for meta, name in zip(rows[::2], rows[1::2])
+            if "160000" in meta.lstrip(":").split()[:2] and os.path.lexists(path / name / ".git")]
 
 
 def reusable_egg_info(directory):
@@ -453,7 +517,8 @@ def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=Non
         raise Refused(f"tracked or untracked changes{detail}; preserve the work before switching",
                       code="uncommitted_changes", then=git_status(path))
     if any(row and row[0] != "H" for row in git(path, "ls-files", "-v", "-z").split("\0")):
-        raise Refused("hidden index changes or sparse checkout; needs review")
+        raise Refused("hidden index changes or sparse checkout; needs review. If this checkout is sparse, run "
+                      "git sparse-checkout disable in it, then try again")
     if pooled:
         for record in records:
             if record.startswith("!! "):

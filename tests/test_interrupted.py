@@ -180,7 +180,8 @@ class Interrupted(RepoCase):
         shims.mkdir()
         (shims / "lsof").write_text(f"#!/bin/sh\ntouch '{marker}'\nexec sleep 30\n")
         (shims / "lsof").chmod(0o755)
-        env = dict(self.env, PATH=f"{shims}{os.pathsep}{self.env['PATH']}")
+        # Linux otherwise checks open files in /proc, too quickly to interrupt.
+        env = dict(self.env, PATH=f"{shims}{os.pathsep}{self.env['PATH']}", TWIGGLE_LISTENER_SCAN="lsof")
         for number in (signal.SIGINT, signal.SIGKILL):
             with self.subTest(signal=number):
                 process = subprocess.Popen([CLI, "-C", self.repo, "gc", "--remove", task["id"]], env=env,

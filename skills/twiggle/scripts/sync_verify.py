@@ -71,18 +71,20 @@ def pnpm(root, command):
             path = Path(record["path"])
             require(path.is_relative_to(store) and ".." not in path.parts)
             rel = path.relative_to(store)
-            require(rel.parts[1:] == ("node_modules", *Path(name).parts))
+            real = record.get("from", name)  # Differs for an alias, such as "cjs": "npm:string-width@4".
+            require(re.fullmatch(r"(?:@[\w.-]+/)?[\w-][\w.-]*", real))
+            require(rel.parts[1:] == ("node_modules", *Path(real).parts))
             link = root / folder / name
             require(link.is_symlink() and link.resolve(strict=True) == path)
             if path in seen:
                 continue
             seen.add(path)
-            data = package(root, path.relative_to(root), name, record["version"])
+            data = package(root, path.relative_to(root), real, record["version"])
             require(not os.path.lexists(path / "node_modules"), "bundled dependencies require review")
             require(not data.get("peerDependencies") and not data.get("optionalDependencies"),
                     "pnpm peer or optional dependencies require review")
             require(set(data.get("dependencies", {})) == set(record.get("dependencies", {})))
-            todo.append((Path("node_modules/.pnpm") / rel.parts[0] / "node_modules", record, name))
+            todo.append((Path("node_modules/.pnpm") / rel.parts[0] / "node_modules", record, real))
     if seen or os.path.lexists(store):
         with safepath.directory(root, "node_modules/.pnpm") as fd:
             require(set(os.listdir(fd)) - {"lock.yaml"} ==
@@ -107,8 +109,12 @@ def yarn(root, command):
             require(separator and ref.startswith(("npm:", "file:")) and
                     re.fullmatch(r"(?:@[\w.-]+/)?[\w-][\w.-]*", name),
                     "Yarn locator requires review")
-            target = next((p / "node_modules" / name for p in (folder, *folder.parents)
-                           if (root / p / "node_modules" / name).is_dir()), None)
+            # The folder has the name the dependent uses, which an alias makes different.
+            descriptor = edge["descriptor"]
+            alias = descriptor[0] + descriptor[1:].partition("@")[0]
+            require(re.fullmatch(r"(?:@[\w.-]+/)?[\w-][\w.-]*", alias), "Yarn descriptor requires review")
+            target = next((p / "node_modules" / alias for p in (folder, *folder.parents)
+                           if (root / p / "node_modules" / alias).is_dir()), None)
             require(target is not None)
             if target in seen:
                 require(seen[target] == locator)

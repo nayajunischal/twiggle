@@ -338,7 +338,8 @@ sequenceDiagram
    refs and Git state. For a returned task the registration read also
    resolves its recorded branch. Both the full ref name and commit ID must
    match. Otherwise, recheck the registration and test reachability from
-   local or remote branches, including descendants. A prewarmed slot may
+   local or remote branches, including descendants, or from the private
+   `refs/twiggle/kept/COMMIT` that every release writes. A prewarmed slot may
    also use `refs/twiggle/base`. A tag alone never authorizes reuse.
    Dirty or uncertain idle candidates are skipped.
    `--no-overwrite-ignore` protects ignored files during branch switches.
@@ -516,8 +517,13 @@ their arguments or output.
 `node_modules` and `.venv` separately, plus explicitly scoped installation
 directories in [mixed monorepos](../benchmarks/monorepo.md). Each record ties a successful setup
 to the component's Git inputs plus shared toolchain pins, a digest of local
-tool paths and environment settings, and the physical directory's device and
-inode. [Python revalidation](../skills/twiggle/scripts/python_env.py) compares
+tool paths and environment settings, and the physical directory's inode.
+Saved stamps, and the IDs of `.env` backups, leave out the device number,
+because it can change whenever a disk is mounted. Records from 0.1.0b3 and
+earlier include it and still match. The reverse isn't true: after a return to
+0.1.0b3, that version shows newer backups under `review` and workspaces with
+newer Python setups as changed. The files stay where they are.
+[Python revalidation](../skills/twiggle/scripts/python_env.py) compares
 a bounded, regular `pyvenv.cfg` digest, the resolved executable's path and
 file identity, size and timestamps, and the versioned `site-packages`
 directory identity. It neither starts the interpreter nor imports packages.
@@ -956,10 +962,25 @@ slots, then older returns.
 
 Age never reclaims a lease. Removal requires an idle owned worktree, the
 expected detached commit, a preserving ref, no in-progress Git operation or
-hidden index changes, no open files detectable by `lsof`, and no unknown
+hidden index changes, no [open files](#open-files-before-removal), and no unknown
 ignored files. A Twiggle-created npm tree must still match its recorded
 identity and metadata. Git and dependency checks run again after the open-file
 scan. Removal uses ordinary `git worktree remove`, never `--force`.
+
+### Open files before removal
+
+macOS runs `lsof +D`, which walks the whole folder. Linux asks the same
+question of `/proc`, so the time depends on the number of processes rather
+than files. It reads each process's working and root directories, open
+descriptors and mapped files, plus named Unix sockets. A process in a
+container can have the workspace mounted somewhere else, so its paths are
+compared with every place its own mounts show the workspace.
+
+Linux still runs `lsof` when `/proc` can't be read or gives an answer that
+can't be compared. Neither can look into another user's processes, or into one
+of yours that the kernel protects, such as `ssh-agent`. For those, Twiggle runs
+`lsof` only if it is missing (and asks for it) or has privileges of its own.
+`TWIGGLE_LISTENER_SCAN=lsof` forces `lsof` here too.
 
 `gc` also names, and with `--apply` removes, what a stopped process left in
 the Twiggle folder: MCP task drafts no server can still publish and `run-*`

@@ -171,7 +171,7 @@ codex mcp add twiggle -- twiggle --restricted-env mcp
 | --- | --- |
 | `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`) through the same path as `work`, with the same [starting commit](#starting-commit). Returns a `receipt`, plus `branch`, `path`, `id`, `base` and `base_ref`. |
 | `twiggle_check` | Verify a reservation by `receipt`. |
-| `twiggle_run` | Run arbitrary code in the workspace. The command is an argv array and can itself invoke a shell. The server sets the [child environment](#child-environment). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. If a process it started is still running afterwards, for example one that left the group, the result has `output_incomplete` and a `warning`, and the workspace stays busy until that process exits (see below). |
+| `twiggle_run` | Run arbitrary code in the workspace. The command is an argv array and can itself invoke a shell. The server sets the [child environment](#child-environment). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. If the server is gone by then, the command stops itself within another 20 s. Cancelling the request stops it at once in the same way. If a process it started is still running afterwards, for example one that left the group, the result has `output_incomplete` and a `warning`, and the workspace stays busy until that process exits (see below). |
 | `twiggle_release` | Return a clean, idle workspace by `receipt`. Refusals leave it reserved. |
 | `twiggle_list` | MCP reservations in this clone, without receipts, plus pool and live capacity. |
 | `twiggle_status` / `twiggle_preflight` | Read-only reports, as `status --json` and `preflight --json`. |
@@ -210,7 +210,8 @@ minutes, the tool reports that its result is unknown and leaves it
 running rather than interrupt a transition. The server chooses each
 lease itself, so a reservation that completes late still has a receipt:
 the timeout message names it. Check with that receipt before retrying.
-Replies from control commands are returned whole, never truncated. If
+Replies from control commands are returned whole, never truncated.
+Bytes that aren't valid UTF-8 appear as `�`. If
 the chat that held a receipt is gone, close its writers and run
 `twiggle recover BRANCH` in a terminal.
 
@@ -371,7 +372,8 @@ separate terminal at the primary checkout:
 twiggle recover task/example
 ```
 
-It first refuses if a process still uses the folder. Then `workspace` in its
+It first refuses if a process still uses the folder, except for an interrupted
+`--handoff`: that folder is your own checkout, and nothing in it changes. Then `workspace` in its
 result says what happened:
 
 | `workspace` | Meaning |
@@ -932,7 +934,8 @@ handoff and reuse, including prewarm. Linux reads listeners from `/proc`;
 macOS uses `lsof` (set `TWIGGLE_LISTENER_SCAN=lsof` to force it on Linux).
 A failed or incomplete scan, including a live listener whose working
 directory can't be read, blocks that switch. Without either, Git and lock checks still
-apply, but runtime detection is incomplete. `gc` needs `lsof` to remove slots.
+apply, but runtime detection is incomplete. `gc` also needs `lsof` to remove
+slots on macOS, and on Linux when `/proc` can't answer.
 A successful release detaches the pool worktree at the saved task commit or restores a borrowed
 checkout's original branch or detached commit. It returns the `id`, `branch`,
 `commit`, `action` and any opportunistic cleanup result. The handle expires.
@@ -1051,6 +1054,35 @@ file: if one fails, the release keeps the reservation, and its error says
 how many files already moved and names their backup IDs. Nothing the
 failed attempt created stays behind empty. Check `twiggle sensitive list`,
 fix the cause, and retry; the retry moves only what is still there.
+
+### Released commits
+
+Every release keeps its commit under a private Git ref,
+`refs/twiggle/kept/COMMIT`. You can squash-merge a task and delete its branch:
+the workspace stays reusable, and the commit isn't lost. An ordinary clone,
+fetch or push doesn't copy these refs, but `git push --mirror` does, and
+`git log --all` shows them.
+
+List them, or bring a commit back on a new branch:
+
+```sh
+git for-each-ref refs/twiggle/kept
+```
+
+```sh
+git branch NAME COMMIT
+```
+
+Twiggle never deletes these refs, so Git keeps the commits until you do. To let
+one go, for example after rewriting history to remove a secret, run:
+
+```sh
+git update-ref -d refs/twiggle/kept/COMMIT
+```
+
+An idle workspace may then need another branch that contains its commit before
+Twiggle uses or removes it. A workspace released by 0.1.0b3 or earlier has no
+such ref until its next release.
 
 ### Build outputs on release
 
@@ -1192,8 +1224,9 @@ dependencies. On a miss, `auto` shares an install when matching leases or
 recent overlapping demand suggest it will help. `snapshot` forces publication
 on a miss. Neither overwrites an unrecognized directory. A successful result
 reports `installed`, `restored` or `reused`, and `cloned`/`copied` regular
-file counts. Installs also report `published` and `reason`. npm logs go to
-stderr. The request counters exclude prewarming.
+file counts. Installs also report `published` and `reason`, and a `warning` if
+the shared snapshot couldn't be saved. The install itself still counts. npm logs
+go to stderr. The request counters exclude prewarming.
 
 The shared snapshot lives outside the project and its `.git` folder, in
 `$XDG_STATE_HOME/twiggle/npm-snapshots/` (by default `~/.local/state`), in
@@ -1241,7 +1274,8 @@ clamped to 1–4. `--count` accepts 1–8. The result reports `base`, `target`,
 if later setup fails. No task branch or lease is issued.
 
 `run` executes the argument vector directly in the reserved directory.
-It forwards stdout, stderr and the command's exit status. One managed command
+It forwards stdout, stderr and the command's exit status, or 128 plus the
+signal number if a signal ended the command. One managed command
 can run per lease. Choose one mode; the two live modes also accept `--services`.
 
 | Mode | Behavior |
@@ -1432,7 +1466,7 @@ gc [--apply | --remove ID]
 ```
 
 Without flags this is a preview. `retire_reason` marks policy candidates;
-the actual removal also checks open files with `lsof`. `--apply` rechecks
+the actual removal also checks for [open files](architecture.md#open-files-before-removal). `--apply` rechecks
 each candidate and reports `removed` and `skipped`. `--remove ID` selects
 one slot regardless of age, with the same ownership and safety checks.
 

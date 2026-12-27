@@ -36,6 +36,7 @@ from discovery import (
     git,
     git_retried,
     kind_of,
+    moved_submodules,
     preserved,
     profile,
     say,
@@ -149,7 +150,7 @@ def reusable(reg, key, slot, cold):
         if kind == "python" and mark.get("tree") and os.path.lexists(venv):
             import python_env
 
-            if python_env.tree_stamp(venv) != mark["tree"]:
+            if python_env.tree_stamp(venv, mark["tree"]) != mark["tree"]:
                 raise Refused("managed Python environment changed since Twiggle set it up")
     changed = components.altered(slot)
     if changed:
@@ -239,7 +240,12 @@ def choose(reg, summary, skipped, *, env, handoff=False, cold=False, fresh=False
         return key, reg.slots[key], "reused", choice
     if choice["action"] == "blocked":
         stuck = sum(reg.recoverable(key, slot) for key, slot in reg.slots.items())
+        # Idle, but set up from other npm inputs: neither reused nor removed on its own yet.
+        stale = [key for key, slot in reg.slots.items() if slot.get("npm_key")
+                 and not selection.exclusion(key, slot, skipped, fresh)]
         raise Refused("pool full; inspect reservations and review blocked slots" + (
+            f"; {len(stale)} idle with packages from an earlier package-lock.json. Free one with twiggle gc --remove "
+            f"{stale[0]}, or use --cold for a task that needs no packages" if stale else "") + (
             f"; {stuck} can be freed with twiggle recover in a separate terminal (see twiggle status)" if stuck else ""),
             code="pool_full", then=("twiggle", "status"))
     key = secrets.token_hex(8)
@@ -355,6 +361,8 @@ def acquire(reg, args):
             if action == "reused":
                 with processes.guard_switch(reg, path):
                     reusable(reg, key, previous, args.cold)
+                    if moved_submodules(path, base):
+                        raise Refused("submodules are at another commit")
                 before = reg.trees[str(path)]
             elif action == "handoff":
                 with processes.guard_switch(reg, path):
@@ -437,6 +445,38 @@ def mcp_hold():
     return own if own and re.fullmatch(r"run-[0-9a-f]{16}", own) else None
 
 
+def enforce_timeout():
+    """`twiggle mcp` stops this command's process group when its time is up.
+    If the server is gone by then, the group stops itself a little later, so
+    a client that quit never leaves a command running without end.
+    Returns the function that finishes a stop already under way."""
+    from integration import session_value
+
+    limit, overdue = session_value("TWIGGLE_MCP_TIMEOUT") or "", False
+    if not (mcp_hold() and limit.isdecimal() and os.getpgrp() == os.getpid()):
+        return lambda: None
+
+    def stop(number, frame):
+        nonlocal overdue
+        if overdue:
+            os.killpg(0, signal.SIGKILL)  # Ends this process too.
+        overdue = True
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.alarm(STOP_GRACE)
+        os.killpg(0, signal.SIGTERM)
+
+    def finish():
+        while overdue:
+            signal.pause()  # Others in the group may be ignoring SIGTERM.
+
+    signal.signal(signal.SIGALRM, stop)
+    signal.alarm(int(limit) + 2 * STOP_GRACE)
+    return finish
+
+
+STOP_GRACE = 10  # Seconds between SIGTERM and SIGKILL, as in mcp_server.
+
+
 def published(reg, stem):
     """True once some slot's hold folder records this process group for `stem`.
     Read through checked folder descriptors: a planted link is never followed."""
@@ -497,6 +537,7 @@ def run(reg, args):
     if args.release_on_success and (args.reuse_live or args.prepare or args.prepare_part or args.patch):
         raise Refused("--release-on-success requires a final check or --live command")
     preparing = args.prepare or args.prepare_part
+    finish_stop = enforce_timeout()
     if mcp_hold():
         run_gate(reg, mcp_hold())
     with ExitStack() as stack:
@@ -576,6 +617,8 @@ def run(reg, args):
             code = supervise(reg, args, env, key, launch, number, permit, running)
         else:
             code = subprocess.run(args.command, cwd=path, env=env, pass_fds=descriptors, check=False).returncode
+            finish_stop()
+            code = 128 - code if code < 0 else code  # Killed by a signal: what a shell reports.
         if preparing and code == 0:
             with reg.locked():
                 _, slot = reg.find_lease(args.lease)

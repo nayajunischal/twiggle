@@ -458,6 +458,32 @@ class DependencySync(RepoCase):
         with self.assertRaises(Refused):
             sync_verify.pnpm(self.repo, lambda *args: locked)
 
+    def test_pnpm_follows_an_alias_to_the_real_package(self):
+        modules = self.repo / "node_modules"
+        real = modules / ".pnpm/real@1/node_modules/real"
+        real.mkdir(parents=True)
+        (real / "package.json").write_text('{"name":"real","version":"1"}')
+        (modules / "nick").symlink_to(real.relative_to(modules))
+        record = {"from": "real", "path": str(real), "version": "1"}
+        locked = json.dumps([{"path": str(self.repo), "dependencies": {"nick": record}}])
+        self.assertEqual(sync_verify.pnpm(self.repo, lambda *args: locked), 1)
+        (real / "package.json").write_text('{"name":"nick","version":"1"}')
+        with self.assertRaises(Refused):
+            sync_verify.pnpm(self.repo, lambda *args: locked)
+
+    def test_yarn_follows_an_alias_to_the_real_package(self):
+        folder = self.repo / "node_modules/nick"
+        folder.mkdir(parents=True)
+        (folder / "package.json").write_text('{"name":"real","version":"1.0.0"}')
+        rows = [{"value": "x@workspace:.", "children": {"Dependencies": [
+                    {"descriptor": "nick@npm:real@1.0.0", "locator": "real@npm:1.0.0"}]}},
+                {"value": "real@npm:1.0.0", "children": {"Version": "1.0.0"}}]
+        info = "\n".join(map(json.dumps, rows))
+        self.assertEqual(sync_verify.yarn(self.repo, lambda *args: info), 1)
+        folder.rename(folder.with_name("real"))
+        with self.assertRaises(Refused):
+            sync_verify.yarn(self.repo, lambda *args: info)
+
     def test_uv_excludes_unused_project_extra_but_requires_default_group(self):
         task = self.prepare("uv")
         root = Path(task["path"])

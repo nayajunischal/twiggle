@@ -5,8 +5,11 @@ import hashlib
 import json
 import re
 import secrets
+import shutil
+import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from discovery import Refused, changes
@@ -117,8 +120,23 @@ def admit(reg, stack, key, token, wait, priority):
                 ticket.unlink(missing_ok=True)
 
 
+@contextmanager
+def launch_folder(home):
+    """A private folder for one launch. A process that outlives it can still be
+    writing there, which must not turn a finished command into a failed one."""
+    folder = tempfile.mkdtemp(dir=home, prefix="run-")
+    try:
+        yield folder
+    finally:
+        try:
+            shutil.rmtree(folder)
+        except OSError as error:
+            print(f"twiggle: warning: could not remove {folder!a} ({error.strerror}); twiggle gc removes it later",
+                  file=sys.stderr)
+
+
 def prepare_live(reg, stack, key, path, env, launch, services, number, permit):
-    state = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=reg.home, prefix="run-")))
+    state = Path(stack.enter_context(launch_folder(reg.home)))
     from leftovers import mark_launch
 
     mark_launch(state)  # Lets gc tell this folder from anything else named run-*.
