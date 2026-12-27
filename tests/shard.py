@@ -7,14 +7,12 @@ import unittest
 # Rounded seconds from individual macOS test runs. Only outliers
 # need hints; an unknown or renamed test still runs at the default weight.
 SECONDS = {
-    "test_dependency_sync.DependencySync.test_poetry": 30,
+    "test_dependency_sync.DependencySync.test_poetry": 24,
     "test_dependency_sync.DependencySync.test_pnpm": 9,
     "test_dependency_sync.DependencySync.test_yarn": 9,
     "test_sensitive.SensitiveFaults.test_sweep_every_backup_step_keeps_both_files_recoverable": 9,
-    "test_mcp.McpInProcess.test_escaped_process_keeps_the_workspace_busy_until_it_exits": 8,
     "test_dependency_sync.DependencySync.test_npm_snapshot_and_reuse": 7,
     "test_dependency_sync.DependencySync.test_uv": 7,
-    "test_mcp.McpInProcess.test_run_shutdown_is_bounded_for_stubborn_processes": 7,
     "test_components.Components.test_concurrent_assignments_preserve_specialists_and_full_stack": 6,
     "test_sensitive.SensitiveFaults.test_label_branches_follow_git_branch_rules": 6,
     "test_sensitive.SensitiveFaults.test_sweep_restore_and_delete_never_hide_what_happened": 6,
@@ -25,6 +23,7 @@ SECONDS = {
     "test_dependency_sync.DependencySync.test_pressure_defers_without_replacing_the_environment": 5,
     "test_orchestration.Scheduling.test_queue_order_dead_supervisor_timeout_and_branch_revalidation": 5,
     "test_twiggle.Workspaces.test_dependencies_changed_during_a_lease_are_not_handed_to_the_next_task": 5,
+    "test_mcp.McpInProcess.test_escaped_process_keeps_the_workspace_busy_until_it_exits": 4,
     "test_twiggle.Workspaces.test_gc_retires_only_pristine_owned_dependencies": 4,
 }
 

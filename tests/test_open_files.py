@@ -57,7 +57,7 @@ class OpenFiles(unittest.TestCase):
                                    cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
         def stop():
-            process.communicate(timeout=10)
+            process.communicate(timeout=30)
 
         self.addCleanup(stop)
         self.assertTrue(select.select([process.stdout], [], [], 15)[0])

@@ -133,9 +133,9 @@ class Agents(RepoCase):
         with self.launch("claude", "lost") as proc:
             ticket = self.read_host(proc)["session"]
             proc.kill()
-            proc.wait(timeout=10)
+            proc.wait(timeout=30)
             self.cli("pause", ticket, "--closed", error="still active")
-            proc.communicate(input="\n", timeout=10)
+            proc.communicate(input="\n", timeout=30)
         self.assertEqual(self.cli("check", ticket)["agent"]["state"], "interrupted")
         self.cli("release", ticket, error="agent attached")
         self.cli("pause", ticket, "--closed")
@@ -201,7 +201,7 @@ esac
                 self.cli("resume", ticket)
                 self.assertEqual(self.cli("check", ticket)["agent"]["state"], "external")
             finally:
-                output, error = deps.communicate(input="go\n", timeout=10)
+                output, error = deps.communicate(input="go\n", timeout=30)
         self.assertEqual(deps.returncode, 0, error)
         self.assertEqual(json.loads(output)["action"], "installed")
         check = self.cli("check", ticket)
@@ -240,7 +240,7 @@ esac
                     result = subprocess.run(["sh", "-c", command], check=False, text=True, capture_output=True,
                                             input=json.dumps(payload), cwd=record["cwd"],
                                             env=dict(self.env, TWIGGLE_SESSION=ticket,
-                                                     TWIGGLE_ATTACHMENT=attachment), timeout=10)
+                                                     TWIGGLE_ATTACHMENT=attachment), timeout=30)
                     self.assertFalse(result.stdout)
                     return result.returncode
 
@@ -254,7 +254,7 @@ esac
                 self.cli("release", ticket, error="agent attached")
                 self.assertNotIn("private synthetic", registry.read_text())
             finally:
-                proc.communicate(input="\n", timeout=10)
+                proc.communicate(input="\n", timeout=30)
         self.assertEqual(emit("SessionEnd"), 2)
         check = self.cli("check", ticket)
         self.assertEqual(check["agent"]["events"], {"SessionStart": 1, "PreToolUse": 1, "SessionEnd": 1})

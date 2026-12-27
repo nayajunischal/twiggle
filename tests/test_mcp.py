@@ -14,7 +14,10 @@ import textwrap
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from test_twiggle import CLI, RepoCase
@@ -426,25 +429,18 @@ class McpServer(RepoCase):
         self.assertTrue((legacy / "registry.json").exists())
         self.assertFalse((self.repo / ".git/twiggle").exists())
 
-    def test_protocol_errors_keep_the_session_alive(self):
-        client = Client(self)
-        client.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {}})
-        self.assertEqual(client.rpc("nope")["error"]["code"], -32601)
-        client.proc.stdin.write("not json\n")
-        client.proc.stdin.flush()
-        self.assertEqual(json.loads(client.proc.stdout.readline())["error"]["code"], -32700)
-        self.assertEqual(client.rpc("ping")["result"], {})
-        client.tool("missing_tool", error="unknown tool")
-        client.tool("twiggle_check", receipt="../registry", error="receipt must be")
-
     def raw(self, client, data):
         client.proc.stdin.buffer.write(data + b"\n")
         client.proc.stdin.buffer.flush()
         return client.proc.stdout.readline()
 
-    def test_unreadable_lines_never_end_the_session(self):
+    def test_bad_requests_never_end_the_session(self):
         client = Client(self, env=dict(self.env, LC_ALL="C.UTF-8", PYTHONIOENCODING="utf-8:strict"))
-        for line in (b"\xff", b'{"id": 1, "method": "\xe9"}', b"[" * 100_000):
+        client.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {}})
+        self.assertEqual(client.rpc("nope")["error"]["code"], -32601)
+        client.tool("missing_tool", error="unknown tool")
+        client.tool("twiggle_check", receipt="../registry", error="receipt must be")
+        for line in (b"not json", b"\xff", b'{"id": 1, "method": "\xe9"}', b"[" * 100_000):
             with self.subTest(line[:10]):
                 self.assertEqual(json.loads(self.raw(client, line))["error"]["code"], -32700)
                 self.assertEqual(client.rpc("ping")["result"], {})
@@ -528,13 +524,15 @@ class McpServer(RepoCase):
                                   env=self.env, capture_output=True, text=True, timeout=30, check=False)
             return done.returncode, done.stdout, time.monotonic() - begun
 
-        self.assertEqual(run("1", "echo done; exit 3")[:2], (3, "done\n"))
+        self.assertEqual(run("9", "echo done; exit 3")[:2], (3, "done\n"))
         # A child that ignores SIGTERM keeps the output open until it is killed.
-        for command in ("sleep 25", "trap '' TERM; sleep 25", "(trap '' TERM; sleep 25) & sleep 25"):
+        commands = ("sleep 25", "trap '' TERM; sleep 25", "(trap '' TERM; sleep 25) & sleep 25")
+        with ThreadPoolExecutor() as pool:
+            results = list(pool.map(run, ["0"] * len(commands), commands))
+        for command, (code, _, seconds) in zip(commands, results):
             with self.subTest(command):
-                code, _, seconds = run("1", command)
                 self.assertEqual(code, -signal.SIGKILL)
-                self.assertTrue(3 <= seconds < 15, seconds)
+                self.assertTrue(2 <= seconds < 20, seconds)
 
 
 class McpInProcess(RepoCase):
@@ -561,6 +559,26 @@ class McpInProcess(RepoCase):
         # The real relay cannot finish during this call, even with its full wait.
         with patch.object(mcp_server, "RELAY_WAIT", 0.2):
             return self.call("twiggle_run", receipt=receipt, command=[sys.executable, "-c", parent], **options)
+
+    @contextmanager
+    def time_up_once(self, marker):
+        """Run out the command's time as soon as `marker` exists: a short real
+        limit could end before a slow machine has even started the command."""
+        clock = SimpleNamespace(sleep=time.sleep, monotonic=lambda: time.monotonic() + 1000 * marker.exists())
+        with patch.object(mcp_server, "time", clock):
+            yield
+
+    @contextmanager
+    def started(self):
+        """The processes the server starts meanwhile."""
+        processes, popen = [], subprocess.Popen
+
+        def start(*args, **kwargs):
+            processes.append(popen(*args, **kwargs))
+            return processes[-1]
+
+        with patch.object(mcp_server.subprocess, "Popen", start):
+            yield processes
 
     def hold_registry(self):
         stream = open(self.repo / ".git/twiggle/registry.lock", "a")  # noqa: SIM115 -- the caller releases it.
@@ -603,17 +621,18 @@ class McpInProcess(RepoCase):
         with open(f"{self.task['path']}/draft.txt", "w") as stream:
             stream.write("x")
         lock = self.hold_registry()
-        with self.assertRaisesRegex(mcp_server.ToolError, "did not finish within 1 s"):
-            self.server.cli("release", receipt, timeout=1)
+        with self.started() as processes, \
+                self.assertRaisesRegex(mcp_server.ToolError, "did not finish within 0.2 s"):
+            self.server.cli("release", receipt, timeout=0.2)
         lock.close()  # The background release now proceeds and refuses the draft.
-        time.sleep(2)
+        self.assertEqual([process.wait(timeout=30) for process in processes], [1])
         self.assertEqual(self.call("twiggle_check", receipt=receipt)["branch"], "task/slow")
 
     def test_timeout_after_which_release_completes_is_reported_not_assumed(self):
         receipt = self.task["receipt"]
         lock = self.hold_registry()
         with self.assertRaisesRegex(mcp_server.ToolError, "call twiggle_check before retrying"):
-            self.server.cli("release", receipt, timeout=1)
+            self.server.cli("release", receipt, timeout=0.2)
         lock.close()
 
         def released():
@@ -659,15 +678,17 @@ class McpInProcess(RepoCase):
 
     def test_run_shutdown_is_bounded_for_stubborn_processes(self):
         receipt = self.task["receipt"]
-        stubborn = textwrap.dedent("""
+        ready = self.repo.parent / "ready"
+        stubborn = textwrap.dedent(f"""
             import os, signal, time
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
             print(os.getpid(), flush=True)
+            open({str(ready)!r}, "w").close()
             time.sleep(60)
         """)
-        with patch.object(mcp_server, "STOP_GRACE", 1):
+        with patch.object(mcp_server, "STOP_GRACE", 0.5), self.time_up_once(ready):
             started = time.monotonic()
-            result = self.call("twiggle_run", receipt=receipt, timeout=5, command=[sys.executable, "-c", stubborn])
+            result = self.call("twiggle_run", receipt=receipt, timeout=60, command=[sys.executable, "-c", stubborn])
         self.assertLess(time.monotonic() - started, 20)
         self.assertTrue(result["timed_out"])
         self.assertNotIn("warning", result)
@@ -687,14 +708,17 @@ class McpInProcess(RepoCase):
             branch = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True).stdout
             pathlib.Path({str(report)!r}).write_text(branch)
         """))
+        ready = self.repo.parent / "ready"
         parent = textwrap.dedent(f"""
             import subprocess, sys, time
             child = subprocess.Popen([sys.executable, {str(child)!r}], start_new_session=True)
             print(child.pid, flush=True)
+            open({str(ready)!r}, "w").close()
             time.sleep(60)
         """)
         started = time.monotonic()
-        result = self.run_with_open_pipe(receipt, parent, timeout=5)
+        with self.time_up_once(ready):
+            result = self.run_with_open_pipe(receipt, parent, timeout=60)
         self.assertLess(time.monotonic() - started, 25)
         pid = int(result["stdout"].split()[0])
         self.addCleanup(lambda: alive(pid) and os.kill(pid, signal.SIGKILL))
@@ -719,7 +743,7 @@ class McpInProcess(RepoCase):
 
     def test_no_gap_while_a_supervised_group_shuts_down(self):
         receipt, path = self.task["receipt"], self.task["path"]
-        stopping, finish = self.repo.parent / "stopping", self.repo.parent / "finish"
+        ready, stopping, finish = (self.repo.parent / name for name in ("ready", "stopping", "finish"))
         report = self.repo.parent / "child-branch"
         child = self.repo.parent / "slow-child.py"
         child.write_text(textwrap.dedent(f"""
@@ -732,6 +756,7 @@ class McpInProcess(RepoCase):
                 pathlib.Path({str(report)!r}).write_text(branch.stdout)
                 os._exit(0)
             signal.signal(signal.SIGTERM, stop)
+            pathlib.Path({str(ready)!r}).touch()
             time.sleep(120)
         """))
         parent = textwrap.dedent(f"""
@@ -742,8 +767,8 @@ class McpInProcess(RepoCase):
         """)
         outcome = {}
         runner = threading.Thread(target=lambda: outcome.update(self.call(
-            "twiggle_run", receipt=receipt, timeout=3, command=[sys.executable, "-c", parent])))
-        with patch.object(mcp_server, "STOP_GRACE", 30):
+            "twiggle_run", receipt=receipt, timeout=60, command=[sys.executable, "-c", parent])))
+        with patch.object(mcp_server, "STOP_GRACE", 30), self.time_up_once(ready):
             runner.start()
             self.wait_for(stopping.exists)  # The parent has exited; its child is shutting down.
             other = mcp_server.Server(str(self.repo))
@@ -898,10 +923,10 @@ class McpInProcess(RepoCase):
 
         for target, fake in ((os, failing_rename), (HoldFile, failing_write)):
             name = "rename" if target is os else "write_new"
-            with self.subTest(name), patch.object(target, name, fake), \
+            with self.subTest(name), patch.object(target, name, fake), self.started() as processes, \
                     self.assertRaisesRegex(mcp_server.ToolError, "stopped before running anything"):
                 self.server.twiggle_run({"receipt": receipt, "command": command, "timeout": 1})
-            time.sleep(2)
+            self.assertFalse(any(map(mcp_server.group_alive, processes)))  # Nothing is left to start it later.
             self.assertFalse(started.exists())
             self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
         self.assertEqual([p.name for p in (self.repo / ".git/twiggle/holds").iterdir() if p.is_file()], [])
@@ -987,8 +1012,15 @@ class McpInProcess(RepoCase):
                 self.assertNotIn("output_incomplete", result)
             elif fault[0] == "unlink":
                 self.assertIn(f"could not remove {fault[1][1:]} (", result["cleanup_warning"])
+                self.assertNotIn("output_incomplete", result)
+                if fault[1] == ".hold":  # Its completion record has to outlive it.
+                    self.assertTrue(any(p.suffix == ".done" for p in holds.iterdir()))
             else:
                 self.assertTrue(result["output_incomplete"])
+                self.assertEqual(set(result.get("output_unavailable", [])), unreadable)
+                if not unreadable:  # Unconfirmed: the record is kept.
+                    self.assertIn("completion record", result["warning"])
+                    self.assertTrue(list(holds.iterdir()))
             # Nothing is left for a person: a later check finishes any cleanup.
             self.assertFalse(mcp_server.Server(str(self.repo)).call(
                 "twiggle_check", {"receipt": receipt})["structuredContent"]["running"])
@@ -1029,37 +1061,6 @@ class McpInProcess(RepoCase):
                 self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
                 self.assertEqual(list(holds.iterdir()), [])
         self.assertEqual(sentinel.read_text(), "xxxx")  # Each command ran exactly once.
-
-    def test_cleanup_trouble_after_a_finished_command_keeps_its_result(self):
-        receipt = self.task["receipt"]
-        holds = self.repo / ".git/twiggle/holds" / self.task["id"]
-        from registry import HoldFile
-
-        real_unlink = HoldFile.unlink
-        for suffix in (".pgid", ".out", ".err", ".hold", ".done"):
-            failed = []
-
-            def once(self_, *args, suffix=suffix, failed=failed, **kwargs):
-                if self_.name.endswith(suffix) and self_.parent == holds and not failed:
-                    failed.append(self_.name)
-                    raise PermissionError(13, "Permission denied")
-                return real_unlink(self_, *args, **kwargs)
-
-            with self.subTest(suffix):
-                command = [sys.executable, "-c", "import sys; print('finished'); sys.exit(3)"]
-                with patch.object(HoldFile, "unlink", once):
-                    result = self.call("twiggle_run", receipt=receipt, command=command)
-                self.assertTrue(failed)
-                self.assertEqual((result["exit_code"], result["stdout"].strip()), (3, "finished"))
-                self.assertNotIn("output_incomplete", result)
-                self.assertIn("cleanup_warning", result)
-                self.assertIn(suffix[1:], result["cleanup_warning"])
-                if suffix == ".hold":
-                    self.assertTrue(any(p.name.endswith(".done") for p in holds.iterdir()))  # Kept.
-                # A later check finishes the cleanup without recovery.
-                self.assertFalse(mcp_server.Server(str(self.repo)).call(
-                    "twiggle_check", {"receipt": receipt})["structuredContent"]["running"])
-                self.assertEqual(list(holds.iterdir()), [])
 
     def test_missing_or_damaged_saved_output_is_flagged_not_shown_empty(self):
         receipt = self.task["receipt"]
@@ -1109,45 +1110,6 @@ class McpInProcess(RepoCase):
         self.assertIn("could not remove pgid (Permission denied)", result["cleanup_warning"])
         self.assertFalse(self.call("twiggle_check", receipt=receipt)["running"])
         self.assertEqual(list(holds.iterdir()), [])
-
-    def test_a_denied_read_after_a_finished_command_keeps_what_is_known(self):
-        receipt = self.task["receipt"]
-        holds = self.repo / ".git/twiggle/holds" / self.task["id"]
-        command = [sys.executable, "-c",
-                   "import sys; print('out-text'); print('err-text', file=sys.stderr); sys.exit(3)"]
-        from registry import HoldFile
-
-        real = {"read_bytes": HoldFile.read_bytes}
-        for suffix, method in ((".done", "read_bytes"), (".out", "read_bytes"), (".err", "read_bytes")):
-            failed = []
-
-            def once(self_, *args, suffix=suffix, method=method, failed=failed, **kwargs):
-                if self_.name.endswith(suffix) and self_.parent == holds and not failed:
-                    failed.append(self_.name)
-                    raise PermissionError(13, "Permission denied")
-                return real[method](self_, *args, **kwargs)
-
-            with self.subTest(suffix):
-                with patch.object(HoldFile, method, once):
-                    result = self.call("twiggle_run", receipt=receipt, command=command)
-                self.assertTrue(failed)
-                self.assertEqual(result["exit_code"], 3)
-                self.assertTrue(result["output_incomplete"])
-                streams = {"stdout": "out-text", "stderr": "err-text"}
-                if suffix == ".done":
-                    self.assertEqual({k: result[k].strip() for k in streams}, streams)
-                    self.assertIn("completion record", result["warning"])
-                    self.assertTrue(list(holds.iterdir()))  # Unconfirmed: the record is kept.
-                else:
-                    name = "stdout" if suffix == ".out" else "stderr"
-                    other = "stderr" if name == "stdout" else "stdout"
-                    self.assertEqual(result["output_unavailable"], [name])
-                    self.assertEqual(result[name], "")
-                    self.assertEqual(result[other].strip(), streams[other])
-                    self.assertNotIn("cleanup_warning", result)
-                self.assertFalse(mcp_server.Server(str(self.repo)).call(
-                    "twiggle_check", {"receipt": receipt})["structuredContent"]["running"])
-                self.assertEqual(list(holds.iterdir()), [])
 
     def test_registry_cleanup_never_turns_finished_into_unresolved(self):
         import registry

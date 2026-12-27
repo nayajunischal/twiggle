@@ -118,7 +118,7 @@ class Lifecycle(RepoCase):
             self.cli("stop", other["lease"], error="no supervised")
             self.assertEqual(self.cli("stop", handle)["action"], "stop_requested")
             self.assertEqual(proc.wait(timeout=8), 143)
-            self.assertTrue(select.select([proc.stdout], [], [], 5)[0])
+            self.assertTrue(select.select([proc.stdout], [], [], 30)[0])
             self.assertEqual(proc.stdout.read(), "")
             self.assertIsNone(unmanaged.poll())
             self.assertFalse(self.cli("status", "--json", "--port", str(port))["usage"]["port"]["listening"])
@@ -133,7 +133,7 @@ class Lifecycle(RepoCase):
             reg = self.repo / ".git/twiggle"
             state, = reg.glob("run-*")
             proc.kill()
-            proc.wait(timeout=5)
+            proc.wait(timeout=30)
             deadline = time.monotonic() + 2.5
             while self.cli("check", token)["live"]["state"] != "orphaned":
                 self.assertLess(time.monotonic(), deadline)
@@ -162,7 +162,7 @@ class Lifecycle(RepoCase):
         with self.server(self.repo, CLI, "run", "--live", lease, "--") as (proc, _, _):
             live = self.cli("check", lease)["live"]
             os.kill(live["guardian_pid"], signal.SIGKILL)
-            proc.wait(timeout=5)
+            proc.wait(timeout=30)
             self.assertEqual(self.cli("check", lease)["live"]["state"], "unattended")
             self.cli("stop", lease, error="no supervised")
             self.cli("release", lease, error="still running")

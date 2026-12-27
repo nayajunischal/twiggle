@@ -102,7 +102,7 @@ class Messages(RepoCase):
                 subprocess.run([CLI, "check", "nope"], cwd=self.repo, env={**self.env, **env}, stderr=slave,
                                timeout=30, check=False)
                 # Read before closing: macOS discards what is unread once the terminal closes.
-                while select.select([master], [], [], 0.5)[0]:
+                while select.select([master], [], [], 0.1)[0]:
                     output += os.read(master, 4096)
             finally:
                 os.close(master)

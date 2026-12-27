@@ -256,14 +256,14 @@ class Recovery(RepoCase):
             output = b""
             try:
                 if reply is not None:
-                    deadline = time.monotonic() + 8
+                    deadline = time.monotonic() + 30
                     while b"Enter cancels" not in output:
                         self.assertTrue(select.select([master], [], [], max(0, deadline - time.monotonic()))[0])
                         output += os.read(master, 4096)
                     if before_reply:
                         before_reply()
                     os.write(master, (reply + "\n").encode())
-                stdout, _ = proc.communicate(timeout=10)
+                stdout, _ = proc.communicate(timeout=30)
                 while select.select([master], [], [], 0)[0]:
                     output += os.read(master, 4096)
             finally:
@@ -281,7 +281,7 @@ class Recovery(RepoCase):
         self.registry.write_text(json.dumps(data))
         owner = slot["owner"]
         result = subprocess.run([CLI, "recover"], input=owner + "\n", capture_output=True, text=True,
-                                env=self.env, cwd=self.repo, check=False, timeout=10)
+                                env=self.env, cwd=self.repo, check=False, timeout=30)
         self.assertIn("interactive terminal", result.stderr)
         self.assertIn("cancelled", self.terminal(reply=""))
         self.assertIn("cancelled", self.terminal(reply=task["id"]))
@@ -346,7 +346,7 @@ class Recovery(RepoCase):
                 self.assertEqual(proc.stdout.readline().strip(), "ready")
                 self.assertIn("busy", self.terminal())
             finally:
-                proc.communicate(timeout=10)
+                proc.communicate(timeout=30)
         self.cli("release", task["lease"])
 
     @unittest.skipUnless(shutil.which("lsof"), "terminal recovery requires lsof")

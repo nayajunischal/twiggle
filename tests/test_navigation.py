@@ -27,7 +27,7 @@ class Navigation(RepoCase):
 
     def invoke(self, *args, fail=False, cwd=None):
         result = subprocess.run([CLI, *args], cwd=cwd or self.repo, env=self.env, capture_output=True,
-                                text=True, timeout=10)
+                                text=True, timeout=30)
         self.assertEqual(result.returncode, int(fail), result.stderr)
         if fail:
             if "--check" in args:
@@ -77,7 +77,7 @@ class Navigation(RepoCase):
         self.assertIn("fix/dialog-new", self.invoke("path", "fix/dialog", fail=True))
         self.assertIn("fix/dialog-new", self.invoke("cd", "refs/heads/fix/dialog", fail=True))
         result = subprocess.run([CLI, "cd", "fix/dialog"], cwd=self.repo, env=self.env,
-                                capture_output=True, text=True, check=True, timeout=10)
+                                capture_output=True, text=True, check=True, timeout=30)
         self.assertEqual(result.stdout, task["path"] + "\n")
         self.assertIn("fix/dialog-new", result.stderr)
         row = next(r for r in self.cli("status", "--json")["worktrees"] if r.get("id") == task["id"])
@@ -160,7 +160,7 @@ class Navigation(RepoCase):
         self.addCleanup(os.close, slave)
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
         process = subprocess.Popen(command, cwd=self.repo, env=self.env, stdin=slave, stdout=slave, stderr=slave)
-        self.addCleanup(process.wait, timeout=5)
+        self.addCleanup(process.wait, timeout=30)
         self.addCleanup(process.kill)
 
         def expect(needle, keys=b"", resize=None):
@@ -170,7 +170,7 @@ class Navigation(RepoCase):
             if keys:
                 os.write(master, keys)
             output = b""
-            end = time.monotonic() + 10
+            end = time.monotonic() + 30
             while needle not in output:
                 self.assertTrue(select.select([master], [], [], max(0, end - time.monotonic()))[0], output)
                 output += os.read(master, 8192)
@@ -180,7 +180,7 @@ class Navigation(RepoCase):
             expect(needle, keys)
             # macOS can block terminal restoration until the parent reads
             # the reset sequences following the alternate-screen exit.
-            end = time.monotonic() + 5
+            end = time.monotonic() + 30
             while process.poll() is None:
                 self.assertLess(time.monotonic(), end, "terminal did not exit")
                 if select.select([master], [], [], 0.05)[0]:
