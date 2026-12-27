@@ -16,8 +16,8 @@ Never pass secrets in arguments, print the environment or assume this limits
 filesystem, credential helper, network or Docker access.
 
 Requires macOS or Linux, Git 2.36+ and Python 3.9+. Listener checks and
-slot removal use `lsof`; resource samples use `ps` and `du`. Shared
-services require a local Docker engine.
+slot removal use `lsof` on macOS, and on Linux when `/proc` can't answer. Resource
+samples use `ps` and `du`. Shared services require a local Docker engine.
 
 Use the installed `twiggle` CLI or `python3 -EBS "/absolute/path/to/this/skill/scripts/twiggle.py"`.
 For a personal setup the latter also works at `"$HOME/.agents/skills/twiggle/scripts/twiggle.py"`.
@@ -107,6 +107,8 @@ request like “Fix checkout validation and add a test”:
    branch. If the user wants to build on the branch they're on, add `--base HEAD`.
    If the receipt has a `base_note`, tell the user what was left out.
    If it has `not_copied`, tell the user which file is missing and why.
+   If the task needs an ignored file such as `.env` that isn't there, ask the user
+   to run `twiggle sensitive copy -- PATH` for the next task. Never copy it yourself.
    Uncommitted files stay in the original checkout. Use `--cold` for plain
    source edits or `--needs PARTS` for known dependency roots. It already reserves the
    workspace, so skip `current`, `check`, `acquire` and `start`. Repeating it
@@ -221,7 +223,8 @@ clone-local setting and ask once for approval. Retry the same lease after
 the blocker is resolved. Don't broadly whitelist ignored files.
 
 Never read, print, source or delete ignored secrets. Release automatically
-backs up previously approved paths. If blocked, check `twiggle sensitive show`
+backs up previously approved paths, and deletes a copy from `sensitive copy`
+that the task didn't change. If blocked, check `twiggle sensitive show`
 and the reported paths. Common credential names are suggestions only.
 Any individually ignored regular file can be sensitive. Ask once for the
 new paths that need a decision, explaining that future releases in this clone

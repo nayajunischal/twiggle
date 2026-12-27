@@ -9,7 +9,7 @@ This is what `twiggle release` does with each kind of file:
 | In the folder | What release does |
 | --- | --- |
 | Uncommitted changes or new files that aren't ignored | Refuses. Commit the work, or remove what you don't need. |
-| An ignored `.env`, key or other credential | Refuses until you approve that path, then moves the file to a private backup. |
+| An ignored `.env`, key or other credential | Refuses until you approve that path, then moves the file to a private backup. An unchanged [copy of your own](#give-each-task-your-env) is deleted instead. |
 | Ignored `build`, `.build`, `dist`, `target`, `out` or `coverage` folders | Moves them to an archive in the clone's `.git/twiggle/`. |
 | Other ignored files | Most are named in a refusal, so you can decide. Common tool caches are allowed, and so are the hooks husky generates in `.husky/_`, unless one was changed. |
 
@@ -62,7 +62,8 @@ Each task gets its own copy, taken when the folder is reserved, so a changed
 key reaches the next task. When the task ends, Twiggle deletes a copy that
 still matches your checkout's file and moves any other to a private backup.
 Agents can read what you copy in, so choose files you'd let them use.
-`twiggle sensitive disable` stops both copying and backups.
+`twiggle sensitive disable` stops both copying and backups. To keep the backups,
+run `twiggle sensitive add -- .env` afterwards.
 
 ## Find the files again
 

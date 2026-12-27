@@ -168,13 +168,13 @@ The root [shell launcher](../twiggle) delegates to Python.
 | --- | --- |
 | [twiggle.py](../skills/twiggle/scripts/twiggle.py) | Command dispatch, base resolution, allocation, inspection, reporting, prewarm and command execution |
 | [cli_args.py](../skills/twiggle/scripts/cli_args.py) | Every command, option and help text of the command line |
-| [releasing.py](../skills/twiggle/scripts/releasing.py) | Release in steps (check and preserve, switch back, free the slot), automatic release, retirement and removal |
+| [releasing.py](../skills/twiggle/scripts/releasing.py) | Release in steps (check and preserve, switch back, keep the commit under a private ref, free the slot), automatic release, retirement and removal |
 | [private_state.py](../skills/twiggle/scripts/private_state.py) | Owner-only per-clone folders outside the checkout and `.git` for the MCP key, npm snapshot, sync records and approved sensitive paths |
 | [safepath.py](../skills/twiggle/scripts/safepath.py) | Reaching files below a checkout through folder descriptors that refuse links, so an action happens in the folder that was checked: used to move sensitive files and output archives and to copy dependency snapshots |
 | [outcome.py](../skills/twiggle/scripts/outcome.py) | The shared rule that a completed effect is reported before cleanup: `Cleanup` and `cleanup_warning`, and `Partial` errors that say what is already done |
 | [mcp_server.py](../skills/twiggle/scripts/mcp_server.py) | MCP stdio server: receipts, tool schemas, and holding, running and collecting chat commands |
 | [drain.py](../skills/twiggle/scripts/drain.py) | Output relay for MCP commands: keeps each stream's tail and confirms when no writer remains |
-| [sensitive.py](../skills/twiggle/scripts/sensitive.py) | Suggest likely credentials, remember exact ignored paths per clone, move approved files on release, list, restore, export, prune and delete |
+| [sensitive.py](../skills/twiggle/scripts/sensitive.py) | Suggest likely credentials, remember exact ignored paths per clone, copy approved files into new tasks, move them on release, list, restore, export, prune and delete |
 | [archives.py](../skills/twiggle/scripts/archives.py) | Listing and age-based pruning of release output archives (`outputs list`, `outputs prune`) |
 | [leftovers.py](../skills/twiggle/scripts/leftovers.py) | Finding and removing what a stopped MCP server or live command left in the Twiggle folder, for `gc` |
 | [artifacts.py](../skills/twiggle/scripts/artifacts.py) | Release guide and archiving of ignored build outputs |
@@ -205,7 +205,7 @@ The root [shell launcher](../twiggle) delegates to Python.
 | [verification.py](../skills/twiggle/scripts/verification.py) | Disposable clone, patch validation and private warm dependencies |
 | [runtime.py](../skills/twiggle/scripts/runtime.py) | Live permit allocation, port discovery and launch compatibility |
 | [guardian.py](../skills/twiggle/scripts/guardian.py) | One live process group, controller loss detection, shutdown and service teardown |
-| [processes.py](../skills/twiggle/scripts/processes.py) | Listener attribution, process and disk samples, pre-switch listener checks |
+| [processes.py](../skills/twiggle/scripts/processes.py) | Listener attribution, process and disk samples, pre-switch listener checks, and open files before removal on Linux |
 | [timings.py](../skills/twiggle/scripts/timings.py) | Opt-in, process-local child, lock and flush timings on stderr |
 | [services.py](../skills/twiggle/scripts/services.py) | Local Docker pools, isolated logins, batch holds and recovery |
 | [demo.py](../skills/twiggle/scripts/demo.py) | Disposable two-task demonstration with a Python virtual environment |
@@ -353,8 +353,9 @@ sequenceDiagram
    deleted only while it still points to the base commit. An unfinished
    release only needs `HEAD` pointed back at the task branch. Anything else
    stays blocked. Never assume a failed command left an empty directory.
-   `recover` runs the same steps later, once `lsof` finds no process in the
-   folder. If they can't prove what the files are, it drops the registry
+   `recover` runs the same steps later, once [no process uses the
+   folder](#open-files-before-removal). An interrupted `--handoff` skips that check:
+   recovery changes no file in a borrowed checkout. If they can't prove what the files are, it drops the registry
    entry and leaves the folder and branch alone.
 
 When allocation would otherwise fail at capacity, Twiggle checks for

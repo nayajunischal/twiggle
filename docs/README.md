@@ -16,9 +16,10 @@ Allocating those resources separately is the main design decision.
 | Question | Read |
 | --- | --- |
 | How do I install Twiggle and try my first task? | [Keep an unfinished edit while an agent works](quickstart.md) |
-| What's new in the beta? | [0.1.0b3 changes and upgrade steps](releases/0.1.0b3.md), and the [first beta's features](releases/0.1.0b1.md) |
+| What's new in the beta? | [0.1.0b4 changes and upgrade steps](releases/0.1.0b4.md), and the [first beta's features](releases/0.1.0b1.md) |
 | Can I see two independent tasks reuse a directory? | [Finch Coffee tutorial](use-cases.md#tutorial-two-tasks-one-prepared-workspace) or `twiggle demo` |
 | How do I use my usual coding chat? | [Enable a project](agent-launchers.md#use-an-existing-chat), [ask two agents](use-cases.md#ask-two-agents-to-build-features) and [watch the terminal](cli.md#interactive-terminal) |
+| How does a task get my `.env`, and what happens to ignored files afterwards? | [Copy it in, back it up and find it again](ignored-files.md) |
 | What if the chat lost its lease? | [Find the original receipt or recover a closed workspace](use-cases.md#lost-chat-receipt) |
 | Why do two chats disagree about Python reuse? | [Compare the environments](use-cases.md#codex-sees-a-match-but-claude-reports-python-or-pyenv-changes) and [review clone-local alignment](cli.md#python-alignment) |
 | How do I refresh dependencies after pulling `main`? | [Walkthrough and recovery](dependency-refresh.md), [supported setups](cli.md#refresh-a-locked-root-after-a-pull) and [offline comparison](../benchmarks/README.md#locked-dependency-refresh) |

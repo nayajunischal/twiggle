@@ -40,7 +40,7 @@ and removal. Keep the build cache available for the offline rebuild.
 Review the printed SHA-256 hashes. To try a local wheel in a clean account:
 
 ```sh
-uv tool install --no-index dist/twiggle-0.1.0b3-py3-none-any.whl
+uv tool install --no-index dist/twiggle-0.1.0b4-py3-none-any.whl
 twiggle --version
 twiggle demo
 ```
@@ -53,8 +53,11 @@ and check setup again. For removal, disable routing in chosen clones,
 remove personal setup and then `uv tool uninstall twiggle`. Private state
 and backups have a separate lifecycle.
 
-When bumping versions update `pyproject.toml`, `cli_args.py`, the release notes
-and this checklist together. Install examples leave the version out, so they
+When bumping versions update `pyproject.toml`, `cli_args.py`, the release notes,
+this checklist, the links in `README.md` and `docs/README.md`, and the example in
+`.github/ISSUE_TEMPLATE/bug.yml` together. In the older release notes, change
+which version is newer. Check that `media/headlines.md` still says which
+headlines are waiting for a release. Install examples leave the version out, so they
 work before and after a release, and `uv tool upgrade` isn't blocked by a pin.
 Review changes to the explicit wheel file list. To update the release build
 tools, review the backend pin in `pyproject.toml` and `.github/build.in`, then
@@ -101,8 +104,8 @@ release build. Prefer a maintained Python and the prebuilt wheel.
    Silicon (not required)**. The release run itself tests on Intel Macs only, so
    this is where a problem specific to Apple Silicon would show. If the job "was
    not acquired by Runner", no test ran: re-run it. Create a signed,
-   protected tag matching the version, e.g. `v0.1.0b3`. Before pushing it, run
-   `git cat-file tag v0.1.0b3` and look for a signature: with SSH signing, Git
+   protected tag matching the version, e.g. `v0.1.0b4`. Before pushing it, run
+   `git cat-file tag v0.1.0b4` and look for a signature: with SSH signing, Git
    2.43 made an unsigned tag after a wrong passphrase, and a pushed tag can't be
    replaced. Run **Release** on the tag with **publish** left unchecked.
    Inspect the distributions and hashes. A skipped publish job is expected. If GitHub can't find a machine for

@@ -36,7 +36,7 @@ means another install:
 | --- | --- | --- |
 | A new task gets | A new folder without your packages. Opening an old one by name keeps what's installed. | A folder from a shared pool. Once one is set up, later tasks with the same dependency files can skip the install. |
 | Your `.env` | Copied in if you list it in `.worktreeinclude`. | Copied in after you approve it once with `twiggle sensitive copy -- .env`. |
-| When a task ends | Claude Code removes a clean folder from an unnamed chat and asks about the rest. Ignored files such as `.env` don't count as work, so they can be lost. | The folder goes back to the pool. If it holds an `.env`, Twiggle waits until you approve moving it to a private backup. |
+| When a task ends | Claude Code removes a clean folder from an unnamed chat and asks about the rest. Ignored files such as `.env` don't count as work, so they can be lost. | The folder goes back to the pool. If it holds an `.env`, Twiggle waits until you approve moving it to a private backup. It deletes a copy it made if the task didn't change it. |
 | Works with | Claude Code | Claude Code, Codex CLI, OpenCode, MCP clients and your terminal |
 
 **Twiggle isn't faster for everything.** In a small npm project on one Linux
@@ -85,7 +85,7 @@ twiggle --version
 Check that the command prints a version. If your terminal can't find it, run
 `uv tool update-shell` and open a new one. To upgrade later, run
 `uv tool install twiggle@latest`, then `twiggle setup --check`. The
-[latest release notes](docs/releases/0.1.0b3.md) cover what changed, and the
+[latest release notes](docs/releases/0.1.0b4.md) cover what changed, and the
 [first beta's notes](docs/releases/0.1.0b1.md) describe the main features.
 
 <details>
@@ -109,7 +109,7 @@ If `~/.local/bin` wasn't already on your `PATH`, add the `export PATH` line to
 </details>
 
 Use one installation at a time. To move from a source install to PyPI, follow
-[Before you switch](docs/releases/0.1.0b3.md#before-you-switch).
+[Before you switch](docs/releases/0.1.0b4.md#before-you-switch).
 
 **Want to try it first?** Run `twiggle demo`. It uses a temporary Git
 repository to show two tasks sharing one setup, then removes the demo.
@@ -280,6 +280,7 @@ Run `twiggle` in your project to open the command picker.
 | Check my installation | `twiggle doctor` |
 | Check supported dependency setup options | `twiggle help sync` |
 | Understand why a workspace won't release | `twiggle help release` |
+| [Give each new task a copy of my `.env`](docs/ignored-files.md#give-each-task-your-env) | `twiggle sensitive copy -- .env` |
 | [Keep ignored secrets out of the next task](docs/cli.md#private-backups-of-sensitive-files) | `twiggle help sensitive` |
 | [Adjust workspace and live limits](docs/cli.md#capacity) | `twiggle settings` or press **s** in `twiggle ui` |
 | Turn off Twiggle for this clone | `twiggle disable` |
