@@ -1,5 +1,6 @@
 """Before removal, /proc must find every open file that lsof does."""
 
+import errno
 import os
 import select
 import shutil
@@ -59,6 +60,7 @@ class OpenFiles(unittest.TestCase):
         def stop():
             process.communicate(timeout=30)
 
+        stop.pid = process.pid
         self.addCleanup(stop)
         self.assertTrue(select.select([process.stdout], [], [], 15)[0])
         self.assertEqual(process.stdout.readline(), b"\n")
@@ -140,20 +142,49 @@ class OpenFiles(unittest.TestCase):
                     releasing.open_files(self.root)
 
     def test_a_protected_process_needs_lsof_only_if_lsof_can_see_more(self):
-        real = os.listdir
+        real_list, real_link, refused = os.listdir, os.readlink, []
+        folder = f"/proc/{self.hold('').pid}/fd"
 
-        def protected(path, *args, **kwargs):
-            if path == f"/proc/{os.getpid()}/fd":
-                raise PermissionError(path)
-            return real(path, *args, **kwargs)
+        def refuse(path):
+            refused.append(path)
+            raise PermissionError(errno.EACCES, "Permission denied", path)
 
-        with patch.object(processes.os, "listdir", protected):
-            for more, expected in ((False, False), (True, None)):
-                with self.subTest(more=more), patch.object(processes, "lsof_sees_more", return_value=more):
-                    self.assertIs(processes.proc_uses(self.root), expected)
-            # A use found elsewhere still counts.
-            self.hold(HOLDERS["open file"])
-            self.assertIs(processes.proc_uses(self.root), True)
+        def no_list(path, *args, **kwargs):
+            return refuse(path) if path == folder else real_list(path, *args, **kwargs)
+
+        def no_link(path, *args, **kwargs):
+            return (refuse(path) if os.fsdecode(path).startswith(folder + "/")
+                    else real_link(path, *args, **kwargs))
+
+        # A process can become protected between the two, for example as it exits.
+        cases = {"from the start": ("listdir", no_list), "after its files were listed": ("readlink", no_link)}
+        for name, (step, broken) in cases.items():
+            with patch.object(processes.os, step, broken):
+                for more, expected in ((False, False), (True, None)):
+                    with self.subTest(name, more=more), \
+                            patch.object(processes, "lsof_sees_more", return_value=more):
+                        refused.clear()
+                        self.assertIs(processes.proc_uses(self.root), expected)
+                        self.assertTrue(refused)
+                # A use found elsewhere still counts.
+                stop = self.hold(HOLDERS["open file"])
+                self.assertIs(processes.proc_uses(self.root), True)
+                stop()
+
+    def test_a_process_that_exits_during_the_scan_does_not_spoil_it(self):
+        real, exited = processes.mounts, []
+
+        def mounts(pid):
+            if pid != "self" and not exited:
+                exited.append(pid)
+                raise OSError(errno.EINVAL, "Invalid argument")  # What Linux says once it has none.
+            return real(pid)
+
+        self.hold("")
+        with patch.object(processes, "mounts", mounts), \
+                patch.object(processes, "lsof_sees_more", return_value=False):
+            self.assertIs(processes.proc_uses(self.root), False)
+        self.assertTrue(exited)
 
     def test_which_lsof_can_see_more(self):
         binary = self.top / "lsof"
