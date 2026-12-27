@@ -23,8 +23,8 @@ HOLDERS = {
     "open folder": "import os; os.chdir('/'); kept = os.open(ROOT + '/inner', os.O_RDONLY)",
     "working directory": "import os; os.chdir(ROOT + '/inner')",
     "workspace itself": "import os; os.chdir(ROOT)",
-    "mapped file": "import mmap, os; os.chdir('/'); f = open(FILE); "
-                   "kept = mmap.mmap(f.fileno(), 0, prot=mmap.PROT_READ); f.detach().detach(); os.closerange(3, 100)",
+    "mapped file": "import mmap, os; os.chdir('/'); fd = os.open(FILE, os.O_RDONLY); "
+                   "kept = mmap.mmap(fd, 0, prot=mmap.PROT_READ); os.closerange(3, 100)",
     "named socket": "import os, socket; os.chdir('/'); kept = socket.socket(socket.AF_UNIX); "
                     "kept.bind(ROOT + '/s'); kept.listen()",
 }
