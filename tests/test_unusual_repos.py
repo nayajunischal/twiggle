@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -94,10 +95,55 @@ class Unusual(RepoCase):
         (Path(task["path"]) / "work").write_text("saved")
         self.commit("work", cwd=task["path"])
         saved = self.cli("release", task["lease"])["commit"]
-        self.git("branch", "-D", "sparse")  # As after a squash merge.
+        self.git("branch", "-D", "sparse")
+        self.git("update-ref", "-d", f"refs/twiggle/kept/{saved}")  # Older versions didn't keep one.
         self.cli("gc", "--remove", task["id"], error=f"git branch NAME {saved[:12]}")
         self.git("branch", "kept", saved[:12])
         self.assertEqual(self.acquire("next")["id"], task["id"])
+
+    def test_a_squash_merge_and_deleted_branch_cost_neither_the_workspace_nor_the_commit(self):
+        ids, commits = set(), []
+        for name in ("one", "two"):
+            task = self.acquire(name)
+            (Path(task["path"]) / name).write_text("work")
+            commits.append(self.commit(name, cwd=task["path"]))
+            self.cli("release", task["lease"])
+            self.git("merge", "-q", "--squash", name)
+            self.commit(f"{name} squashed")
+            self.git("branch", "-D", name)
+            ids.add(task["id"])
+        self.assertEqual(len(ids), 1)
+        self.cli("gc", "--remove", ids.pop())
+        # Nothing but Twiggle's refs holds the commits now, and they are easy to get back.
+        self.git("reflog", "expire", "--expire=now", "--all")
+        self.git("gc", "-q", "--prune=now")
+        self.git("branch", "back", commits[0])
+        self.assertEqual(self.git("show", "back:one"), "work")
+        self.assertEqual(self.git("for-each-ref", "--format=%(refname)", "refs/twiggle").splitlines(),
+                         sorted(f"refs/twiggle/kept/{commit}" for commit in commits))
+
+    def test_a_release_that_cannot_keep_its_commit_is_undone(self):
+        task = self.acquire("task")
+        blocker = self.repo / ".git/refs/twiggle"
+        blocker.write_text("")
+        self.cli("release", task["lease"], error="refs/twiggle")
+        self.assertEqual(self.git("branch", "--show-current", cwd=task["path"]), "task")
+        blocker.unlink()
+        self.cli("release", task["lease"])
+
+    def test_a_handoff_keeps_its_commit_too(self):
+        task = self.acquire("loan", "--handoff")
+        (self.repo / "work").write_text("work")
+        saved = self.commit("work")
+        self.cli("release", task["lease"])
+        self.git("branch", "-D", "loan")
+        self.assertEqual(self.git("rev-parse", f"refs/twiggle/kept/{saved}"), saved)
+
+    def test_six_releases_of_one_commit_all_succeed(self):
+        tasks = [self.acquire(f"task/{number}") for number in range(6)]
+        with ThreadPoolExecutor(max_workers=6) as workers:
+            list(workers.map(lambda task: self.cli("release", task["lease"]), tasks))
+        self.assertEqual(self.git("for-each-ref", "--format=%(objectname)", "refs/twiggle"), tasks[0]["base"])
 
     def test_a_full_pool_names_workspaces_set_up_from_an_earlier_lockfile(self):
         self.git("config", "twiggle.poolLimit", "1")

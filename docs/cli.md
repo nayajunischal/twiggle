@@ -1055,6 +1055,35 @@ how many files already moved and names their backup IDs. Nothing the
 failed attempt created stays behind empty. Check `twiggle sensitive list`,
 fix the cause, and retry; the retry moves only what is still there.
 
+### Released commits
+
+Every release keeps its commit under a private Git ref,
+`refs/twiggle/kept/COMMIT`. You can squash-merge a task and delete its branch:
+the workspace stays reusable, and the commit isn't lost. An ordinary clone,
+fetch or push doesn't copy these refs, but `git push --mirror` does, and
+`git log --all` shows them.
+
+List them, or bring a commit back on a new branch:
+
+```sh
+git for-each-ref refs/twiggle/kept
+```
+
+```sh
+git branch NAME COMMIT
+```
+
+Twiggle never deletes these refs, so Git keeps the commits until you do. To let
+one go, for example after rewriting history to remove a secret, run:
+
+```sh
+git update-ref -d refs/twiggle/kept/COMMIT
+```
+
+An idle workspace may then need another branch that contains its commit before
+Twiggle uses or removes it. A workspace released by 0.1.0b3 or earlier has no
+such ref until its next release.
+
 ### Build outputs on release
 
 Run `twiggle help release` (or `twiggle release --help`) for the offline

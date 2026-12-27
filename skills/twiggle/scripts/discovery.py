@@ -217,8 +217,22 @@ def left_out(root, base):
             f"{'are' if count > 1 else 'is'} not included; use --base HEAD to start from there")
 
 
+KEPT = "refs/twiggle/kept/"
+
+
+def keep(path, head):
+    """Hold a released commit under a private ref. Its branch may be deleted at
+    any time, as after a squash merge, and nobody should lose the commit then."""
+    try:
+        git(path, "update-ref", "-m", "twiggle: release", KEPT + head, head)
+    except Refused:
+        # Another release of the same commit can hold the lock. Either one will do.
+        if not git(path, "for-each-ref", "--contains=" + head, "--format=%(refname)", KEPT + head):
+            raise
+
+
 def preserved(path, head, prewarmed=False):
-    refs = ["refs/heads", "refs/remotes"]
+    refs = ["refs/heads", "refs/remotes", KEPT + head]
     if prewarmed:
         refs.append("refs/twiggle/base")
     if not git(path, "for-each-ref", "--count=1", "--contains=" + head, "--format=%(refname)", *refs):

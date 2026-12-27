@@ -338,7 +338,8 @@ sequenceDiagram
    refs and Git state. For a returned task the registration read also
    resolves its recorded branch. Both the full ref name and commit ID must
    match. Otherwise, recheck the registration and test reachability from
-   local or remote branches, including descendants. A prewarmed slot may
+   local or remote branches, including descendants, or from the private
+   `refs/twiggle/kept/COMMIT` that every release writes. A prewarmed slot may
    also use `refs/twiggle/base`. A tag alone never authorizes reuse.
    Dirty or uncertain idle candidates are skipped.
    `--no-overwrite-ignore` protects ignored files during branch switches.

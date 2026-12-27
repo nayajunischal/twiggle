@@ -25,6 +25,7 @@ from discovery import (
     git,
     git_bytes,
     git_retried,
+    keep,
     uninterrupted,
     validate_checkout,
     verify_switch,
@@ -195,6 +196,7 @@ def switch_back(reg, key, pending, slot, info):
     original = slot.get("original_branch")
     with reg.switching(key, pending, slot, info, undo=None if original else lambda: reattach(reg, slot)):
         if original:
+            keep(path, info["HEAD"])  # First: switching a borrowed checkout can't be undone.
             git(path, "switch", "--quiet", "--no-overwrite-ignore", "--no-guess",
                 original.removeprefix("refs/heads/"))
         else:
@@ -202,6 +204,8 @@ def switch_back(reg, key, pending, slot, info):
                 slot.get("original_head", info["HEAD"]))
         verify_switch(path, slot.get("original_head", info["HEAD"]),
                       original.removeprefix("refs/heads/") if original else None)
+        if not original:
+            keep(path, info["HEAD"])  # Last: a release that is undone leaves no ref behind.
 
 
 def reattach(reg, slot):

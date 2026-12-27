@@ -120,6 +120,8 @@ with open('README') as stream:
         self.git("tag", "refs/heads/feature/check", saved)
         self.assertEqual(state(), "available")  # Ambiguous spelling, but the real branch still exists.
         self.git("branch", "-D", "feature/check")
+        self.assertEqual(state(), "available")  # Twiggle's own ref still holds the commit.
+        self.git("update-ref", "-d", f"refs/twiggle/kept/{saved}")
         self.assertEqual(state(), "review")
         self.cli("gc", "--remove", task["id"], error="no branch preserves")
         self.assertEqual((path / "work").read_text(), "saved")
