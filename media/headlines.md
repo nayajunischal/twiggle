@@ -24,9 +24,10 @@ One needs setup first, so say so beside it:
 | --- | --- | --- |
 | **"Worktrees isolate code, not the environment."** Give each preview its own port and SQLite file with `twiggle routes`. | "worktrees isolate code, not the environment. Port 3000/5432/8080 still gets fought over." — [Claude Code, Hacker News](https://news.ycombinator.com/item?id=47121950) | Two previews of one app running on different ports |
 
-## Solved from the next release
+## Solved from 0.1.0b4
 
-Don't use these until the release that has them is out.
+Don't use these until 0.1.0b4 is on [PyPI](https://pypi.org/project/twiggle/#history).
+Then move them up to "Solved today".
 
 | Headline | Their words | Screenshot |
 | --- | --- | --- |

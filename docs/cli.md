@@ -169,7 +169,7 @@ codex mcp add twiggle -- twiggle --restricted-env mcp
 
 | Tool | Behavior |
 | --- | --- |
-| `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`) through the same path as `work`, with the same [starting commit](#starting-commit). Returns a `receipt`, plus `branch`, `path`, `id`, `base` and `base_ref`. |
+| `twiggle_acquire` | Reserve a workspace on a new task branch (`branch`, optional `task`, `needs`, `cold`, `base`) through the same path as `work`, with the same [starting commit](#starting-commit). Returns a `receipt`, plus `branch`, `path`, `id`, `base`, `base_ref` and, when they apply, `base_note`, `copied` and `not_copied`. |
 | `twiggle_check` | Verify a reservation by `receipt`. |
 | `twiggle_run` | Run arbitrary code in the workspace. The command is an argv array and can itself invoke a shell. The server sets the [child environment](#child-environment). Returns `exit_code`, `timed_out` and the last 20,000 characters of `stdout` and `stderr`; `prepare` records successful setup; `timeout` defaults to 600 s, after which the command's process group gets `SIGTERM`, then `SIGKILL` 10 s later. If the server is gone by then, the command stops itself within another 20 s. Cancelling the request stops it at once in the same way. If a process it started is still running afterwards, for example one that left the group, the result has `output_incomplete` and a `warning`, and the workspace stays busy until that process exits (see below). |
 | `twiggle_release` | Return a clean, idle workspace by `receipt`. Refusals leave it reserved. |
@@ -805,6 +805,19 @@ ancestor. For example, `npm test platform/packages/widget` can select
 For paths with spaces, cross-directory dependencies or ambiguous requests,
 pass explicit `--needs` keys.
 
+#### Recognized setup files
+
+A change to one of these committed files means the setup has to run again:
+
+| For | Files |
+| --- | --- |
+| Node | `package.json`, `.npmrc`, `.yarnrc.yml`, `.pnpmfile.cjs`, `pnpm-workspace.yaml`, `.nvmrc`, `.node-version`, npm, pnpm, Yarn and Bun lockfiles, and package patches in `patches/` or `.yarn/patches/` |
+| Python | `pyproject.toml`, `setup.py`, `setup.cfg`, `uv.toml`, `poetry.toml`, `Pipfile`, `.python-version`, uv, Poetry, PDM, Pipenv and `pylock.toml` lockfiles, requirements and constraints files such as `requirements-dev.txt`, and `.txt` or `.in` files in a `requirements/` folder |
+| Both | `.tool-versions`, `mise.toml`, `.mise.toml` |
+
+Files in a `requirements/` or patches folder count for the project that holds the
+folder.
+
 ### Why this workspace?
 
 Use `twiggle preflight --explain` for a read-only prediction. Add
@@ -995,6 +1008,10 @@ starts either way. Release deletes a copy that still has the same contents as
 the original, and backs up one that doesn't. A `--handoff` task runs in your
 own checkout, so nothing is copied.
 
+`sensitive show` lists these files under `copies`. A copied path is always
+approved for backup too. `set` stops copying any path you leave out. To stop all
+copying but keep the backups, run `disable`, then `add` the paths again.
+
 A file can be absent from the primary checkout. If present there, it must
 also be individually ignored and untracked. Twiggle checks the task workspace again at
 release. Use the paths from `git status --short --ignored=matching`. If Git
@@ -1023,7 +1040,7 @@ release fails, the message says the command itself succeeded: retry only
 | `twiggle sensitive list` | Show IDs, relative paths, originating branch and workspace, timestamps, file bytes and allocated bytes. IDs start with the task commit prefix. Check `review` for incomplete or changed entries excluded from totals. |
 | `twiggle sensitive restore ID` | Move one backup into a new private recovery folder and print its location. Never overwrite or populate a checkout. |
 | `twiggle sensitive export ID --recipient FINGERPRINT` | Have GnuPG encrypt a copy in a new owner-only `.gpg` file. Requires an independently verified full fingerprint of an encryption key already on your local keyring. |
-| `twiggle sensitive disable` | Stop future moves and retain existing backups. |
+| `twiggle sensitive disable` | Stop future moves and copies, and retain existing backups. |
 | `twiggle sensitive delete ID --confirm ID` | Permanently delete **one** reviewed backup. Repeat the same full ID. |
 | `twiggle sensitive prune --older-than DAYS [--apply]` | Preview, then with `--apply` permanently delete, backups released more than DAYS (1–36500) days ago. Uses the release time recorded beside each backup: backups without one (made by older versions) and backups in `review` are never pruned. Each is checked again just before deletion, release time included; `skipped` names any that changed. `--apply` runs from the primary checkout. |
 
@@ -1204,6 +1221,8 @@ Setup can download locked packages. Review unfamiliar projects first.
 | `yarn.lock` | `packageManager` pinned to Yarn 4.17.1, `.yarnrc.yml` containing only `nodeLinker: node-modules`. Immutable install without builds. The install state lives inside `node_modules` for rollback. Existing external `.yarn/install-state.gz` requires review. |
 | `uv.lock` | uv 0.14.0, locked default groups, wheels only, project itself excluded. Checks `uv sync --check`, `uv pip check` and the selected graph against installed distributions. Legacy 0.12.15 requires `UV_OFFLINE=1` or `true` due to [a TLS advisory](https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62). |
 | `poetry.lock` | Poetry 2.4.3, project-local environment, default groups, binary packages, no project install or plugins. Checks the lock, installed versions and an empty second sync plan. |
+
+Packages installed under another name with an `npm:` alias are supported.
 
 Workspaces, nested roots, custom installation locations, pnpm/Yarn peer
 or optional dependencies, and unknown existing trees require project-specific

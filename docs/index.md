@@ -121,8 +121,9 @@ one should build on the branch you're on, say so.
   the pool until you run
   [`twiggle recover`](cli.md#interrupted-commands) in a terminal. It never
   deletes a file it can't trace to a commit.
-- **Your `.env` isn't copied in.** A new folder has only the files Git tracks.
-  If the project needs a local `.env` to run, add one yourself.
+- **Your `.env` isn't copied in until you ask.** A new folder has only the files
+  Git tracks. If the project needs a local `.env` to run, approve it once with
+  `twiggle sensitive copy -- .env`, and [each new task gets a copy](ignored-files.md#give-each-task-your-env).
 - **It isn't a sandbox.** The agent still has your account, network access and
   Git configuration. Read the
   [security policy](https://github.com/nayajunischal/twiggle/blob/main/SECURITY.md)

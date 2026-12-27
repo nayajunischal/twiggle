@@ -47,3 +47,10 @@ cross-task changes; it cannot defend against a malicious process on the account.
   Review `twiggle sensitive list` and `twiggle sensitive prune --older-than 30`
   regularly. Review recovered files and encrypted exports separately.
   [Backup and export instructions](docs/cli.md#private-backups-of-sensitive-files).
+* `twiggle sensitive copy` puts a plaintext copy of each file you name in every
+  new task's folder, where the agent and anything it runs can read it. Use it for
+  development settings, not production credentials. It's off until you approve
+  a path.
+* Every release keeps its commit under `refs/twiggle/kept/`. After removing a
+  secret from Git history, delete the [refs that hold it](docs/cli.md#released-commits)
+  too, and rotate the secret.

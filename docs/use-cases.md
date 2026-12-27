@@ -476,7 +476,7 @@ checkout and investigate before attempting any repair.
 ```
 
 Read `retire_reason` before applying the policy. `skipped` can indicate a
-running process, changed dependencies, hidden files, missing `lsof` or a
-change in demand. An ignored `.env` deserves inspection, not deletion.
+running process, changed dependencies, hidden files, unpushed work in a
+submodule, missing `lsof` or a change in demand. An ignored `.env` deserves inspection, not deletion.
 Review the [retention rules](architecture.md#retention-and-recovery) and
 [full command reference](cli.md) before selecting an individual slot.
