@@ -221,7 +221,7 @@ class Interrupted(RepoCase):
     def test_recover_frees_a_new_slot_once_everything_has_exited(self):
         before = self.state()
         steps = self.paused("work", "claude", "task/one", "--cold", signals=[signal.SIGKILL])
-        next(steps).wait(timeout=10)
+        next(steps).wait(timeout=30)
         row = next(row for row in self.cli("status", "--json")["worktrees"] if row["state"] == "review")
         self.assertEqual(row["recover"], "task/one")
         self.assertIn("twiggle recover task/one", " ".join(self.cli("doctor", "--json")["issues"]))

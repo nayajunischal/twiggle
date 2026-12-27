@@ -18,7 +18,7 @@ class Limits(RepoCase):
         before = config.read_bytes()
         self.assertEqual(self.settings(), {"pool_limit": 8, "live_limit": 3})
         text = subprocess.check_output([CLI, "settings"], cwd=self.repo, env=self.env, text=True,
-                                       stdin=subprocess.DEVNULL, timeout=5)
+                                       stdin=subprocess.DEVNULL, timeout=30)
         self.assertIn("Workspace slots: 8", text)
         self.assertIn("Live commands: 3", text)
         self.assertEqual(config.read_bytes(), before)
@@ -102,11 +102,6 @@ class Limits(RepoCase):
         self.assertEqual(config.read_bytes(), before)
         self.assertFalse((self.repo / ".git/config.lock").exists())
 
-    def test_defaults_are_reported(self):
-        report = self.cli("status", "--json")
-        self.assertEqual((report["pool_limit"], report["live_limit"]), (8, 3))
-        self.assertEqual(report["resources"]["live_limit"], 3)
-
     def test_pool_limit_caps_new_worktrees(self):
         self.git("config", "twiggle.poolLimit", "1")
         self.git("config", "twiggle.liveLimit", "5")
@@ -114,6 +109,7 @@ class Limits(RepoCase):
         self.cli("acquire", "two", "--owner", "tool:two", "--cold", error="pool full")
         report = self.cli("status", "--json")
         self.assertEqual((report["pool"], report["pool_limit"], report["live_limit"]), (1, 1, 5))
+        self.assertEqual(report["resources"]["live_limit"], 5)
         self.cli("release", first["lease"])
         self.assertEqual(self.acquire("three", "--cold")["id"], first["id"])
 

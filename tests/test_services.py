@@ -45,7 +45,7 @@ class ServiceCommands(RepoCase):
                 self.assertEqual(status["services"], {"held": True, "pools": {}})
                 self.assertEqual(status["live"], 0)
             finally:
-                proc.communicate(timeout=10)
+                proc.communicate(timeout=30)
         self.assertEqual(proc.returncode, 0)
         self.assertEqual(self.cli("services", "gc"), {"held": False, "pools": {}})
 

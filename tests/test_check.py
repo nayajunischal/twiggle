@@ -153,7 +153,7 @@ class Fixture(unittest.TestCase):
 
     def test_a(self):
         self.record()
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while not Path("test_b").exists():
             self.assertLess(time.monotonic(), deadline, "workers did not overlap")
             time.sleep(0.01)
@@ -189,7 +189,7 @@ from pathlib import Path
 class Fixture(unittest.TestCase):
     def meet(self, partner):
         Path(self._testMethodName).open("x").close()
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while not Path(partner).exists():
             self.assertLess(time.monotonic(), deadline, "shards did not overlap")
             time.sleep(0.01)

@@ -685,64 +685,6 @@ class SensitiveFaults(SensitiveCase):
             return sensitive.preserve(registry.Registry(str(self.repo)), root, [Path(f) for f in files], head,
                                       origin={"branch": task["branch"], "workspace": task["id"]})
 
-    def test_a_failed_permission_change_leaves_the_file_where_release_can_retry(self):
-        import sensitive
-
-        self.cli("sensitive", "set", ".env")
-        task = self.acquire("task")
-        source = Path(task["path"]) / ".env"
-        source.write_text("original fixture")
-        source.chmod(0o644)
-        inode = source.stat().st_ino
-        denied = PermissionError(1, "Operation not permitted")
-        with patch.object(sensitive.os, "fchmod", side_effect=denied), self.assertRaises(PermissionError):
-            self.preserve(task, [".env"])
-        self.assertEqual(source.read_text(), "original fixture")  # Nothing moved.
-        self.assertEqual(self.cli("sensitive", "list"), {"backups": [], "review": [], "bytes": 0,
-                                                          "allocated_bytes": 0})
-        backup, = self.cli("release", task["lease"])["sensitive_backups"]
-        restored = Path(self.cli("sensitive", "restore", backup)["path"])
-        self.assertEqual((restored.read_text(), restored.stat().st_ino), ("original fixture", inode))
-        self.assertEqual(restored.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(self.cli("sensitive", "list")["review"], [])
-
-    def test_a_partial_release_names_its_backups_and_leaves_no_empty_entry(self):
-        import sensitive
-
-        self.cli("sensitive", "set", ".env", "app/.env.local")
-        task = self.acquire("task")
-        root = Path(task["path"])
-        (root / "app").mkdir()
-        (root / ".env").write_text("root fixture")
-        (root / "app/.env.local").write_text("nested fixture")
-        import safepath
-
-        real_rename = safepath.rename_at
-
-        def stuck(src_fd, name, dst_fd, target):
-            if name == ".env.local":
-                raise PermissionError(13, "Permission denied", target)
-            return real_rename(src_fd, name, dst_fd, target)
-
-        with patch.object(safepath, "rename_at", stuck), self.assertRaises(sensitive.Refused) as caught:
-            self.preserve(task, [".env", "app/.env.local"])
-        report = self.cli("sensitive", "list")
-        first, = [e["id"] for e in report["backups"]]
-        message = str(caught.exception)
-        self.assertTrue(message.startswith(f"Already done: 1 of 2 approved files moved to private backups ({first})"))
-        self.assertIn("\nThen failed: could not back up 'app/.env.local'", message)
-        self.assertIn("twiggle sensitive list", str(caught.exception))
-        self.assertEqual(report["review"], [])  # The failed destination was removed.
-        self.assertFalse((root / ".env").exists())
-        self.assertEqual((root / "app/.env.local").read_text(), "nested fixture")
-        second, = self.cli("release", task["lease"])["sensitive_backups"]
-        report = self.cli("sensitive", "list")
-        self.assertEqual(({e["id"] for e in report["backups"]}, report["review"]), ({first, second}, []))
-        contents = {Path(self.cli("sensitive", "restore", backup)["path"]).read_text() for backup in (first, second)}
-        self.assertEqual(contents, {"root fixture", "nested fixture"})
-        self.assertEqual(self.cli("sensitive", "list"), {"backups": [], "review": [], "bytes": 0,
-                                                          "allocated_bytes": 0})
-
     def test_a_failed_rollback_keeps_the_backup_receipt(self):
         """A disk that stays full from the second backup label onwards: the
         release cannot even clear its own transition record. The error still
@@ -877,33 +819,6 @@ class SensitiveFaults(SensitiveCase):
                     self.assertIn("task fixture", backups)
                 (root / "app").unlink()
 
-    def test_a_failed_label_write_leaves_no_empty_entry(self):
-        import sensitive
-
-        self.cli("sensitive", "set", ".env", "app/.env.local")
-        task = self.acquire("task")
-        root = Path(task["path"])
-        (root / "app").mkdir()
-        (root / ".env").write_text("root fixture")
-        (root / "app/.env.local").write_text("nested fixture")
-        real_label, calls = sensitive.write_label, []
-
-        def full_on_second(folder, data):
-            calls.append(folder)
-            if len(calls) == 2:  # app/.env.local: its app/ folder is not created yet.
-                raise OSError(28, "No space left on device")
-            return real_label(folder, data)
-
-        with patch.object(sensitive, "write_label", full_on_second), self.assertRaises(sensitive.Refused):
-            self.preserve(task, [".env", "app/.env.local"])
-        self.assertFalse(calls[1].exists())
-        self.assertEqual(self.cli("sensitive", "list")["review"], [])
-        self.assertEqual((root / "app/.env.local").read_text(), "nested fixture")
-        self.cli("release", task["lease"])
-        report = self.cli("sensitive", "list")
-        self.assertEqual((len(report["backups"]), report["review"]), (2, []))
-        self.assertEqual(len(list(self.store.glob("*/*.json"))), 2)  # One label per backup, no orphan.
-
     def test_restore_and_delete_report_what_happened_when_tidying_fails(self):
         self.cli("sensitive", "set", "app/.env")
         ids = {}
@@ -1014,6 +929,11 @@ class SensitiveFaults(SensitiveCase):
                     self.assertTrue(str(outcome).startswith("Already done: "), str(outcome))
                     for entry in mine:
                         self.assertIn(entry["id"], str(outcome))
+                    if fault == ("rename_at", "task/.env.local", 1):
+                        self.assertTrue(str(outcome).startswith(
+                            f"Already done: 1 of 2 approved files moved to private backups ({mine[0]['id']})"))
+                        self.assertIn("\nThen failed: could not back up 'app/.env.local'", str(outcome))
+                        self.assertIn("twiggle sensitive list", str(outcome))
                     if fault[0] in ("git", "save"):  # After everything was preserved.
                         self.assertIn("ignored build outputs archived at", str(outcome))
                 if isinstance(outcome, Partial) and not outcome.retryable:
@@ -1029,11 +949,14 @@ class SensitiveFaults(SensitiveCase):
             # reopen the on-disk registry via the same handlers as the CLI.
             report = self.manage("list", None)
             self.assertEqual(report["review"], [], f"empty or broken entry after {fault}")
+            # One label per backup, no orphan.
+            self.assertEqual(len(list(self.store.glob("*/*.json"))), len(report["backups"]))
             recovered = {}
             for entry in report["backups"]:
                 if entry.get("branch") == task["branch"]:
                     path = Path(self.manage("restore", entry["id"])["path"])
                     recovered[entry["file"]] = path.read_text()
+                    self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             self.assertEqual(recovered, files, f"not every file came back after {fault}")
 
         backup_key = self.backup_key(current)
@@ -1048,11 +971,11 @@ class SensitiveFaults(SensitiveCase):
             return "registry" if step == "save" else backup_key(step, target)
 
         steps = ["mkdir", "rename", "unlink", "rmdir", "fchmod", ("rename_at", safepath, "rename_at"),
-                 ("git", releasing, "git"), ("save", registry.Registry, "save")]
+                 ("label", sensitive, "write_label"), ("git", releasing, "git"), ("save", registry.Registry, "save")]
         found = sweep(self, steps, key, action, check)
         self.assertLessEqual({("fchmod", "approved file"), ("rename_at", "task/.env"),
                               ("rename_at", "task/.env.local"), ("rename_at", "task/build"), ("git", "switch"),
-                              ("save", "registry")},
+                              ("save", "registry"), ("label", "store/<vault>/<backup>")},
                              steps_of(found))
         self.assertEqual(current.get("inspect"), 1)  # The save after Git switched.
 
