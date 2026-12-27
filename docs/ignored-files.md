@@ -11,7 +11,7 @@ This is what `twiggle release` does with each kind of file:
 | Uncommitted changes or new files that aren't ignored | Refuses. Commit the work, or remove what you don't need. |
 | An ignored `.env`, key or other credential | Refuses until you approve that path, then moves the file to a private backup. |
 | Ignored `build`, `.build`, `dist`, `target`, `out` or `coverage` folders | Moves them to an archive in the clone's `.git/twiggle/`. |
-| Other ignored files | Most are named in a refusal, so you can decide. Common tool caches are allowed. |
+| Other ignored files | Most are named in a refusal, so you can decide. Common tool caches are allowed, and so are the hooks husky generates in `.husky/_`, unless one was changed. |
 
 When release refuses for one of these reasons, the task keeps its folder and
 you can fix the cause and try again.
@@ -49,6 +49,21 @@ The approval is for that exact path in this clone. The next task that leaves a
 `.env` in the same place releases without asking. `backend/.env` would need its
 own approval.
 
+## Give each task your `.env`
+
+A new folder starts from a commit, so files Git ignores aren't in it. To copy
+one from your usual checkout into every new task, approve it once there:
+
+```sh
+twiggle sensitive copy -- .env app/.env.local
+```
+
+Each task gets its own copy, taken when the folder is reserved, so a changed
+key reaches the next task. When the task ends, Twiggle deletes a copy that
+still matches your checkout's file and moves any other to a private backup.
+Agents can read what you copy in, so choose files you'd let them use.
+`twiggle sensitive disable` stops both copying and backups.
+
 ## Find the files again
 
 ```sh
@@ -72,8 +87,8 @@ into a checkout, so it can't overwrite the `.env` you use now.
   your account. Leave that folder out of cloud sync.
 - **Nothing expires on its own.** See what's older than 30 days with
   `twiggle sensitive prune --older-than 30`, then add `--apply` to delete it.
-- **It only goes one way.** Release moves a `.env` out, but `twiggle work`
-  doesn't put one into the next folder.
+- **Copying is separate.** `sensitive add` only lets release move a file out.
+  `twiggle work` puts one in only after `sensitive copy`.
 - **Your home folder and the project must be on the same filesystem.** If they
   aren't, release refuses instead of copying the secret.
 

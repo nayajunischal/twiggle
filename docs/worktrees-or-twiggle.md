@@ -58,7 +58,8 @@ Twiggle isn't the only tool that does this. As of December 2026:
 
 - **Claude Code** has a built-in `--worktree` option. New worktrees start from
   the remote's default branch, and a `.worktreeinclude` file can copy in
-  ignored files such as `.env`. Twiggle doesn't copy them. A new worktree
+  ignored files such as `.env`. Twiggle copies only the ones you
+  [approve](ignored-files.md#give-each-task-your-env). A new worktree
   starts without your packages. If you open one again by the same name, its
   `node_modules` is still there. If you only use Claude Code,
   [try this first](https://code.claude.com/docs/en/worktrees).

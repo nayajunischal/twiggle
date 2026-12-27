@@ -343,13 +343,16 @@ They only read local refs and never fetch. The default branch is the one
 `origin/HEAD` names, else `main`, else `master`. If your local copy is behind
 the last fetched `origin` copy, the task starts from the `origin` copy. If your
 local copy has commits of its own, it starts from the local one. If none of
-these branches exists, `work` refuses and asks for `--base`.
+these branches exists, `work` refuses and asks for `--base`. It also refuses a
+new branch name that a remote already has, such as `origin/feature/x`. Add
+`--base origin/feature/x` to build on those commits.
 
 | Receipt field | Meaning |
 | --- | --- |
 | `base` | The full commit ID the task starts from. |
 | `base_ref` | Where that commit came from: `main`, `origin/main`, or what you passed to `--base`. |
-| `base_note` | Only when the default was used and your checkout has commits it doesn't include. Says how many, and how to include them. |
+| `base_note` | What the task doesn't include, if anything: commits on your checkout when the default was used, uncommitted changes, and possibly newer commits when `origin` was last fetched a day or more ago. |
+| `copied`, `not_copied` | Files brought in with [`sensitive copy`](#private-backups-of-sensitive-files), and why any weren't. |
 
 `plan` and `preflight` use the same commit. `acquire`, `start` and `prewarm`
 [fetch first](#workspace-lifecycle).
@@ -450,11 +453,11 @@ and interrupted commands have no code.
 | --- | --- |
 | `agent_attached` | A launched agent still holds the workspace. Close it first. |
 | `branch_changed` | The workspace is no longer on its task branch. |
-| `branch_exists` | Git already has that branch. Choose another name. |
+| `branch_exists` | Git already has that branch, here or on a remote. Choose another name, or add `--base` to build on it. |
 | `branch_reserved` | Another chat or tool holds that branch. |
 | `chat_has_reservation` | This chat already holds a different task. |
 | `error` | Something failed unexpectedly, for example reading a file. |
-| `git_in_progress` | A merge, rebase or similar is unfinished in the workspace. |
+| `git_in_progress` | A merge, rebase or similar is unfinished in the workspace, or a stopped Git left a lock file there. The message names it. |
 | `ignored_files` | Release found ignored files that need a decision. The message names them. |
 | `interrupted_sync` | A `sync` was cut short. Run the same `sync` again. |
 | `invalid_branch` | Not a usable new branch name. |
@@ -474,6 +477,7 @@ and interrupted commands have no code.
 | `several_reservations` | This chat holds several tasks. Name the branch. |
 | `uncommitted_changes` | The workspace has changes that would be lost. |
 | `unknown_lease` | The lease expired, or belongs to another chat. |
+| `unpushed_submodule` | Removing the workspace would delete the only copy of commits or a stash in one of its submodules. Push them first. |
 | `workspace_busy` | A command or process is using the workspace. Try again later. |
 
 ### Command timings
@@ -976,6 +980,20 @@ moves approved files to **owner-only plaintext storage** on this and future
 releases in this clone. `add` keeps previous approvals. `set` replaces them
 all, for example `twiggle sensitive set .env app/.env.local`. Use up to 64
 paths without wildcards. A different name or location needs separate approval.
+
+To also give every new task its own copy, use `copy` instead of `add`:
+
+```sh
+twiggle sensitive copy -- .env app/.env.local
+```
+
+`work`, `acquire` and `start` then copy each file from the primary checkout
+into the reserved folder, readable only by you. The receipt lists them in
+`copied`. `not_copied` says why one wasn't: the task's commit doesn't ignore
+it, the folder already has it, or the original is missing or a link. The task
+starts either way. Release deletes a copy that still has the same contents as
+the original, and backs up one that doesn't. A `--handoff` task runs in your
+own checkout, so nothing is copied.
 
 A file can be absent from the primary checkout. If present there, it must
 also be individually ignored and untracked. Twiggle checks the task workspace again at

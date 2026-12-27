@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 from agents import HOSTS
-from discovery import Refused, default_branch, git, left_out
+from discovery import Refused, default_branch, git, last_fetch, left_out, uncommitted
 from outcome import Partial
 from registry import Sealed, seal
 
@@ -306,20 +306,21 @@ def work(reg, args, acquire, check):
     if args.parallel and not args.chat_identity:
         raise Refused("--parallel requires a single valid session ID for the selected host in the original chat",
                       code="no_chat_identity")
-    chosen, note = {"base_ref": args.base}, None
+    chosen, notes = {"base_ref": args.base}, [uncommitted(reg.root)]
     if args.base is None:
         # The checkout can be on another task's branch, whose commits don't belong in this one.
         reg.resolved, chosen["base_ref"] = default_branch(reg.root)
-        note = left_out(reg.root, reg.resolved)
-    if note:
-        chosen["base_note"] = note
+        notes = [left_out(reg.root, reg.resolved), *notes, last_fetch(reg.home.parent)]
+    if any(notes):
+        chosen["base_note"] = ". ".join(filter(None, notes))
     result = acquire(reg, args)
     if not (args.compact or args.parallel):
         return {**result, **chosen}
     token = result["lease"]
     receipt = {"lease": handle(seal(token), args.chat_identity) if args.chat_identity else token,
                "id": result["id"], "branch": result["branch"], "path": result["path"],
-               "base": result["base"], **chosen, "action": result["action"]}
+               "base": result["base"], **chosen, "action": result["action"],
+               **{name: result[name] for name in ("copied", "not_copied") if name in result}}
     if args.explain:
         receipt["selection"] = result["selection"]
     return receipt

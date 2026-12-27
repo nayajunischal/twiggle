@@ -445,7 +445,7 @@ class Server:
             raise ToolError("unexpected receipt from twiggle")
         return {"receipt": result["lease"], "branch": result["branch"], "path": result["path"],
                 "id": result["id"], "action": result["action"],
-                **{name: result[name] for name in ("base", "base_ref", "base_note") if name in result},
+                **{name: result[name] for name in ("base", "base_ref", "base_note", "copied", "not_copied") if name in result},
                 "next": "Edit and test only under path. Pass the receipt to twiggle_check, twiggle_run "
                         "and twiggle_release. Keep it out of reports and commits."}
 

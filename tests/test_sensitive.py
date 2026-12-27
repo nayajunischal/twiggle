@@ -37,6 +37,49 @@ class SensitiveCase(RepoCase):
         self.git("commit", "-qam", "ignore environment files")
 
 
+class SensitiveCopies(SensitiveCase):
+    """`sensitive copy`: a new task gets its own copy of files Git ignores."""
+
+    def test_a_task_gets_a_copy_and_only_a_changed_one_is_backed_up(self):
+        for name in (".env", ".env.local"):
+            (self.repo / name).write_text(f"{name} fixture")
+        self.assertNotIn("copied", self.acquire("before"))
+        policy = self.cli("sensitive", "copy", "--", ".env", ".env.local")
+        self.assertEqual((policy["paths"], policy["copies"]), ([".env", ".env.local"],) * 2)
+        task = self.acquire("one")
+        root = Path(task["path"])
+        self.assertEqual(task["copied"], [".env", ".env.local"])
+        self.assertEqual((root / ".env").read_text(), ".env fixture")
+        self.assertEqual((root / ".env").stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("fixture", json.dumps(task))
+        (root / ".env.local").write_text("changed by the task")
+        self.assertEqual(len(self.cli("release", task["lease"])["sensitive_backups"]), 1)
+        saved, = self.cli("sensitive", "list")["backups"]
+        self.assertEqual(saved["file"], ".env.local")
+        self.assertFalse((root / ".env").exists() or (root / ".env.local").exists())
+        self.assertEqual((self.repo / ".env").read_text(), ".env fixture")
+        (self.repo / ".env").write_text("rotated")
+        again = self.acquire("two")
+        self.assertEqual((again["id"], (root / ".env").read_text()), (task["id"], "rotated"))
+        self.assertNotIn("copies", self.cli("sensitive", "disable"))
+        self.assertNotIn("copied", self.acquire("three"))
+
+    def test_a_copy_that_cannot_be_made_is_reported_and_the_task_still_starts(self):
+        self.git("switch", "-qc", "older")
+        (self.repo / ".gitignore").write_text("local.key\n")
+        self.git("commit", "-qam", "before the ignore rule")
+        self.git("switch", "-q", "main")
+        self.cli("sensitive", "copy", "--", ".env", error="no such file in the primary checkout: '.env'")
+        (self.repo / ".env").write_text("fixture")
+        self.cli("sensitive", "copy", "--", ".env")
+        old = self.acquire("old", "--base", "older")
+        self.assertEqual(old["not_copied"], {".env": "Git does not ignore it in this task's commit"})
+        self.assertFalse((Path(old["path"]) / ".env").exists())
+        (self.repo / ".env").unlink()
+        os.symlink("/etc/hostname", self.repo / ".env")
+        self.assertIn("linked", self.acquire("linked")["not_copied"][".env"])
+
+
 class SensitiveRelease(SensitiveCase):
 
     def test_one_suggestion_for_credentials_and_explicit_approval_for_custom_files(self):

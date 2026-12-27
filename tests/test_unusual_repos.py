@@ -71,6 +71,66 @@ class Unusual(RepoCase):
         # A task that starts from the same submodule commit can still have it.
         self.assertEqual(self.acquire("three", "--cold", "--base", "one")["id"], first["id"])
 
+    def test_a_workspace_with_submodules_is_removed_only_when_nothing_would_be_lost(self):
+        self.submodule()
+        task = self.acquire("one", "--cold")
+        lib = Path(task["path"]) / "lib"
+        self.git("submodule", "--quiet", "update", "--init", cwd=task["path"])
+        (lib / "new").write_text("only here")
+        mine = self.commit("only here", cwd=lib)
+        self.git("commit", "-qam", "bump", cwd=task["path"])
+        self.cli("release", task["lease"])
+        self.cli("gc", "--remove", task["id"], error=f"'lib' has work that is not on its remote ({mine[:7]})")
+        self.git("push", "-q", "origin", "HEAD:refs/heads/mine", cwd=lib)
+        exclude = self.git("rev-parse", "--path-format=absolute", "--git-path", "info/exclude", cwd=lib)
+        Path(exclude).write_text("notes\n")
+        (lib / "notes").write_text("only here")
+        self.cli("gc", "--remove", task["id"], error="'lib' has files that need review before removal: 'notes'")
+        (lib / "notes").unlink()
+        self.assertEqual(self.cli("gc", "--remove", task["id"])["action"], "removed")
+        self.assertFalse(Path(task["path"]).exists())
+        self.assertEqual(self.slots(), {})
+
+    def test_a_workspace_whose_submodule_was_deinitialized_can_be_removed(self):
+        self.submodule()
+        task = self.acquire("one", "--cold")
+        self.git("submodule", "--quiet", "update", "--init", cwd=task["path"])
+        self.git("submodule", "--quiet", "deinit", "lib", cwd=task["path"])
+        self.cli("release", task["lease"])
+        self.assertEqual(self.cli("gc", "--remove", task["id"])["action"], "removed")
+
+    def test_one_workspace_with_a_leftover_head_lock_does_not_block_the_rest(self):
+        first = self.acquire("one", "--cold")
+        self.cli("release", first["lease"])
+        lock = self.repo / ".git/worktrees" / first["id"] / "HEAD.lock"
+        lock.touch()
+        self.assertEqual(self.cli("status", "--json")["available"], 0)
+        second = self.acquire("two", "--cold")
+        self.assertNotEqual(second["id"], first["id"])
+        lock.unlink()
+        self.assertEqual(self.acquire("three", "--cold")["id"], first["id"])
+
+    def test_hooks_husky_generates_do_not_block_release_unless_changed(self):
+        (self.repo / ".gitignore").write_text("node_modules/\n")
+        self.commit("ignore installs")
+        for shim in ('. "${0%/*}/h"', '. "$(dirname "$0")/h"'):  # 9.0 and 9.1.
+            with self.subTest(shim):
+                task = self.acquire(f"task-{len(shim)}", "--cold")
+                root = Path(task["path"])
+                hooks, package = root / ".husky/_", root / "node_modules/husky/husky"
+                for folder in (hooks, package.parent):
+                    folder.mkdir(parents=True, exist_ok=True)
+                for file, text in ((hooks / ".gitignore", "*"), (hooks / "h", "run"), (package, "run"),
+                                   (hooks / "husky.sh", ""), (hooks / "pre-commit", f"#!/usr/bin/env sh\n{shim}")):
+                    file.write_text(text)
+                for name, text in (("pre-commit", "curl example.org"), ("h", "changed"), ("extra", "")):
+                    before = (hooks / name).read_text() if (hooks / name).exists() else None
+                    (hooks / name).write_text(text)
+                    self.cli("release", task["lease"], error=f".husky/_/{name}")
+                    (hooks / name).unlink() if before is None else (hooks / name).write_text(before)
+                self.cli("release", task["lease"])
+                self.assertTrue((hooks / "pre-commit").exists())
+
     def test_files_git_reports_as_changed_from_the_start_cost_no_workspace(self):
         (self.repo / "w.txt").write_bytes(b"one\r\ntwo\r\n")
         self.commit("crlf")

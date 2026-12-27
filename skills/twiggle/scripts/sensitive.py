@@ -6,8 +6,10 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from functools import lru_cache
@@ -52,7 +54,7 @@ def policy_file(reg):
 
 
 def read_policy(path):
-    """(vault, paths) from one owner-only file, or None if there is none."""
+    """(vault, paths, copies) from one owner-only file, or None if there is none."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as stream:
@@ -68,14 +70,14 @@ def read_policy(path):
     if (not isinstance(data, dict) or not isinstance(data.get("vault"), str)
             or not re.fullmatch(r"[a-f0-9]{32}", data["vault"])):
         raise Refused("invalid sensitive file policy")
-    return data["vault"], validate(data.get("paths"))
+    return data["vault"], validate(data.get("paths")), validate(data.get("copies", []))
 
 
 def policy(reg):
     """Only the private policy approves anything. A list that an older
     version kept in the shared Git folder is never trusted: agents could
     have rewritten it."""
-    return read_policy(policy_file(reg)) or (None, [])
+    return read_policy(policy_file(reg)) or (None, [], [])
 
 
 def legacy(reg):
@@ -145,6 +147,65 @@ def check_approval(root, paths):
         missing = present.difference(ignored.split("\0"))
         if missing:
             raise Refused(f"non-ignored file or whole ignored directory in the primary checkout: {min(missing)!a}")
+
+
+def copy_in(reg, path):
+    """Give a new task its own copy of each file approved with `sensitive copy`.
+
+    Return what was copied, and why anything wasn't. The task is already
+    reserved, so nothing here may fail it."""
+    import private_state
+
+    copied, skipped = [], {}
+    if path == reg.primary or not os.path.lexists(private_state.state_home() / "sensitive-policies"):
+        return copied, skipped
+    try:
+        names = policy(reg)[2]
+    except (OSError, Refused) as error:
+        return [], {"(all)": str(error)}
+    for name in names:
+        try:
+            # The task's commit can predate the ignore rule. Never leave a secret where `git add` takes it.
+            git(path, "check-ignore", "-q", "--", name)
+        except Refused:
+            skipped[name] = "Git does not ignore it in this task's commit"
+            continue
+        try:
+            with safepath.parent(reg.primary, name, what=SOURCE) as (source, last), \
+                    safepath.open_file(source, last, what="sensitive file") as (original, info), \
+                    safepath.parent(path, name, what=SOURCE) as (target, last):
+                owned_regular(info)
+                fd = os.open(last, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=target)
+                try:
+                    with os.fdopen(fd, "wb") as output, os.fdopen(os.dup(original), "rb") as stream:
+                        shutil.copyfileobj(stream, output)
+                except BaseException:
+                    os.unlink(last, dir_fd=target)
+                    raise
+            copied.append(name)
+        except FileExistsError:
+            skipped[name] = "the task's folder already has this file"
+        except (OSError, Refused) as error:
+            skipped[name] = getattr(error, "strerror", None) or str(error)
+    return copied, skipped
+
+
+def same_as_primary(reg, root, relative):
+    """True if a task never changed its copy: the primary checkout still has the same bytes."""
+    try:
+        with safepath.parent(root, relative, what=SOURCE) as (first, name), \
+                safepath.open_file(first, name) as (one, info), \
+                safepath.parent(reg.primary, relative, what=SOURCE) as (second, name), \
+                safepath.open_file(second, name) as (two, other):
+            if info.st_size != other.st_size or os.path.samestat(info, other):
+                return False
+            with os.fdopen(os.dup(one), "rb") as mine, os.fdopen(os.dup(two), "rb") as theirs:
+                while block := mine.read(1 << 16):
+                    if block != theirs.read(1 << 16):
+                        return False
+            return True
+    except (OSError, Refused):
+        return False
 
 
 def require_approval(reg, root, files, vault_name, approved):
@@ -310,7 +371,7 @@ def preserve(reg, root, files, head, origin=None, outputs=()):
     so the owner can tell same-commit backups apart without opening them.
     Return backup IDs and the paths to protect during output archiving."""
     with reg.locked():
-        name, approved = policy(reg)
+        name, approved, copies = policy(reg)
         # An ignore rule can change from one file to its entire parent.
         # Never silently put an approved secret into a build archive.
         protected = [p for p in map(Path, approved) if any(p.is_relative_to(output) for output in outputs)]
@@ -323,6 +384,18 @@ def preserve(reg, root, files, head, origin=None, outputs=()):
         if not files:
             return [], protected
         require_approval(reg, root, files, name, approved)
+        # A copy the task never changed isn't worth a backup: the original is still there.
+        extra = [p for p in files if str(p) in copies and same_as_primary(reg, root, p)]
+        for relative in extra:
+            with safepath.parent(root, relative, what=SOURCE) as (directory, last):
+                owned_regular(safepath.lstat_at(directory, last))
+                os.unlink(last, dir_fd=directory)
+        if extra:
+            print(f"twiggle: removed unchanged copies of files from your checkout: {', '.join(map(ascii, map(str, extra)))}",
+                  file=sys.stderr)
+        files = [p for p in files if p not in extra]
+        if not files:
+            return [], protected
         store = vault(reg, name)
         # Every source is reached from the checkout one folder at a time without
         # following links, and acted on through that folder's descriptor: a
@@ -431,28 +504,33 @@ def manage(reg, args):
     with reg.locked(read_only=reading):
         if not reading and reg.root != reg.primary:
             raise Refused("manage sensitive files from the primary checkout")
-        name, paths = policy(reg)
+        name, paths, copies = policy(reg)
         old = None if name else legacy(reg)
-        if op in ("set", "add") or (op == "disable" and (paths or old)):
+        if op in ("set", "add", "copy") or (op == "disable" and (paths or old)):
             requested = validate(args.paths) if op != "disable" else []
             if requested:
                 check_approval(reg.primary, requested)
-            paths = validate(list(set(paths).union(requested))) if op == "add" else requested
+            for path in requested if op == "copy" else ():
+                if not os.path.lexists(reg.primary / path):
+                    raise Refused(f"no such file in the primary checkout: {path!a}")
+            # A task may change its copy, so a copied path is always approved for backup too.
+            paths = validate(list(set(paths).union(requested))) if op in ("add", "copy") else requested
+            copies = sorted(set(copies).union(requested if op == "copy" else ()).intersection(paths))
             # Keep finding an older version's backups: its vault name only
             # chooses a folder inside the private backup storage.
             name = name or (old and old[0]) or secrets.token_hex(16)
-            data = {"vault": name, "paths": paths}
+            data = {"vault": name, "paths": paths, "copies": copies}
             if len(json.dumps(data, indent=2)) > LIMIT:
                 raise Refused("sensitive file policy too large")
-            if op in ("set", "add"):
+            if op in ("set", "add", "copy"):
                 vault(reg, name, create=True)
             write_json(policy_file(reg), data)
             old = None
         if op != "show" and name and os.path.lexists(reg.home / POLICY):
             # Replaced by the private policy: it approves nothing. Retried until it succeeds.
             quietly((reg.home / POLICY).unlink, missing_ok=True)
-        if op in ("show", "set", "add", "disable"):
-            result = {"scope": "clone", "paths": paths}
+        if op in ("show", "set", "add", "copy", "disable"):
+            result = {"scope": "clone", "paths": paths, **({"copies": copies} if copies else {})}
             if old:
                 result["previous_paths"] = old[1]
                 result["note"] = ("an older Twiggle version kept this list in the shared Git folder, where "

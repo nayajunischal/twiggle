@@ -185,7 +185,7 @@ def check_and_preserve(reg, key, slot, kept):
         print(f"twiggle: preserved ignored outputs at {str(kept['archived'])!a}", file=sys.stderr)
         if kept["archive_warning"]:
             print(f"twiggle: warning: the output archive {kept['archive_warning']}", file=sys.stderr)
-    if outputs or kept["backups"]:
+    if outputs or sensitive_files:
         validate_checkout(path, info, pooled=True, verified_gitdir=slot["gitdir"], explain_ignored=True)
     return info
 
@@ -474,16 +474,55 @@ def remove(reg, key, automatic=False):
         # Large folders can take lsof a while. Recheck the checkout and dependency stamp after the walk.
         reg.refresh_trees()
         idle(reg, key, slot, removing=True)
+        clones = submodule_clones(Path(slot["gitdir"]))
+        check_submodules(path, clones)
     except (Refused, OSError, KeyboardInterrupt):
         with uninterrupted():
             reg.finish(key, pending, slot)
         raise
     with reg.switching(key, pending, slot, reg.trees[str(path)], undo=lambda: untouched(reg, key, slot)):
-        git_retried(reg.root, "worktree", "remove", str(path))
+        # Git removes a worktree with submodules only by force. Everything it would refuse was checked above.
+        git_retried(reg.root, "worktree", "remove", *(["--force"] if clones else []), str(path))
     reg.finish(key, pending, None)
     reg.command_lock(key).unlink(missing_ok=True)
     reg.host_lock(key).unlink(missing_ok=True)
     return {"action": "removed", "id": key, "path": str(path)}
+
+
+def submodule_clones(gitdir):
+    """Every submodule repository Git keeps for one worktree, nested ones too.
+    They are deleted along with it."""
+    found = []
+    for folder, names, files in os.walk(gitdir / "modules"):
+        if "HEAD" in files and "objects" in names:
+            found.append(Path(folder))
+            names[:] = [name for name in names if name == "modules"]
+    return found
+
+
+def check_submodules(path, clones):
+    """Refuse to delete a submodule's only copy of a commit, a stash or an ignored file.
+    The status of the outer checkout, checked before, covers edits but none of these."""
+    for clone in clones:
+        name = str(clone).partition("/modules/")[2]
+        lost = git(clone, "--git-dir=.", "rev-list", "--max-count=1", "--abbrev-commit", "--reflog", "--branches",
+                   "--glob=refs/stash", "HEAD", "--not", "--remotes", "--")
+        if lost:
+            raise Refused(f"submodule {name!a} has work that is not on its remote ({lost}); push it before removing "
+                          "this workspace", code="unpushed_submodule")
+        # Empty after `git submodule deinit`, which also deletes the checkout.
+        folder = git(clone, "--git-dir=.", "config", "--default", "", "--get", "core.worktree")
+        if not folder:
+            continue
+        tree = (clone / folder).resolve()
+        if not tree.is_relative_to(path):
+            raise Refused(f"submodule {name!a} is checked out outside this workspace")
+        if os.path.lexists(tree / ".git"):
+            ignored = [row[3:] for row in git(tree, "status", "--porcelain=v1", "-z", "--ignored=matching",
+                                              "--untracked-files=normal").split("\0") if row]
+            if ignored:
+                raise Refused(f"submodule {name!a} has files that need review before removal: {ignored[0]!a}",
+                              code="ignored_files", then=("git", "-C", str(tree), "status", "--short", "--ignored"))
 
 
 def untouched(reg, key, slot):
