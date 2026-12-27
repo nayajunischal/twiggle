@@ -13,21 +13,23 @@ import private_state
 import python_env
 import safepath
 import snapshots
-from discovery import Refused
+from discovery import Refused, place, with_device
 from registry import write_json
 from sync_verify import read, require
 
 
-def stamp(root, part):
+def stamp(root, part, like=None):
+    """`like` is a saved stamp to compare with, whose form this one takes."""
+    like = like or {}
     directory = components.dependency_path(root, part)
     if not os.path.lexists(directory):
         return None
-    identity = components.identity(root, part)
+    identity = components.identity(root, part, like.get("directory"))
     require(identity, "unrecognized dependency directory")
     if part == "python":
-        runtime = python_env.snapshot(directory)
+        runtime = python_env.snapshot(directory, like.get("runtime"))
         require(runtime and runtime["isolated"], "invalid virtual environment")
-        return {"directory": identity, "tree": python_env.tree_stamp(directory), "runtime": runtime}
+        return {"directory": identity, "tree": python_env.tree_stamp(directory, like.get("tree")), "runtime": runtime}
     return {"directory": identity, "tree": snapshots.directory_stamps(directory)[1]}
 
 
@@ -41,28 +43,28 @@ def private(reg, key, part):
         raise Refused("unsafe private dependency state directory") from err
 
 
-def identity(path):
+def identity(path, like=None):
     try:
         info = path.lstat()
     except FileNotFoundError:
         return None
     require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid(), "unsafe dependency directory")
-    return [info.st_dev, info.st_ino]
+    return place(info, like)
 
 
-def contents(path, part):
-    return python_env.tree_stamp(path) if part == "python" else snapshots.directory_stamps(path)[0]
+def contents(path, part, like=None):
+    return python_env.tree_stamp(path, like) if part == "python" else snapshots.directory_stamps(path)[0]
 
 
 def move(source, destination, expected):
     with safepath.directory(source.parent) as src, safepath.directory(destination.parent) as dst:
         with safepath.directory(source) as folder:
             info = os.fstat(folder)
-            require(expected and expected == [info.st_dev, info.st_ino] and
+            require(expected and expected == place(info, expected) and
                     leftovers.mount(folder) == leftovers.mount(src), "dependency folder changed or mounted")
         require(destination.name not in os.listdir(dst), "recovery destination is occupied")
         safepath.rename_at(src, source.name, dst, destination.name)
-        require(identity(destination) == expected, "directory changed during recovery")
+        require(identity(destination, expected) == expected, "directory changed during recovery")
 
 
 class Backup:
@@ -87,7 +89,14 @@ class Backup:
         if not os.path.lexists(self.record):
             return None
         saved = json.loads(read(self.home, self.record.name))
-        require(saved["root"] == self.binding[:2], "installation belongs to another directory")
+        require(saved["root"] == [str(self.root), identity(self.root, saved["root"][1])],
+                "installation belongs to another directory")
+        saved["root"] = self.binding[:2]
+        # Bring a record from an older version up to date, but only if it still holds.
+        before = saved["stamp"]
+        if before["directory"][0] or with_device((before.get("runtime") or {}).get("interpreter")):
+            if stamp(self.root, self.part, before) == before:
+                saved["stamp"] = stamp(self.root, self.part)
         return saved
 
     def begin(self):
@@ -100,7 +109,13 @@ class Backup:
         require(re.fullmatch(r"txn-[a-z0-9_]+", name), "invalid sync recovery identifier")
         self.folder = self.home / name
         self.data = json.loads(read(self.folder, "journal.json"))
-        require(self.data["binding"] == self.binding, "sync recovery ownership mismatch")
+        root, place_then, lease = self.data["binding"]
+        require([root, place_then, lease] == [str(self.root), identity(self.root, place_then), self.binding[2]],
+                "sync recovery ownership mismatch")
+        self.data["binding"] = self.binding
+        for name in ("old", "backup", "output", "incomplete"):
+            if self.data.get(name):
+                self.data[name] = [0, self.data[name][1]]  # Older versions kept the device number too.
 
     def save(self):
         write_json(self.folder / "journal.json", self.data)
@@ -171,10 +186,11 @@ class Backup:
             move(self.target, failed, data["incomplete"])
         if data["old"]:
             if os.path.lexists(backup):
-                require(contents(backup, self.part) == data["backup_tree"], "recovery copy changed")
+                require(contents(backup, self.part, data["backup_tree"]) == data["backup_tree"], "recovery copy changed")
                 move(backup, self.target, data["backup"])
             require(identity(self.target) == data["backup"], "could not confirm restored dependency directory")
-            require(contents(self.target, self.part) == data["backup_tree"], "restored dependencies changed")
+            require(contents(self.target, self.part, data["backup_tree"]) == data["backup_tree"],
+                    "restored dependencies changed")
             previous = data["previous"]
             previous["stamp"] = stamp(self.root, self.part)
             write_json(self.record, previous)

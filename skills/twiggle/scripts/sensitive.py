@@ -10,6 +10,8 @@ import stat
 import subprocess
 import tempfile
 import time
+from functools import lru_cache
+from itertools import chain
 from pathlib import Path
 
 import safepath
@@ -179,10 +181,34 @@ def require_approval(reg, root, files, vault_name, approved):
     raise Refused("\n".join(lines), code="ignored_files")
 
 
-def stamp(relative, info):
-    """Detect a replaced or edited backup without hashing its contents."""
-    fields = [str(relative), info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]
+def stamp(relative, info, device=None):
+    """Detect a replaced or edited backup without hashing its contents. The
+    filesystem's device number is left out: it can change at every mount."""
+    fields = [str(relative), *([] if device is None else [device]), info.st_ino, info.st_size, info.st_mtime_ns]
     return hashlib.sha256(json.dumps(fields).encode()).hexdigest()[:16]
+
+
+@lru_cache(maxsize=1)
+def devices():
+    """Every device number a local filesystem is likely to have had."""
+    return [*(os.makedev(0, minor) for minor in range(1 << 16)),
+            *(os.makedev(major, minor) for major in range(1, 512) for minor in range(256))]
+
+
+found_devices = []  # Backups made together were on the same one.
+
+
+def unchanged(relative, info, expected):
+    """True if this file is the one a backup ID was made for. Older IDs include
+    the device number at the time, so look for one that fits."""
+    if stamp(relative, info) == expected:
+        return True
+    for device in chain([info.st_dev], found_devices, devices()):
+        if stamp(relative, info, device) == expected:
+            if device not in found_devices:
+                found_devices.append(device)
+            return True
+    return False
 
 
 def label_path(folder):
@@ -363,7 +389,7 @@ def entry(folder):
     relative = str(path.relative_to(folder))
     validate([relative])
     info = regular(path)
-    if info.st_mode & 0o077 or not folder.name.endswith("-" + stamp(relative, info)):
+    if info.st_mode & 0o077 or not unchanged(relative, info, folder.name.rpartition("-")[2]):
         raise Refused("private backup changed; inspect private storage")
     return {"id": folder.name, "file": relative, **read_label(folder), "bytes": info.st_size,
             "allocated_bytes": info.st_blocks * 512, "modified": int(info.st_mtime)}
@@ -377,7 +403,7 @@ def encrypted_copy(folder, record, recipient):
     with safepath.parent(folder, relative) as (directory, name), \
             safepath.open_file(directory, name, what="private backup") as (source, info):
         expected = folder.name.rsplit("-", 1)[1]
-        if info.st_mode & 0o077 or stamp(relative, owned_regular(info)) != expected:
+        if info.st_mode & 0o077 or not unchanged(relative, owned_regular(info), expected):
             raise Refused("private backup changed before export")
         fd, path = tempfile.mkstemp(prefix="export-", suffix=".gpg", dir=folder.parent.parent)
         try:
@@ -389,7 +415,7 @@ def encrypted_copy(folder, record, recipient):
                      "--trust-model", "always", "--recipient", recipient, "--encrypt"],
                     cwd=folder.parent.parent, stdin=source, stdout=output, stderr=subprocess.DEVNULL,
                     timeout=120, check=False)
-                if result.returncode or not output.tell() or stamp(relative, os.fstat(source)) != expected:
+                if result.returncode or not output.tell() or not unchanged(relative, os.fstat(source), expected):
                     raise Refused("GPG export failed; verify the local encryption key and backup")
                 os.fsync(output.fileno())
         except BaseException:

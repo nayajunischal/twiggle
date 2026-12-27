@@ -386,6 +386,28 @@ class SensitiveRelease(SensitiveCase):
         self.assertTrue(late.exists())
         self.assertEqual(self.cli("sensitive", "list")["backups"], [])
 
+    def test_backups_survive_a_new_device_number_and_older_ids_still_work(self):
+        import sensitive
+
+        self.cli("sensitive", "set", ".env")
+        task = self.acquire("one")
+        (Path(task["path"]) / ".env").write_text("SECRET=1")
+        [ident] = self.cli("release", task["lease"])["sensitive_backups"]
+        payload = next(self.store.glob(f"*/{ident}/.env"))
+        info = payload.stat()
+        self.assertEqual(ident[-16:], sensitive.stamp(".env", info))
+        # Up to 0.1.0b3 the ID included the device number of the day.
+        for device in (os.makedev(259, 3), os.makedev(0, 41), os.makedev(8, 1)):
+            older = ident[:-16] + sensitive.stamp(".env", info, device)
+            folder = next(self.store.glob(f"*/{ident}"))
+            os.rename(folder, folder.with_name(older))
+            os.rename(folder.with_name(ident + ".json"), folder.with_name(older + ".json"))
+            ident = older
+            self.assertEqual([e["id"] for e in self.cli("sensitive", "list")["backups"]], [ident])
+        payload = next(self.store.glob(f"*/{ident}/.env"))
+        payload.write_text("SECRET=2")
+        self.assertEqual(self.cli("sensitive", "list")["review"], [ident])
+
     def test_deletion_is_scoped_confirmed_and_rejects_tampering(self):
         self.cli("sensitive", "set", ".env")
         ids = []

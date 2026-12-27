@@ -214,6 +214,8 @@ def proc_uses(root):
             if len(row) == 8 and below(row[7].lstrip(), root) is not None:
                 return True
         for pid in filter(str.isdecimal, os.listdir("/proc")):
+            if int(pid) == os.getpid():
+                continue  # Twiggle's own locks are open files too.
             base = f"/proc/{pid}"
             try:
                 space = os.readlink(base + "/ns/mnt")

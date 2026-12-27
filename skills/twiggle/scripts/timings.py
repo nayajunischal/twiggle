@@ -18,7 +18,7 @@ MAX_EVENTS = 4096
 
 # discovery.git's fixed arguments before the folder; kept here so timing
 # needs no other module.
-GIT_PREFIX = ("--no-optional-locks", "-c", "core.fsmonitor=false", "-C")
+GIT_PREFIX = ("--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "submodule.recurse=false", "-C")
 
 
 def label(argv):

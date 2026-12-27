@@ -80,11 +80,11 @@ def guard(args, slot, profile, env):
             from sync_backup import stamp
             from sync_managers import inputs, tool_evidence
 
-            current = stamp(Path(slot["path"]), key)
+            current = stamp(Path(slot["path"]), key, {"tree": mark["sync_tree"]})
             if not current or current["tree"] != mark["sync_tree"]:
                 raise Refused("dependencies changed after sync; review before testing")
             name, summary = inputs(Path(slot["path"]), key)
-            if (name != mark["sync_manager"] or tool_evidence(name, env) != mark["sync_tools"]
+            if (name != mark["sync_manager"] or mark["sync_tools"] not in (tool_evidence(name, env), tool_evidence(name, env, device=True))
                     or digest(summary["sync_sources"]) != mark["sync_sources"]):
                 raise Refused("setup changed; sync again before testing")
     if args.prepare_part:

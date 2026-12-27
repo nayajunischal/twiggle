@@ -298,7 +298,9 @@ def only_from_git(reg, key, path, info, base):
             or any((gitdir / name).exists() for name in OPERATIONS)):
         return False
     found = mismatches(path, base, "--ignored=matching")
-    return from_checkout(path, base, found) if cut_short else not found
+    # Line-ending rules can make files differ as soon as Git has written them.
+    return from_checkout(path, base, found) if cut_short else all(
+        state == "M" and half_written(path, base, name, whole=True) for name, state in found.items())
 
 
 def mismatches(path, commit, *flags):
@@ -322,10 +324,12 @@ def from_checkout(path, base, found):
                for name, state in found.items())
 
 
-def half_written(path, base, name):
+def half_written(path, base, name, whole=False):
     file = path / name
-    return (file.is_file() and not file.is_symlink()
-            and git_bytes(path, "cat-file", "--filters", f"{base}:{name}").startswith(file.read_bytes()))
+    if not file.is_file() or file.is_symlink():
+        return False
+    data, written = file.read_bytes(), git_bytes(path, "cat-file", "--filters", f"{base}:{name}")
+    return data == written if whole else written.startswith(data)
 
 
 def drop_unused(reg, ref, base):
@@ -354,7 +358,9 @@ def recover_interrupted(reg, key, slot):
             raise Refused("workspace changed during recovery; check twiggle status")
         reg.take_turn(key)
     # Git, or a hook it started, can outlive the Twiggle process that was killed.
-    if operation and path.is_dir() and open_files(path):
+    # A borrowed checkout is the user's own, with their shell and editor in it.
+    # Recovery changes no file there, so nothing needs to be closed first.
+    if operation and not slot.get("borrowed") and path.is_dir() and open_files(path):
         reg.end_turn(key)
         raise Refused("a process still uses this workspace, or open files could not be checked; "
                       "close it, then try again", code="workspace_busy")
@@ -409,6 +415,8 @@ def finish_release(reg, key, pending, slot, info, kept):
                 result["cleanup"] = collect(reg, plan, limit=1)
         except (OSError, Refused, ValueError, KeyError) as error:
             result["cleanup"] = {"skipped": str(error)}
+        except KeyboardInterrupt:
+            result["cleanup"] = {"skipped": "interrupted"}  # The release itself is done: say so.
     return result
 
 
@@ -437,7 +445,8 @@ def open_files(path):
     if not shutil.which("lsof"):
         raise Refused("cannot check for open files: install lsof")
     probe = subprocess.run(["lsof", "-nP", "-t", "+D", str(path)], capture_output=True, check=False)
-    return bool(probe.returncode != 1 or probe.stdout or probe.stderr)
+    others = set(probe.stdout.split()) - {str(os.getpid()).encode()}  # Twiggle's own locks are open files too.
+    return bool(others or probe.stderr or (probe.returncode != 1 and not probe.stdout))
 
 
 def remove(reg, key, automatic=False):

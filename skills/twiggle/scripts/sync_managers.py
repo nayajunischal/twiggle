@@ -13,7 +13,16 @@ from pathlib import Path
 import npm_deps
 import python_env
 import sync_verify
-from discovery import Refused, affects, changes, digest, git, git_bytes, profile
+from discovery import (
+    Refused,
+    affects,
+    changes,
+    digest,
+    git,
+    git_bytes,
+    profile,
+    scope_of,
+)
 from sync_verify import read, require
 
 LOCKS = {"node": {"pnpm-lock.yaml": "pnpm", "yarn.lock": "yarn", "package-lock.json": "npm",
@@ -37,8 +46,9 @@ class Failed(Refused):
     """Manager failed; never automatically rerun an install after this."""
 
 
-def tool_evidence(name, env):
-    """Cheap guarded-run check: tools and manager-specific settings, without running them."""
+def tool_evidence(name, env, device=False):
+    """Cheap guarded-run check: tools and manager-specific settings, without
+    running them. `device` gives the form that older records have."""
     # The caller and the manager can have different working directories.
     # Empty entries also resolve relative to the child process's directory.
     require(all(os.path.isabs(path) for path in os.get_exec_path(env)),
@@ -49,7 +59,7 @@ def tool_evidence(name, env):
     for tool in (name, "node" if node else "python3"):
         location = shutil.which(tool, path=env.get("PATH"))
         require(location and os.path.isabs(location), f"{tool} is unavailable on an absolute path")
-        settings[tool] = python_env.executable(Path(location))
+        settings[tool] = python_env.executable(Path(location), device)
     return digest(settings)
 
 
@@ -91,7 +101,7 @@ def inputs(root, part):
     require(len(locks) == 1 and LOCKS[part][locks[0]] and locks[0] in names,
             "expected one supported committed root lockfile")
     manager = LOCKS[part][locks[0]]
-    require(MANIFEST[part] in names and not any("/" in p for p in names),
+    require(MANIFEST[part] in names and not any(scope_of(p) for p in names),
             "sync requires a single root project per ecosystem")
     require(not any(affects(part, p) for p in changes(root)), "commit setup inputs before sync")
     target = "node_modules" if part == "node" else ".venv"
@@ -136,6 +146,10 @@ def inputs(root, part):
         spec = read(root, "pyproject.toml")
         require(b"[tool.uv.workspace" not in spec and b"[tool.poetry.requires-plugins" not in spec,
                 "workspaces or project plugins require review")
+        # Other tools' own tables name files too, such as [tool.hatch.version] path.
+        tables = re.split(rb"(?m)^(?=[ \t]*\[)", spec)
+        spec = b"".join(table for table in tables
+                        if not re.match(rb"\s*\[+\s*tool\s*\.(?!\s*[\"']?(?:uv|poetry)\b)", table))
         for source in re.findall(rb'\bpath\s*=\s*["\']([^"\']+)["\']', spec):
             path = source.decode()
             require(re.fullmatch(r"(?:[\w-]+/)*[\w.-]+\.whl", path), "expected a project-local wheel")

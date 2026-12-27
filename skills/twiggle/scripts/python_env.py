@@ -7,7 +7,7 @@ import shutil
 import stat
 from pathlib import Path
 
-from discovery import Refused, digest
+from discovery import STAMP, Refused, digest, place, with_device
 
 # Everything outside this narrow list stays significant, including new settings.
 SHELL = {"PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE", "PYTHON_COLORS",
@@ -15,13 +15,26 @@ SHELL = {"PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE", "PYTHON_COLORS",
 SHELL_GROUP = "output or bytecode settings"
 
 
-def executable(path):
-    """Include the resolved file, not just the name of a shim on PATH."""
+def executable(path, device=False):
+    """Include the resolved file, not just the name of a shim on PATH. `device`
+    gives the form that older records have."""
     target = path.resolve(strict=True)
     info = target.stat()
     if not stat.S_ISREG(info.st_mode) or not os.access(target, os.X_OK):
         raise ValueError("not executable")
-    return digest([str(target), info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns])
+    fields = [info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+    return digest([str(target), info.st_dev, *fields]) if device else STAMP + digest([str(target), *fields])
+
+
+def tools(env, device=False):
+    found = {}
+    for tool in ("python3", "uv"):
+        binary = shutil.which(tool, path=env.get("PATH"))
+        try:
+            found[tool] = executable(Path(binary), device) if binary else None
+        except (OSError, RuntimeError, ValueError):
+            found[tool] = "unreadable"
+    return found
 
 
 def context(env):
@@ -41,20 +54,17 @@ def context(env):
         else:
             group = key.partition("_")[0].lower() + " settings"
         groups[group][key] = value
-    checks = {name: digest(values) for name, values in groups.items()}
+    checks = {**{name: digest(values) for name, values in groups.items()}, **tools(env)}
     for tool in ("python3", "uv"):
-        binary = shutil.which(tool, path=env.get("PATH"))
-        settings[tool] = os.path.realpath(binary or os.devnull)
-        try:
-            checks[tool] = executable(Path(binary)) if binary else None
-        except (OSError, RuntimeError, ValueError):
-            checks[tool] = "unreadable"
+        settings[tool] = os.path.realpath(shutil.which(tool, path=env.get("PATH")) or os.devnull)
     # Retain the old digest for older clients and for exact-only legacy records.
     return digest(settings), checks
 
 
-def snapshot(directory):
-    """Bounded config read plus file identities, including the venv's own interpreter."""
+def snapshot(directory, like=None):
+    """Bounded config read plus file identities, including the venv's own
+    interpreter, in the form of the saved snapshot it is compared with."""
+    like = like or {}
     try:
         cfg = directory / "pyvenv.cfg"
         fd = os.open(cfg, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -81,14 +91,14 @@ def snapshot(directory):
             return None
         info = packages.stat()
         return {"configuration": hashlib.sha256(data).hexdigest(),
-                "interpreter": executable(directory / "bin/python"),
-                "site-packages": [info.st_dev, info.st_ino],
+                "interpreter": executable(directory / "bin/python", with_device(like.get("interpreter"))),
+                "site-packages": place(info, like.get("site-packages")),
                 "isolated": fields.get("include-system-site-packages", "").lower() == "false"}
     except (OSError, RuntimeError, ValueError):
         return None
 
 
-def tree_stamp(directory):
+def tree_stamp(directory, like=None):
     """Every name, link target and file identity in an environment, so a
     reused one can be compared with what setup left. Change times cannot be
     set back. Python's own bytecode caches (`__pycache__`), which any run may
@@ -97,10 +107,13 @@ def tree_stamp(directory):
 
     uv can hard-link files from a shared cache, and installing the same package
     in another project moves the change time of every such file. Those are held
-    to their size and modification time, which an ordinary edit still moves."""
+    to their size and modification time, which an ordinary edit still moves.
+
+    `like` is the saved stamp to compare with, whose form this one takes."""
     if directory.is_symlink() or not directory.is_dir():
         raise Refused("expected a real Python environment folder")
     stamp = hashlib.sha256()
+    device = with_device(like)
 
     def walk(folder):
         with os.scandir(folder) as entries:
@@ -110,23 +123,24 @@ def tree_stamp(directory):
                 info = entry.stat(follow_symlinks=False)
                 stamp.update(os.fsencode(entry.name) + b"\0")
                 if entry.is_dir(follow_symlinks=False):
-                    stamp.update(repr((info.st_dev, info.st_ino, info.st_mode)).encode() + b"\0")
+                    stamp.update(repr((*([info.st_dev] if device else []), info.st_ino, info.st_mode)).encode() + b"\0")
                     walk(entry.path)
                     stamp.update(b"\0")
                     continue
                 changed = None if info.st_nlink > 1 else info.st_ctime_ns
-                identity = (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, changed)
+                identity = (*([info.st_dev] if device else []), info.st_ino, info.st_mode, info.st_size,
+                            info.st_mtime_ns, changed)
                 stamp.update(repr(identity).encode() + b"\0")
                 if entry.is_symlink():
                     stamp.update(os.fsencode(os.readlink(entry.path)) + b"\0")
 
     walk(str(directory))
-    return stamp.hexdigest()
+    return ("" if device else STAMP) + stamp.hexdigest()
 
 
 def check(directory, mark, context):
     """Only unchanged artifacts plus an allowlisted shell difference can relax a miss."""
-    current = snapshot(directory)
+    current = snapshot(directory, mark.get("venv"))
     if not current:
         return "Python environment incomplete", {"status": "stale"}
     exact = mark["context"] == context["python"]
@@ -141,6 +155,8 @@ def check(directory, mark, context):
         return "Python environment changed", {"status": "stale", "changes": changes}
 
     before, now = mark.get("python_context", {}), context["python_context"]
+    before = {name: now.get(name) if value and value == context.get("python_legacy", {}).get(name) else value
+              for name, value in before.items()}
     changes = [name for name in now if before.get(name) != now[name]]
     if "unreadable" in now.values():
         return "tool context changed", {"status": "review", "changes": ["tool identity unavailable"]}

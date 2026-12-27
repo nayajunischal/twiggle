@@ -126,6 +126,9 @@ def provision(home, slot, running, before, digest, share, before_install, *, qui
     if result["action"] == "installed":
         result["published"] = share
         result["reason"] = "shared demand" if share else "single workspace"
+        if "unpublished" in result:
+            result.update(published=False, warning="installed here, but the shared npm snapshot could not be saved: "
+                                                   + result.pop("unpublished"))
     return result
 
 

@@ -45,7 +45,7 @@ def demonstrate(cli):
         first = command("acquire", "task/one", "--owner", "demo:one")
         path = Path(first["path"])
         print(f"2. Created slot {first['id']}. Preparing a local Python environment.", flush=True)
-        run(sys.executable, cli, "run", "--prepare", first["lease"], "--",
+        run(sys.executable, "-EBS", cli, "run", "--prepare", first["lease"], "--",
             sys.executable, "-m", "venv", "--without-pip", ".venv")
         (path / "app.py").write_text("name = 'first task'\n")
         commit(path, "First task")
@@ -56,7 +56,7 @@ def demonstrate(cli):
         if (second["path"] != first["path"] or not second["preparation_matches"]
                 or second["lease"] == first["lease"]):
             raise Refused("expected a new lease for the prepared workspace")
-        value = run(sys.executable, cli, "run", second["lease"], "--", ".venv/bin/python",
+        value = run(sys.executable, "-EBS", cli, "run", second["lease"], "--", ".venv/bin/python",
                     "-B", "-c", "from app import name; print(name)", cwd=second["path"])
         if value != "initial" or run("git", "rev-parse", "task/one") != result["commit"]:
             raise Refused("unexpected branch state")

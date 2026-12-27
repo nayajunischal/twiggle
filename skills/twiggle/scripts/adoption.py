@@ -14,7 +14,7 @@ from registry import reserve
 PROBE = """\
 import json, os, sys, sysconfig
 info = os.stat(sysconfig.get_path("purelib"))
-print(json.dumps([os.path.realpath(sys.prefix), sys.prefix != sys.base_prefix, info.st_dev, info.st_ino]))
+print(json.dumps([os.path.realpath(sys.prefix), sys.prefix != sys.base_prefix, info.st_ino]))
 """
 
 
@@ -28,14 +28,14 @@ def baseline(slot, part, env):
     if (current["component_fingerprints"].get(part) != old["fingerprint"]
             or components.modified(current, part)):
         raise Refused("Python setup inputs changed; cannot adopt")
-    identity = components.identity(root, part)
+    identity = components.identity(root, part, old["directory"])
     if not identity or identity != old["directory"]:
         raise Refused("recorded Python directory missing or replaced")
     directory = components.dependency_path(root, part)
     stamp = python_env.snapshot(directory)
     if not stamp or not stamp["isolated"]:
         raise Refused("adoption requires an intact isolated Python environment")
-    if "venv" in old and old["venv"] != stamp:
+    if "venv" in old and old["venv"] != python_env.snapshot(directory, old["venv"]):
         raise Refused("recorded Python directory missing or replaced")
     exact, groups = python_env.context(env)
     if not groups["python3"] or "unreadable" in groups.values():
@@ -81,7 +81,7 @@ def adopt(reg, args):
             probe = subprocess.run([python, "-IB", "-c", PROBE], **options, check=False, capture_output=True, timeout=15)
         except subprocess.TimeoutExpired as error:
             raise Refused("Python interpreter verification timed out") from error
-        expected = [str(directory), True, *mark["venv"]["site-packages"]]
+        expected = [str(directory), True, mark["venv"]["site-packages"][1]]
         if probe.returncode or probe.stdout.strip() != json.dumps(expected).encode():
             raise Refused("Python interpreter did not confirm the recorded environment")
         # The caller supplies the project-specific verification. Never run an installer.

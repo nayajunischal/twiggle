@@ -147,6 +147,8 @@ def enabled(reg):
 
 
 def configure(reg, on):
+    if on and (reason := reg.unsupported()):
+        raise Refused(f"{reason}; twiggle was not enabled")
     git(reg.root, "config", "--local", KEY, "true" if on else "false")
     return {"enabled": enabled(reg), "scope": "clone", "root": str(reg.root)}
 
@@ -294,6 +296,9 @@ def work(reg, args, acquire, check):
     if existing := own_reservation(reg, args, check):
         return existing
     with reg.locked(read_only=True):
+        if reason := reg.unsupported():
+            raise Refused(f"{reason}; the user can run twiggle disable", code="not_primary",
+                          ask_user=("twiggle", "disable"))
         if reg.root != reg.primary:
             raise Refused("use the existing task checkout; work starts only from the primary checkout",
                           code="not_primary", then=RECEIPTS)
