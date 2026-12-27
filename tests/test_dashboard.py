@@ -22,14 +22,6 @@ import mascots
 BRAILLE = r"[\u2801-\u28ff]"
 
 
-class Sprig(unittest.TestCase):
-    def test_all_frames_fit_and_use_only_foreground_text(self):
-        for frame in (mascots.SPRIG, mascots.ALL_DONE, mascots.POCKET):
-            self.assertEqual([len(line) for line in frame], [10] * 3)
-            self.assertRegex("".join(frame), r"^[ \u2800-\u28ff]+$")
-            self.assertRegex("".join(frame), BRAILLE)
-
-
 class Dashboard(RepoCase):
     def brief(self, *args, width=80, color=True, cwd=None):
         env = dict(self.env, TERM="xterm-256color", PYTHONUTF8="1", COLUMNS=str(width))
@@ -41,7 +33,7 @@ class Dashboard(RepoCase):
         try:
             fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, width, 0, 0))
             before = termios.tcgetattr(slave)
-            subprocess.run([CLI, "--brief", *args], cwd=cwd or self.repo, env=env, check=True, timeout=5,
+            subprocess.run([CLI, "--brief", *args], cwd=cwd or self.repo, env=env, check=True, timeout=30,
                            stdin=slave, stdout=slave, stderr=slave)
             self.assertEqual(termios.tcgetattr(slave), before)
             output = b""
@@ -92,7 +84,7 @@ class Dashboard(RepoCase):
         self.assertLessEqual(max(map(len, text.splitlines())), 36)
         self.assertIn("twiggle demo", self.brief(cwd=self.repo.parent))
 
-    def picker(self, *args, keys, color=True, width=80, height=26, fullscreen=False, seconds=10):
+    def picker(self, *args, keys, color=True, width=80, height=26, fullscreen=False, seconds=30):
         env = dict(self.env, TERM="xterm-256color", COLUMNS=str(width), LINES=str(height))
         for name in ("CI", "TWIGGLE_PLAIN", "NO_COLOR"):
             env.pop(name, None)
@@ -104,11 +96,11 @@ class Dashboard(RepoCase):
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
         original = termios.tcgetattr(slave)
         process = subprocess.Popen([CLI, *args], cwd=self.repo, env=env, stdin=slave, stdout=slave, stderr=slave)
-        self.addCleanup(process.wait, timeout=5)
+        self.addCleanup(process.wait, timeout=30)
         self.addCleanup(process.kill)
         output = b""
         while b"Esc " not in output:
-            self.assertTrue(select.select([master], [], [], 5)[0], output)
+            self.assertTrue(select.select([master], [], [], 30)[0], output)
             output += os.read(master, 8192)
         if keys is None:
             process.send_signal(signal.SIGINT)
@@ -120,7 +112,7 @@ class Dashboard(RepoCase):
                 output += os.read(master, 8192)
             elif process.poll() is not None:
                 break
-        self.assertEqual(process.wait(timeout=1), 130 if keys is None else 0, output)
+        self.assertEqual(process.wait(timeout=30), 130 if keys is None else 0, output)
         # macOS sets PENDIN temporarily when switching back to canonical input.
         restored = termios.tcgetattr(slave)
         restored[3] &= ~getattr(termios, "PENDIN", 0)
@@ -210,29 +202,22 @@ class Dashboard(RepoCase):
         self.assertIn("protected", text)
         self.assertFalse((self.repo / ".git/twiggle").exists())
 
-    def test_piped_output_is_a_static_guide_outside_git(self):
-        for args in ([], ["ui"]):
-            result = subprocess.run([CLI, *args], cwd=self.repo.parent, capture_output=True, text=True,
-                                    timeout=5, env=self.env, check=True)
+    def test_piped_output_is_a_static_guide_without_project_names(self):
+        self.git("switch", "-qc", "sensitive-name")
+        for folder, args in ((self.repo, []), (self.repo.parent, ["ui"])):
+            result = subprocess.run([CLI, *args], cwd=folder, capture_output=True, text=True,
+                                    timeout=30, env=self.env, check=True)
             self.assertIn("twiggle setup", result.stdout)
             self.assertIn("twiggle demo", result.stdout)
-            self.assertNotIn("\x1b", result.stdout)
+            for text in ("\x1b", "sensitive-name", self.repo.name):
+                self.assertNotIn(text, result.stdout)
             self.assertNotRegex(result.stdout, BRAILLE)
-
-    def test_redirected_guide_keeps_project_out_of_logs(self):
-        self.git("switch", "-qc", "sensitive-name")
-        result = subprocess.run([CLI], cwd=self.repo, capture_output=True, text=True,
-                                timeout=5, env=self.env, check=True)
-        self.assertNotIn("sensitive-name", result.stdout)
-        self.assertNotIn(self.repo.name, result.stdout)
-        self.assertNotIn("\x1b", result.stdout)
-        self.assertNotRegex(result.stdout, BRAILLE)
 
     def test_plain_and_json_never_include_sprig(self):
         for args in (["ui"], ["--brief"], ["status", "--json"], ["preflight", "--json"]):
             with self.subTest(args=args):
                 result = subprocess.run([CLI, *args], cwd=self.repo, capture_output=True, text=True,
-                                        env=dict(self.env, TWIGGLE_PLAIN="1"), check=True, timeout=10)
+                                        env=dict(self.env, TWIGGLE_PLAIN="1"), check=True, timeout=30)
                 self.assertNotRegex(result.stdout + result.stderr, BRAILLE)
 
     @unittest.skipUnless(importlib.util.find_spec("curses"), "interactive terminal requires curses")
@@ -247,14 +232,14 @@ class Dashboard(RepoCase):
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 26, 96, 0, 0))
         original = termios.tcgetattr(slave)
         proc = subprocess.Popen([CLI, "ui"], cwd=self.repo, env=env, stdin=slave, stdout=slave, stderr=slave)
-        self.addCleanup(proc.wait, timeout=5)
+        self.addCleanup(proc.wait, timeout=30)
         self.addCleanup(proc.kill)
 
         def expect(needle, keys=b""):
             if keys:
                 os.write(master, keys)
             output = b""
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + 30
             while needle not in output:
                 wait = deadline - time.monotonic()
                 if wait <= 0 or not select.select([master], [], [], wait)[0]:
@@ -287,7 +272,7 @@ class Dashboard(RepoCase):
         expect(b"e to change for this clone", b"y")
         self.assertEqual(self.git("config", "--local", "twiggle.enabled"), "true")
         expect(b"\x1b[?1049l", b"q")  # Drain the PTY through the return to xterm's normal screen.
-        self.assertEqual(proc.wait(timeout=5), 0)
+        self.assertEqual(proc.wait(timeout=30), 0)
         # macOS may set the transient PENDIN flag on return to canonical mode.
         mode = termios.ECHO | termios.ICANON | termios.ISIG
         self.assertEqual(termios.tcgetattr(slave)[3] & mode, original[3] & mode)

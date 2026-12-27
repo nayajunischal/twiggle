@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import time
 import unittest
 
 from test_mcp import Client, private_home
@@ -59,12 +60,35 @@ class StartingPoint(RepoCase):
         self.assertEqual((task["base"], task["base_ref"]), (self.git("rev-parse", "main"), "main"))
         self.assertNotIn("base_note", task)
 
-    def test_a_newer_copy_of_origin_is_used_without_a_fetch(self):
+    def test_a_newer_copy_of_origin_is_used_and_whatever_it_lacks_is_mentioned(self):
         fetched = self.remote()
+        for file in (self.repo / ".git/logs/refs/remotes/origin").iterdir():
+            os.utime(file, (1, 1))
+        os.utime(self.repo / ".git/FETCH_HEAD", (time.time() - 3 * 86400 - 60,) * 2)
+        (self.repo / "README").write_text("edited")
+        (self.repo / "new").write_text("untracked")
+        note = "2 uncommitted changes in the current checkout are not included; the task starts from a commit"
         task = self.work("task/one")
         self.assertEqual((task["base"], task["base_ref"]), (fetched, "origin/main"))
         self.assertNotIn("not fetched", self.subjects("task/one"))
         self.assertEqual(self.git("for-each-ref", "refs/twiggle"), "")
+        self.assertEqual(task["base_note"],
+                         note + ". origin was last fetched 3 days ago; run git fetch first for newer commits")
+        self.assertEqual(self.work("task/two", "--base", "HEAD")["base_note"], note)
+        self.git("fetch", "-q", "origin")
+        self.assertEqual(self.work("task/three")["base_note"], note)
+
+    def test_a_branch_that_only_origin_has_is_not_started_afresh(self):
+        origin = self.repo.parent / "origin"
+        self.git("clone", "-q", self.repo, origin)
+        self.git("switch", "-qc", "feature/theirs", cwd=origin)
+        theirs = self.commit("their work", cwd=origin)
+        self.git("remote", "add", "origin", origin)
+        self.git("fetch", "-q", "origin")
+        self.work("feature/theirs", error="already exists as origin/feature/theirs; to build on its commits, "
+                                          "add --base origin/feature/theirs")
+        self.assertEqual(self.git("branch", "--list", "feature/theirs"), "")
+        self.assertEqual(self.work("feature/theirs", "--base", "origin/feature/theirs")["base"], theirs)
 
     def test_origin_names_the_default_branch(self):
         fetched = self.remote("develop")

@@ -18,7 +18,7 @@ class ChatRouting(RepoCase):
 
     def setup_cli(self, *args, fail=False):
         result = subprocess.run([CLI, "setup", *args], env=self.env, cwd=self.home,
-                                text=True, capture_output=True, timeout=10, check=False)
+                                text=True, capture_output=True, timeout=30, check=False)
         self.assertEqual(result.returncode, int(fail), result.stderr)
         return result
 

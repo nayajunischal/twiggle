@@ -381,7 +381,7 @@ class Registry:
         elif not info.get("detached") or info.get("HEAD") != slot["head"]:
             return False
         with safepath.directory(self.home.parent, "worktrees/" + key) as folder:
-            if set(os.listdir(folder)).intersection((*OPERATIONS, "locked", "HEAD.lock")):
+            if set(os.listdir(folder)).intersection((*OPERATIONS, "locked")):
                 return False
             if "branch" in info and HoldFile(folder, "HEAD").read_bytes() != os.fsencode("ref: " + info["branch"] + "\n"):
                 return False

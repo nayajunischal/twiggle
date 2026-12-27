@@ -116,6 +116,11 @@ def build_parser(description):
                        description="Approve one or more exact paths, e.g. twiggle sensitive add -- "
                        "api/client_secret.json company-auth.dat. No globs, links or caches.").add_argument(
         "paths", nargs="+", metavar="PATH")
+    custody.add_parser("copy", help="copy these ignored files from your checkout into every new task",
+                       description="Copy exact paths, e.g. twiggle sensitive copy -- .env app/.env.local, from "
+                       "the primary checkout into each task folder when it is reserved. Release removes a copy "
+                       "the task never changed and backs up one it did.").add_argument(
+        "paths", nargs="+", metavar="PATH")
     custody.add_parser("set", help="replace approved paths, e.g. .env app/.env.local").add_argument(
         "paths", nargs="+", metavar="PATH")
     custody.add_parser("disable", help="stop future backups; keep existing files")

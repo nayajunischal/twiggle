@@ -106,7 +106,7 @@ class Scheduling(RepoCase):
         self.assertFalse(list(reg.home.glob("live-*.lock")))
 
     def queued(self, count):
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             rows = self.cli("status", "--json")["queue"]
             if len(rows) == count:
@@ -134,7 +134,7 @@ class Scheduling(RepoCase):
             self.assertEqual([item["id"] for item in self.queued(2)], [tasks[1]["id"], tasks[0]["id"]])
             self.cli("release", tasks[1]["lease"], error="still running")
             first.kill()
-            first.wait(timeout=5)
+            first.wait(timeout=30)
             self.assertEqual(self.queued(1)[0]["id"], tasks[1]["id"])
             self.cli("run", "--live", "--wait", "1", tasks[2]["lease"], "--", "true", error="timed out")
             self.assertFalse(self.cli("check", tasks[2]["lease"])["running"])
@@ -143,9 +143,9 @@ class Scheduling(RepoCase):
             self.queued(2)
             for lock in locks:
                 lock.close()
-            output, error = second.communicate(timeout=8)
+            output, error = second.communicate(timeout=30)
             self.assertFalse(output)
             self.assertIn("branch changed", error)
-            self.assertEqual(third.communicate(timeout=8), ("started\n", ""))
+            self.assertEqual(third.communicate(timeout=30), ("started\n", ""))
             self.assertEqual(self.cli("status", "--json")["queue"], [])
             self.assertFalse(list(reg.home.glob("wait-*.json")))

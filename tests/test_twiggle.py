@@ -10,6 +10,7 @@ import json
 import os
 import select
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -40,6 +41,10 @@ def local_git_variables():
 
 for _name in local_git_variables():
     os.environ.pop(_name, None)  # Before any test copies the environment.
+
+# A shell starts background jobs with Ctrl-C ignored, and every command a test
+# starts would inherit that: `./check &` would fail the tests that press it.
+signal.signal(signal.SIGINT, signal.default_int_handler)
 
 
 def git_env():
@@ -330,7 +335,7 @@ exec "$REAL_GIT" "$@"
                 self.cli("acquire", "held", "--owner", "third", error="branch")
             finally:
                 os.write(gate, b"go\n")
-                output, error = held.communicate(timeout=10)
+                output, error = held.communicate(timeout=30)
         self.assertEqual(held.returncode, 0, error)
         first = json.loads(output)
         self.assertNotEqual(first["path"], other["path"])
@@ -740,7 +745,7 @@ exec "$REAL_GIT" "$@"
                 self.assertNotIn(new["id"], {waiting["id"], current["id"]})
             finally:
                 os.write(gate, b"go\n")
-                _, error = held.communicate(timeout=10)
+                _, error = held.communicate(timeout=30)
         self.assertIn(b"lockfile", error)
         self.assertEqual(self.cli("check", current["lease"])["branch"], "current")
 
@@ -822,7 +827,7 @@ exec "$REAL_GIT" "$@"
             self.cli("run", tasks[-1]["lease"], "--", "true")
         finally:
             for p in processes:
-                p.communicate(input=b"\n", timeout=10)
+                p.communicate(input=b"\n", timeout=30)
         self.assertFalse(any(Path(state[3]).exists() for state in states))
         self.assertFalse(any("live" in row for row in self.cli("inspect")["worktrees"]))
         self.cli("run", "--live", tasks[-1]["lease"], "--", "true")

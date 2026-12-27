@@ -35,7 +35,7 @@ means another install:
 | | `claude --worktree` | Twiggle |
 | --- | --- | --- |
 | A new task gets | A new folder without your packages. Opening an old one by name keeps what's installed. | A folder from a shared pool. Once one is set up, later tasks with the same dependency files can skip the install. |
-| Your `.env` | Copied in if you list it in `.worktreeinclude`. | Not copied. |
+| Your `.env` | Copied in if you list it in `.worktreeinclude`. | Copied in after you approve it once with `twiggle sensitive copy -- .env`. |
 | When a task ends | Claude Code removes a clean folder from an unnamed chat and asks about the rest. Ignored files such as `.env` don't count as work, so they can be lost. | The folder goes back to the pool. If it holds an `.env`, Twiggle waits until you approve moving it to a private backup. |
 | Works with | Claude Code | Claude Code, Codex CLI, OpenCode, MCP clients and your terminal |
 

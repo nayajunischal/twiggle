@@ -302,6 +302,13 @@ def acquire(reg, args):
     # first as well, so undoing a failed acquire can't meet an older branch.
     ref = "refs/heads/" + branch
     exists = ref in git(reg.root, "for-each-ref", "--format=%(refname)", ref).split("\n")
+    if not exists and args.base is None:
+        # A teammate's branch, or this one pushed and then deleted here. A new
+        # branch with that name from the default one would lack its commits.
+        theirs = git(reg.root, "for-each-ref", "--count=1", "--format=%(refname:lstrip=2)", f"refs/remotes/*/{branch}")
+        if theirs:
+            raise Refused(f"a branch named {branch!a} already exists as {theirs}; to build on its commits, add "
+                          f"--base {shlex.quote(theirs)}. For other work, choose another name", code="branch_exists")
     base = reg.resolved or default_base(reg)
     summary = reg.committed(base, for_publication=True)
     fingerprint = summary["fingerprint"]
@@ -423,8 +430,14 @@ def acquire(reg, args):
             saved = reg.slots.get(key) == slot
         if not saved:
             explain(error, "Nothing was reserved.")
+    files = {}
+    if not slot.get("borrowed"):
+        import sensitive
+
+        copied, not_copied = sensitive.copy_in(reg, path)
+        files = {**({"copied": copied} if copied else {}), **({"not_copied": not_copied} if not_copied else {})}
     return {"action": action, "id": key, "path": str(path), "lease": token,
-            "branch": branch, "base": base, "profile": env, "plan": plan, "python_alignment": unset, **report}
+            "branch": branch, "base": base, "profile": env, "plan": plan, "python_alignment": unset, **files, **report}
 
 
 def check(reg, token):

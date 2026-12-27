@@ -105,7 +105,8 @@ request like “Fix checkout validation and add a test”:
    Replace `HOST` with `claude`, `codex`, `codex-app` or `opencode`. Choose a
    unique, short branch and a non-sensitive hint. This starts from the default
    branch. If the user wants to build on the branch they're on, add `--base HEAD`.
-   If the receipt has a `base_note`, tell the user which commits were left out.
+   If the receipt has a `base_note`, tell the user what was left out.
+   If it has `not_copied`, tell the user which file is missing and why.
    Uncommitted files stay in the original checkout. Use `--cold` for plain
    source edits or `--needs PARTS` for known dependency roots. It already reserves the
    workspace, so skip `current`, `check`, `acquire` and `start`. Repeating it

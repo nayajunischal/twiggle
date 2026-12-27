@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 import unicodedata
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from functools import lru_cache
 from pathlib import Path
 
@@ -217,6 +217,28 @@ def left_out(root, base):
             f"{'are' if count > 1 else 'is'} not included; use --base HEAD to start from there")
 
 
+def last_fetch(common):
+    """A note when origin's branches may be old, or None. Twiggle never fetches for a chat."""
+    times = []
+    with suppress(OSError):  # A clone that never fetched has only the log it was made with.
+        times += [entry.stat().st_mtime for entry in (common / "logs/refs/remotes/origin").iterdir()]
+    with suppress(OSError):
+        times.append((common / "FETCH_HEAD").stat().st_mtime)
+    days = int((time.time() - max(times)) // 86400) if times else 0
+    if days < 1:
+        return None
+    return f"origin was last fetched {days} day{'s' if days > 1 else ''} ago; run git fetch first for newer commits"
+
+
+def uncommitted(root):
+    """A note about edits in the current checkout. A task starts from a commit, so it has none of them."""
+    count = len(git(root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=normal").split("\0")) - 1
+    if not count:
+        return None
+    return (f"{count} uncommitted change{'s' if count > 1 else ''} in the current checkout "
+            f"{'are' if count > 1 else 'is'} not included; the task starts from a commit")
+
+
 KEPT = "refs/twiggle/kept/"
 
 
@@ -404,7 +426,7 @@ def describe(root, summary):
 
 
 OPERATIONS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD",
-              "REVERT_HEAD", "BISECT_START", "sequencer", "index.lock")
+              "REVERT_HEAD", "BISECT_START", "sequencer", "index.lock", "HEAD.lock")
 CACHES = {"node_modules", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache",
           ".mypy_cache", ".next", ".turbo"}
 EGG_INFO_REQUIRED = {"PKG-INFO", "SOURCES.txt"}
@@ -476,7 +498,62 @@ def reusable_egg_info(directory):
     return EGG_INFO_REQUIRED <= found
 
 
+HUSKY_HOOKS = {"pre-commit", "pre-merge-commit", "prepare-commit-msg", "commit-msg", "post-commit", "applypatch-msg",
+               "pre-applypatch", "post-applypatch", "pre-rebase", "post-rewrite", "post-checkout", "post-merge",
+               "pre-push", "pre-auto-gc"}
+HUSKY_SHIMS = {b'#!/usr/bin/env sh\n. "${0%/*}/h"', b'#!/usr/bin/env sh\n. "$(dirname "$0")/h"'}
+HUSKY_NOTICE = rb"""echo "husky - DEPRECATED
+
+Please remove the following two lines from $0:
+
+#!/usr/bin/env sh
+. \"\$(dirname -- \"\$0\")/_/husky.sh\"
+
+They WILL FAIL in v10.0.0
+"
+"""
+
+
+def husky_file(path, relative):
+    """True for one generated file in `.husky/_`, which `npm ci` writes again.
+
+    Git runs these, so a changed one must never reach the next task: each
+    has to match what husky writes, or its copy in the installed package."""
+    import safepath
+
+    def read(name):
+        with safepath.parent(path, name) as (directory, last), safepath.open_file(directory, last) as (fd, info):
+            return os.read(fd, 65536) if info.st_nlink == 1 or "node_modules" in name.parts else None
+
+    found = read(relative)
+    if relative.name in HUSKY_HOOKS:
+        return found in HUSKY_SHIMS
+    if relative.name == ".gitignore":
+        return found == b"*"
+    if relative.name == "husky.sh" and found in (b"", HUSKY_NOTICE, HUSKY_NOTICE.rstrip(b"\n")):
+        return True
+    source = {"h": "husky", "husky.sh": "husky.sh"}.get(relative.name)
+    for folder in relative.parents[2:] if source else ():
+        # pnpm links the package into its own store, inside this checkout.
+        package = (path / folder / "node_modules/husky" / source).resolve()
+        if package.is_relative_to(path) and package.is_file():
+            return found == read(package.relative_to(path))
+    return False
+
+
+def husky_hooks(path, relative):
+    names = [relative] if relative.parts[-3:-1] == (".husky", "_") else None
+    if relative.parts[-2:] == (".husky", "_"):
+        names = [relative / name for name in os.listdir(path / relative)]
+    try:
+        return bool(names) and all(husky_file(path, name) for name in names)
+    except (OSError, Refused):
+        return False
+
+
 def allowed_ignored(path, relative, *, removing, managed_npm):
+    if ".husky" in relative.parts:
+        return husky_hooks(path, relative)
     if removing:
         return managed_npm and relative == Path("node_modules")
     if relative.name.endswith(".egg-info"):
@@ -506,8 +583,8 @@ def validate_checkout(path, info, *, pooled, removing=False, verified_gitdir=Non
             raise Refused("checkout path changed")
         verified_gitdir = git(path, "rev-parse", "--absolute-git-dir")
     gitdir = Path(verified_gitdir)
-    if any((gitdir / name).exists() for name in OPERATIONS):
-        raise Refused("Git operation in progress", code="git_in_progress", then=git_status(path))
+    if unfinished := next((name for name in OPERATIONS if (gitdir / name).exists()), None):
+        raise Refused(f"Git operation in progress ({unfinished})", code="git_in_progress", then=git_status(path))
     ignored = ["--ignored=matching"] if pooled else []
     records = git(path, "status", "--porcelain=v1", "-z", "--no-renames",
                   "--untracked-files=normal", "--ignore-submodules=none", *ignored).split("\0")
