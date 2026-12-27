@@ -57,7 +57,7 @@ def demonstrate(cli):
                 or second["lease"] == first["lease"]):
             raise Refused("expected a new lease for the prepared workspace")
         value = run(sys.executable, "-EBS", cli, "run", second["lease"], "--", ".venv/bin/python",
-                    "-B", "-c", "from app import name; print(name)", cwd=second["path"])
+                    "-EB", "-c", "from app import name; print(name)", cwd=second["path"])
         if value != "initial" or run("git", "rev-parse", "task/one") != result["commit"]:
             raise Refused("unexpected branch state")
         print("4. Reused the same environment on task/two. Verified clean main code.", flush=True)

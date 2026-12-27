@@ -372,7 +372,8 @@ separate terminal at the primary checkout:
 twiggle recover task/example
 ```
 
-It first refuses if a process still uses the folder. Then `workspace` in its
+It first refuses if a process still uses the folder, except for an interrupted
+`--handoff`: that folder is your own checkout, and nothing in it changes. Then `workspace` in its
 result says what happened:
 
 | `workspace` | Meaning |
@@ -1194,8 +1195,9 @@ dependencies. On a miss, `auto` shares an install when matching leases or
 recent overlapping demand suggest it will help. `snapshot` forces publication
 on a miss. Neither overwrites an unrecognized directory. A successful result
 reports `installed`, `restored` or `reused`, and `cloned`/`copied` regular
-file counts. Installs also report `published` and `reason`. npm logs go to
-stderr. The request counters exclude prewarming.
+file counts. Installs also report `published` and `reason`, and a `warning` if
+the shared snapshot couldn't be saved. The install itself still counts. npm logs
+go to stderr. The request counters exclude prewarming.
 
 The shared snapshot lives outside the project and its `.git` folder, in
 `$XDG_STATE_HOME/twiggle/npm-snapshots/` (by default `~/.local/state`), in
@@ -1243,7 +1245,8 @@ clamped to 1–4. `--count` accepts 1–8. The result reports `base`, `target`,
 if later setup fails. No task branch or lease is issued.
 
 `run` executes the argument vector directly in the reserved directory.
-It forwards stdout, stderr and the command's exit status. One managed command
+It forwards stdout, stderr and the command's exit status, or 128 plus the
+signal number if a signal ended the command. One managed command
 can run per lease. Choose one mode; the two live modes also accept `--services`.
 
 | Mode | Behavior |

@@ -516,8 +516,13 @@ their arguments or output.
 `node_modules` and `.venv` separately, plus explicitly scoped installation
 directories in [mixed monorepos](../benchmarks/monorepo.md). Each record ties a successful setup
 to the component's Git inputs plus shared toolchain pins, a digest of local
-tool paths and environment settings, and the physical directory's device and
-inode. [Python revalidation](../skills/twiggle/scripts/python_env.py) compares
+tool paths and environment settings, and the physical directory's inode.
+Saved stamps, and the IDs of `.env` backups, leave out the device number,
+because it can change whenever a disk is mounted. Records from 0.1.0b3 and
+earlier include it and still match. The reverse isn't true: after a return to
+0.1.0b3, that version shows newer backups under `review` and workspaces with
+newer Python setups as changed. The files stay where they are.
+[Python revalidation](../skills/twiggle/scripts/python_env.py) compares
 a bounded, regular `pyvenv.cfg` digest, the resolved executable's path and
 file identity, size and timestamps, and the versioned `site-packages`
 directory identity. It neither starts the interpreter nor imports packages.
